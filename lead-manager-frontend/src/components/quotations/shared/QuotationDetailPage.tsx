@@ -47,6 +47,8 @@ import {
   Trash2,
   ArrowUp,
   ArrowDown,
+  BookOpen,
+  Image as ImageIcon,
 } from "lucide-react";
 import {
   useGetLeadQuotationQuery,
@@ -56,12 +58,16 @@ import {
   useUpdateLeadQuotationMutation,
   useGetCompanyInfoQuery,
   useListTermsAndConditionsQuery,
+  useTrackCatalogDownloadMutation,
   type LeadQuotationRecord,
   type LeadRecord,
+  type CatalogDocumentRecord,
 } from "@/store/api";
+import { DocumentPreviewModal, formatBytes } from "@/components/quotations/catalogs/DocumentPreviewModal";
 import { useAppSelector } from "@/store/hooks";
 import { readSessionFromStorage, isManager } from "@/utils/authStorage";
 import { toast } from "@/lib/toast";
+import { LEAD_MANAGER_SERVICE_URL } from "@/lib/env";
 import QuotationPdfTemplate from "./QuotationPdfTemplate";
 import { QuotationFormModal } from "./modals/QuotationFormModal";
 import { SendQuotationEmailModal } from "./modals/SendQuotationEmailModal";
@@ -155,14 +161,16 @@ export default function QuotationDetailPage({ quotationId, portalHome = "/dashbo
   const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   // Active Tab state
-  const [activeTab, setActiveTab] = useState<"preview" | "items" | "versions">("preview");
+  const [activeTab, setActiveTab] = useState<"preview" | "items" | "versions" | "catalogs">("preview");
+  const [previewingCatalogDoc, setPreviewingCatalogDoc] = useState<CatalogDocumentRecord | null>(null);
+  const [trackCatalogDownload] = useTrackCatalogDownloadMutation();
 
   useEffect(() => {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
       const tabParam = params.get("tab");
-      if (tabParam === "items" || tabParam === "versions" || tabParam === "preview") {
-        setActiveTab(tabParam);
+      if (tabParam === "items" || tabParam === "versions" || tabParam === "preview" || tabParam === "catalogs") {
+        setActiveTab(tabParam as typeof activeTab);
       }
     }
   }, []);
@@ -224,6 +232,7 @@ export default function QuotationDetailPage({ quotationId, portalHome = "/dashbo
       amount_in_words: snap.amount_in_words ?? quotation.amount_in_words,
       items: (snap.items as any) || quotation.items,
       terms_and_conditions: snap.terms_and_conditions ?? quotation.terms_and_conditions,
+      catalogs: (snap.catalogs as any) ?? quotation.catalogs,
       message: snap.message ?? quotation.message,
       quotation_message: snap.quotation_message ?? quotation.quotation_message,
       customer_name: snap.customer_name ?? quotation.customer_name,
@@ -1191,6 +1200,11 @@ export default function QuotationDetailPage({ quotationId, portalHome = "/dashbo
             label: `Version History (${availableVersions.length})`,
             icon: History,
           },
+          {
+            id: "catalogs",
+            label: `Attached Catalogues (${displayedQuotation.catalogs?.length || 0})`,
+            icon: BookOpen,
+          },
         ].map((tab) => {
           const isActive = activeTab === tab.id;
           const Icon = tab.icon;
@@ -1939,6 +1953,160 @@ export default function QuotationDetailPage({ quotationId, portalHome = "/dashbo
         </div>
       )}
 
+      {/* Tab 4: Attached Catalogues & Technical Collateral */}
+      {activeTab === "catalogs" && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs dark:border-white/10 dark:bg-slate-900">
+            <div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                <BookOpen className="h-5 w-5 text-blue-600" />
+                Attached Catalogues &amp; Technical Collateral ({displayedQuotation.catalogs?.length || 0})
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Product brochures, technical specifications, and certificates linked to this quotation proposal.
+              </p>
+            </div>
+
+            {canEdit && (
+              <button
+                type="button"
+                onClick={() => setShowEditModal(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-blue-50 px-3.5 py-2 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300 cursor-pointer shadow-2xs"
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                Manage Attached Catalogues
+              </button>
+            )}
+          </div>
+
+          {!displayedQuotation.catalogs || displayedQuotation.catalogs.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-12 text-center dark:border-white/10 dark:bg-slate-900">
+              <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
+                <BookOpen className="h-7 w-7" />
+              </div>
+              <h4 className="mt-4 text-base font-bold text-slate-900 dark:text-white">
+                No Catalogues Attached
+              </h4>
+              <p className="mt-2 text-xs text-slate-500 max-w-sm mx-auto">
+                No product brochures or technical datasheets have been attached to this quotation yet.
+              </p>
+              {canEdit && (
+                <button
+                  type="button"
+                  onClick={() => setShowEditModal(true)}
+                  className="mt-5 inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-white shadow-xs hover:opacity-95 cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Attach Catalogues to Quotation
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {displayedQuotation.catalogs.map((catalogItem: any, idx: number) => {
+                const catalog = typeof catalogItem === "object" ? catalogItem : { _id: String(catalogItem), title: `Catalogue #${idx + 1}` };
+                const isPdf = catalog.mime_type?.includes("pdf") || catalog.filename?.endsWith(".pdf");
+                return (
+                  <div
+                    key={catalog._id || idx}
+                    className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 shadow-xs transition hover:shadow-md dark:border-white/10 dark:bg-slate-900"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
+                          {isPdf ? <FileText className="h-5 w-5" /> : <ImageIcon className="h-5 w-5" />}
+                        </div>
+                        {catalog.category && (
+                          <span className="rounded-full bg-blue-100 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-blue-800 dark:bg-blue-950 dark:text-blue-300">
+                            {String(catalog.category).replace("_", " ")}
+                          </span>
+                        )}
+                      </div>
+
+                      <div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <h4 className="font-bold text-sm text-slate-900 dark:text-white line-clamp-1" title={catalog.title}>
+                            {catalog.title || catalog.original_name || "Document"}
+                          </h4>
+                          {catalog.code && (
+                            <span className="font-mono text-[10px] bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 px-1.5 py-0.5 rounded">
+                              {catalog.code}
+                            </span>
+                          )}
+                        </div>
+                        {catalog.description && (
+                          <p className="mt-1 text-xs text-slate-500 line-clamp-2">
+                            {catalog.description}
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 pt-1 border-t border-slate-100 dark:border-white/5">
+                        <span>{isPdf ? "PDF Document" : "Image File"}</span>
+                        {catalog.size ? (
+                          <>
+                            <span>•</span>
+                            <span>{formatBytes(catalog.size)}</span>
+                          </>
+                        ) : null}
+                      </div>
+                    </div>
+
+                    <div className="mt-4 flex items-center justify-between gap-2 border-t border-slate-100 pt-3 dark:border-white/10">
+                      <button
+                        type="button"
+                        onClick={() => setPreviewingCatalogDoc(catalog)}
+                        className="inline-flex items-center gap-1.5 text-xs font-bold text-primary hover:underline cursor-pointer"
+                      >
+                        <Eye className="h-3.5 w-3.5" />
+                        Preview
+                      </button>
+
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const linkToCopy = catalog._id
+                              ? `${LEAD_MANAGER_SERVICE_URL}/api/catalogs/${catalog._id}/file`
+                              : catalog.url || "";
+                            if (linkToCopy) {
+                              navigator.clipboard.writeText(linkToCopy);
+                              toast.success("Document link copied to clipboard");
+                            }
+                          }}
+                          className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200 cursor-pointer"
+                          title="Copy link"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                        </button>
+                        <a
+                          href={
+                            catalog._id
+                              ? `${LEAD_MANAGER_SERVICE_URL}/api/catalogs/${catalog._id}/file?download=1`
+                              : catalog.download_url || catalog.url
+                          }
+                          target="_blank"
+                          rel="noreferrer"
+                          onClick={() => {
+                            if (catalog._id) {
+                              trackCatalogDownload(catalog._id).catch(() => {});
+                            }
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/10 dark:bg-slate-800 dark:text-slate-200 cursor-pointer"
+                        >
+                          <Download className="h-3.5 w-3.5" />
+                          Download
+                        </a>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Approve Confirmation Modal */}
       {showApproveModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
@@ -2197,6 +2365,15 @@ export default function QuotationDetailPage({ quotationId, portalHome = "/dashbo
             setShowEditModal(false);
             refetch();
           }}
+        />
+      )}
+
+      {/* Catalog Document Quick Preview Modal */}
+      {previewingCatalogDoc && (
+        <DocumentPreviewModal
+          document={previewingCatalogDoc}
+          isOpen={Boolean(previewingCatalogDoc)}
+          onClose={() => setPreviewingCatalogDoc(null)}
         />
       )}
     </div>

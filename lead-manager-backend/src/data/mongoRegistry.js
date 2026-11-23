@@ -460,6 +460,7 @@ function registerModels() {
         grand_total: { type: Number, default: 0 },
         amount_in_words: { type: String, default: '' },
         terms_and_conditions: [{ type: String }],
+        catalogs: [{ type: mongoose.Schema.Types.ObjectId, ref: 'CatalogDocument', default: [] }],
         branch_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Branch', default: null, index: true },
         branch_code: { type: String, default: '' },
         company_branch_name: { type: String, default: '' },
@@ -547,6 +548,7 @@ function registerModels() {
             grand_total: { type: Number, default: 0 },
             amount_in_words: { type: String, default: '' },
             terms_and_conditions: { type: Array, default: [] },
+            catalogs: { type: Array, default: [] },
             branch_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Branch', default: null },
             branch_code: { type: String, default: '' },
             company_branch_name: { type: String, default: '' },
@@ -686,6 +688,51 @@ function registerModels() {
       { timestamps: true }
     );
     mongoose.model('TermsText', termsTextSchema);
+  }
+
+  // CatalogDocument schema
+  if (!mongoose.models.CatalogDocument) {
+    const catalogDocumentSchema = new mongoose.Schema(
+      {
+        title: { type: String, required: true, trim: true, index: true },
+        code: { type: String, trim: true, uppercase: true },
+        category: {
+          type: String,
+          enum: ['full_catalog', 'brochure', 'datasheet', 'price_list', 'certificate', 'other'],
+          default: 'brochure',
+          index: true,
+        },
+        description: { type: String, trim: true },
+        tags: [{ type: String, trim: true }],
+
+        file_id: { type: String, required: true },
+        filename: { type: String, required: true },
+        original_name: { type: String, required: true },
+        mime_type: { type: String, required: true },
+        size: { type: Number, default: 0 },
+        original_size: { type: Number, default: 0 },
+        compression_ratio: { type: Number, default: 0 },
+        thumbnail_url: { type: String },
+        url: { type: String },
+
+        applicable_products: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Product' }],
+        department: { type: mongoose.Schema.Types.ObjectId, ref: 'LeadDepartment' },
+
+        is_active: { type: Boolean, default: true, index: true },
+        is_featured: { type: Boolean, default: false, index: true },
+        sort_order: { type: Number, default: 0 },
+        download_count: { type: Number, default: 0 },
+
+        created_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        updated_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        deletedAt: { type: Date, default: null, index: true },
+      },
+      { timestamps: true }
+    );
+    catalogDocumentSchema.plugin(softDeletePlugin);
+    catalogDocumentSchema.index({ deletedAt: 1, category: 1, is_active: 1, createdAt: -1 });
+    catalogDocumentSchema.index({ deletedAt: 1, is_featured: 1, createdAt: -1 });
+    mongoose.model('CatalogDocument', catalogDocumentSchema);
   }
 
   // Product schema
@@ -976,6 +1023,7 @@ function registerModels() {
     LeadLostReason: mongoose.model('LeadLostReason'),
     TermsAndConditions: mongoose.model('TermsAndConditions'),
     TermsText: mongoose.model('TermsText'),
+    CatalogDocument: mongoose.model('CatalogDocument'),
     Product: mongoose.model('Product'),
     Order: mongoose.model('Order'),
     OrderPerforma: mongoose.model('OrderPerforma'),

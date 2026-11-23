@@ -79,6 +79,80 @@ async function waitUntilFileAccessible(fileId) {
   return getFileMeta(fileId);
 }
 
+async function uploadSinglePart(file, initiate) {
+  const { fileId, presignedUrl, headers = {} } = initiate;
+  const mimeType = file.mimetype || 'application/octet-stream';
+
+  const putHeaders = { ...headers };
+  if (!putHeaders['Content-Type'] && !putHeaders['content-type']) {
+    putHeaders['Content-Type'] = mimeType;
+  }
+
+  await axios.put(presignedUrl, file.buffer, {
+    headers: putHeaders,
+    maxBodyLength: Infinity,
+    maxContentLength: Infinity,
+  });
+
+  await axios.post(
+    `${FILE_MANAGEMENT_API_URL}/files/upload/complete`,
+    { fileId },
+    {
+      headers: fmHeaders({ 'Content-Type': 'application/json' }),
+    }
+  );
+
+  return fileId;
+}
+
+async function uploadMultipart(file, initiate) {
+  const { fileId, partSizeBytes, partCount } = initiate;
+  const parts = [];
+  const buf = file.buffer;
+
+  for (let partNumber = 1; partNumber <= partCount; partNumber++) {
+    const start = (partNumber - 1) * partSizeBytes;
+    const end = Math.min(start + partSizeBytes, buf.length);
+    const chunk = buf.subarray(start, end);
+
+    const partRes = await axios.post(
+      `${FILE_MANAGEMENT_API_URL}/files/upload/part-url`,
+      { fileId, partNumber },
+      {
+        headers: fmHeaders({ 'Content-Type': 'application/json' }),
+      }
+    );
+
+    const partUrl = partRes.data.url;
+    const putRes = await axios.put(partUrl, chunk, {
+      maxBodyLength: Infinity,
+      maxContentLength: Infinity,
+      headers: {
+        'Content-Length': String(chunk.length),
+      },
+    });
+
+    const rawEtag = String(putRes.headers?.etag || '');
+    parts.push({
+      partNumber,
+      etag: rawEtag.replace(/^"|"$/g, ''),
+    });
+  }
+
+  await axios.post(
+    `${FILE_MANAGEMENT_API_URL}/files/upload/complete`,
+    {
+      fileId,
+      parts,
+    },
+    {
+      headers: fmHeaders({ 'Content-Type': 'application/json' }),
+    }
+  );
+
+  return fileId;
+}
+
 /**
  * Upload a Multer file to object storage via file-management API and save Attachment document.
  * @param {object} file Multer file object
@@ -121,43 +195,29 @@ async function uploadMulterFile(file, resourceType = 'attachment', resourceId = 
   }
 
   const initiate = initiateRes.data;
-  const { fileId, presignedUrl, headers = {} } = initiate;
-
-  const putHeaders = { ...headers };
-  if (!putHeaders['Content-Type'] && !putHeaders['content-type']) {
-    putHeaders['Content-Type'] = mimeType;
+  let uploadedFileId;
+  if (initiate.uploadMode === 'multipart') {
+    uploadedFileId = await uploadMultipart(file, initiate);
+  } else {
+    uploadedFileId = await uploadSinglePart(file, initiate);
   }
 
-  await axios.put(presignedUrl, file.buffer, {
-    headers: putHeaders,
-    maxBodyLength: Infinity,
-    maxContentLength: Infinity,
-  });
-
-  await axios.post(
-    `${FILE_MANAGEMENT_API_URL}/files/upload/complete`,
-    { fileId },
-    {
-      headers: fmHeaders({ 'Content-Type': 'application/json' }),
-    }
-  );
-
-  const meta = await waitUntilFileAccessible(fileId);
-  const viewUrl = await getViewPresignedUrl(fileId);
+  const meta = await waitUntilFileAccessible(uploadedFileId);
+  const viewUrl = await getViewPresignedUrl(uploadedFileId);
 
   const resolvedEntityId =
-    resourceId && mongoose.Types.ObjectId.isValid(resourceId)
-      ? new mongoose.Types.ObjectId(resourceId)
-      : resourceId;
+    validResourceId && mongoose.Types.ObjectId.isValid(validResourceId)
+      ? new mongoose.Types.ObjectId(validResourceId)
+      : new mongoose.Types.ObjectId();
 
   const { Attachment } = getModels();
   const attachmentData = {
-    filename: fileId,
+    filename: uploadedFileId,
     original_name: meta.originalName || originalName,
     file_name: meta.originalName || originalName,
     mime_type: meta.mimeType || mimeType,
     size: meta.sizeBytes || sizeBytes,
-    storage_path: meta.objectKey || fileId,
+    storage_path: meta.objectKey || uploadedFileId,
     // Direct file-manager presigned view URL (refreshed on read via filename/fileId).
     url: viewUrl,
     entity_type: resourceType || 'lead',

@@ -27,6 +27,10 @@ import {
   Printer,
   Pencil,
   CheckCircle2,
+  BookOpen,
+  Download,
+  ExternalLink,
+  File,
 } from "lucide-react";
 
 type FieldStatus = "active" | "filled" | "empty";
@@ -48,12 +52,15 @@ import {
   useListLeadsQuery,
   useListProductsQuery,
   useListQuotationsQuery,
+  useListCatalogsQuery,
   type LeadRecord,
   type LeadQuotationRecord,
   type CreateQuotationPayload,
   type TermsAndConditionsRecord,
   type BranchRecord,
+  type CatalogDocumentRecord,
 } from "@/store/api";
+import { DocumentPreviewModal, formatBytes } from "@/components/quotations/catalogs/DocumentPreviewModal";
 import { useAppSelector } from "@/store/hooks";
 import { toast } from "@/lib/toast";
 import { mutationRejectedMessage } from "@/lib/mutationMessages";
@@ -922,6 +929,28 @@ export function QuotationFormModal({
   const [termsTypeFilter, setTermsTypeFilter] = useState<string>("all");
   const [expandedSetIds, setExpandedSetIds] = useState<string[]>([]);
 
+  // Active Catalog Documents for quotation attachment
+  const { data: catalogsData, isLoading: isLoadingCatalogs } = useListCatalogsQuery(
+    { is_active: true, limit: 100 },
+    { skip: !open }
+  );
+
+  const availableCatalogs: CatalogDocumentRecord[] = useMemo(() => {
+    if (!catalogsData) return [];
+    if (Array.isArray(catalogsData)) return catalogsData;
+    if (typeof catalogsData === "object" && "catalogs" in (catalogsData as any)) {
+      return (catalogsData as any).catalogs || [];
+    }
+    return [];
+  }, [catalogsData]);
+
+  const [catalogSearch, setCatalogSearch] = useState("");
+  const [catalogCategoryFilter, setCatalogCategoryFilter] = useState<string>("all");
+  const [catalogOnlySuggested, setCatalogOnlySuggested] = useState(false);
+  const [selectedCatalogIds, setSelectedCatalogIds] = useState<string[]>([]);
+  const [previewingCatalogDoc, setPreviewingCatalogDoc] = useState<CatalogDocumentRecord | null>(null);
+  const [showCatalogsSection, setShowCatalogsSection] = useState(true);
+
   const { data: leadsData } = useListLeadsQuery({ limit: 200 }, { skip: !open });
   const leadsList = useMemo(() => {
     if (Array.isArray(leadsData)) return leadsData;
@@ -1388,6 +1417,58 @@ export function QuotationFormModal({
   const [richDescModalItemIdx, setRichDescModalItemIdx] = useState<number | null>(null);
   const [richDescModalText, setRichDescModalText] = useState<string>("");
 
+  const quotationProductIds = useMemo(() => {
+    return new Set(items.map((i) => String(i.product || "")).filter(Boolean));
+  }, [items]);
+
+  const isCatalogSuggested = (catalog: CatalogDocumentRecord) => {
+    if (!catalog.applicable_products || catalog.applicable_products.length === 0) return false;
+    return catalog.applicable_products.some((prod: any) => {
+      const prodId = typeof prod === "object" && prod ? String(prod._id || prod.id) : String(prod);
+      return quotationProductIds.has(prodId);
+    });
+  };
+
+  const filteredCatalogs = useMemo(() => {
+    return availableCatalogs.filter((cat) => {
+      if (catalogCategoryFilter !== "all" && cat.category !== catalogCategoryFilter) {
+        return false;
+      }
+      if (catalogOnlySuggested && !isCatalogSuggested(cat)) {
+        return false;
+      }
+      if (catalogSearch.trim()) {
+        const q = catalogSearch.toLowerCase().trim();
+        const matchesTitle = cat.title?.toLowerCase().includes(q);
+        const matchesCode = cat.code?.toLowerCase().includes(q);
+        const matchesDesc = cat.description?.toLowerCase().includes(q);
+        const matchesTags = cat.tags?.some((t) => t.toLowerCase().includes(q));
+        if (!matchesTitle && !matchesCode && !matchesDesc && !matchesTags) {
+          return false;
+        }
+      }
+      return true;
+    });
+  }, [availableCatalogs, catalogCategoryFilter, catalogOnlySuggested, catalogSearch, quotationProductIds]);
+
+  const handleToggleCatalog = (id: string) => {
+    setSelectedCatalogIds((prev) =>
+      prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
+    );
+  };
+
+  const handleSelectAllFilteredCatalogs = () => {
+    const idsToAdd = filteredCatalogs.map((c) => c._id);
+    setSelectedCatalogIds((prev) => {
+      const set = new Set([...prev, ...idsToAdd]);
+      return Array.from(set);
+    });
+  };
+
+  const handleClearAllCatalogs = () => {
+    setSelectedCatalogIds([]);
+  };
+
   const [createQuotation, { isLoading: isCreating }] = useCreateLeadQuotationMutation();
   const [updateQuotation, { isLoading: isUpdating }] = useUpdateLeadQuotationMutation();
 
@@ -1516,6 +1597,14 @@ export function QuotationFormModal({
           ? quotation.terms_and_conditions
           : []
       );
+      if (quotation.catalogs && Array.isArray(quotation.catalogs)) {
+        const catIds = quotation.catalogs
+          .map((c: any) => (typeof c === "object" && c ? String(c._id || c.id) : String(c)))
+          .filter(Boolean);
+        setSelectedCatalogIds(catIds);
+      } else {
+        setSelectedCatalogIds([]);
+      }
       const existingMsg = (quotation as any).message || (quotation as any).quotation_message || "";
       if (existingMsg) {
         setMessage(existingMsg);
@@ -1611,6 +1700,7 @@ export function QuotationFormModal({
       setGstEnabled(true);
       setShowMrp(false);
       setTerms([]);
+      setSelectedCatalogIds([]);
       setMessage(buildDefaultIntroductoryNote(initSubject));
       isMessageCustomizedRef.current = false;
       userClearedMessageRef.current = false;
@@ -1664,6 +1754,7 @@ export function QuotationFormModal({
       setShowMrp(false);
       setSubject("");
       setTerms([]);
+      setSelectedCatalogIds([]);
       setMessage(buildDefaultIntroductoryNote(""));
       isMessageCustomizedRef.current = false;
       userClearedMessageRef.current = false;
@@ -2115,6 +2206,7 @@ export function QuotationFormModal({
       message: message || undefined,
       quotation_message: message || undefined,
       terms_and_conditions: terms.filter(Boolean),
+      catalogs: availableCatalogs.filter((c) => selectedCatalogIds.includes(c._id)),
       branch_id: selectedBranchId || undefined,
       branch_code: branches.find((b) => String(b._id) === String(selectedBranchId))?.branch_code || undefined,
       company_branch_name: companyName || undefined,
@@ -2182,6 +2274,8 @@ export function QuotationFormModal({
     showMrp,
     calculations,
     terms,
+    selectedCatalogIds,
+    availableCatalogs,
     message,
     selectedBranchId,
     branches,
@@ -2405,7 +2499,7 @@ export function QuotationFormModal({
     e.preventDefault();
 
     if (!canManageQuotations(authUser)) {
-      toast.error("Only administrators, managers, and coordinators are authorized to create or edit quotations");
+      toast.error("Only admin, manager, and coordinator are allowed to create or edit quotations");
       return;
     }
 
@@ -2484,6 +2578,7 @@ export function QuotationFormModal({
       gst_enabled: gstEnabled,
       show_mrp: showMrp,
       terms_and_conditions: cleanedTerms,
+      catalogs: selectedCatalogIds,
       message: message.trim() || undefined,
       quotation_message: message.trim() || undefined,
       branch_id: selectedBranchId || undefined,
@@ -2559,10 +2654,10 @@ export function QuotationFormModal({
             <ShieldAlert className="h-6 w-6" />
           </div>
           <h3 className="text-lg font-bold text-slate-900 dark:text-white">
-            Administrator Access Required
+            Access Restricted
           </h3>
           <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">
-            Only administrators (Admin, Super Admin, and Finance) are authorized to create or edit quotations.
+            Only admin, manager, and coordinator are allowed to create or edit quotations.
           </p>
           <div className="mt-5 flex justify-center">
             <button
@@ -2694,7 +2789,7 @@ export function QuotationFormModal({
             {!canManageQuotations(authUser) && (
               <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-3 text-xs text-amber-800 dark:border-amber-900/40 dark:bg-amber-950/40 dark:text-amber-200 flex items-center gap-2">
                 <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600" />
-                <span>Only administrators (Admin, Super Admin, and Finance) are authorized to create or update quotations.</span>
+                <span>Only admin, manager, and coordinator are allowed to create or update quotations.</span>
               </div>
             )}
 
@@ -4465,6 +4560,190 @@ export function QuotationFormModal({
                       </div>
                     )}
                   </div>
+
+                  {/* Attached Product Catalogues & Collateral Panel */}
+                  <div className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs dark:border-white/10 dark:bg-slate-900">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 pb-2.5 dark:border-white/10">
+                      <div>
+                        <div className="font-bold text-slate-900 dark:text-white flex items-center gap-2 text-sm uppercase tracking-wider">
+                          <BookOpen className="h-4 w-4 text-blue-600" />
+                          Attached Catalogues &amp; Spec Sheets ({selectedCatalogIds.length} Selected)
+                        </div>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Select product brochures, technical datasheets, or compliance certificates to attach.
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        {selectedCatalogIds.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={handleClearAllCatalogs}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:border-white/10 dark:bg-slate-800 dark:text-rose-400 cursor-pointer"
+                            title="Clear selected catalogues"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            Clear All
+                          </button>
+                        )}
+                        {filteredCatalogs.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={handleSelectAllFilteredCatalogs}
+                            className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2 py-1 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300 cursor-pointer"
+                          >
+                            <CheckSquare className="h-3 w-3" />
+                            Select All
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setShowCatalogsSection((p) => !p)}
+                          className="text-xs font-bold text-blue-600 hover:underline dark:text-blue-400 ml-1 cursor-pointer"
+                        >
+                          {showCatalogsSection ? "Hide" : "Show"}
+                        </button>
+                      </div>
+                    </div>
+
+                    {showCatalogsSection && (
+                      <div className="mt-3.5 space-y-3">
+                        {/* Filters & Search Toolbar */}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <div className="relative flex-1 min-w-[180px]">
+                            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                            <input
+                              type="text"
+                              value={catalogSearch}
+                              onChange={(e) => setCatalogSearch(e.target.value)}
+                              placeholder="Search catalogues by title, code, tags..."
+                              className="w-full rounded-lg border border-slate-200 bg-white pl-8 pr-3 py-1.5 text-xs text-slate-900 focus:border-primary focus:outline-none dark:border-white/10 dark:bg-slate-900 dark:text-white"
+                            />
+                          </div>
+
+                          <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                            {(["all", "full_catalog", "brochure", "datasheet", "certificate", "price_list"] as const).map((cat) => (
+                              <button
+                                key={cat}
+                                type="button"
+                                onClick={() => setCatalogCategoryFilter(cat)}
+                                className={`rounded-lg px-2.5 py-1 text-xs font-bold uppercase tracking-wider transition cursor-pointer ${
+                                  catalogCategoryFilter === cat
+                                    ? "bg-blue-600 text-white shadow-xs"
+                                    : "bg-white/80 text-slate-600 hover:bg-white dark:bg-slate-800/80 dark:text-slate-300 border border-slate-200 dark:border-white/10"
+                                }`}
+                              >
+                                {cat === "all" ? "All" : cat.replace("_", " ")}
+                              </button>
+                            ))}
+
+                            {/* Suggested Chip */}
+                            <button
+                              type="button"
+                              onClick={() => setCatalogOnlySuggested((p) => !p)}
+                              className={`rounded-lg px-2.5 py-1 text-xs font-bold transition flex items-center gap-1 cursor-pointer ${
+                                catalogOnlySuggested
+                                  ? "bg-amber-500 text-white shadow-xs"
+                                  : "bg-amber-50 text-amber-800 hover:bg-amber-100 dark:bg-amber-950/40 dark:text-amber-300 border border-amber-200 dark:border-amber-900/40"
+                              }`}
+                            >
+                              <Sparkles className="h-3 w-3" />
+                              Suggested
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Catalogues Selection Grid */}
+                        {isLoadingCatalogs ? (
+                          <div className="py-6 text-center text-xs text-slate-400">Loading catalogues...</div>
+                        ) : filteredCatalogs.length === 0 ? (
+                          <div className="py-6 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl p-4 dark:border-white/10">
+                            {availableCatalogs.length === 0
+                              ? "No active catalogues found in Catalogues module. You can upload documents in Quotations > Catalogues."
+                              : "No catalogues match the active search or category filters."}
+                          </div>
+                        ) : (
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-[320px] overflow-y-auto pr-1">
+                            {filteredCatalogs.map((catalog) => {
+                              const isSelected = selectedCatalogIds.includes(catalog._id);
+                              const isSuggested = isCatalogSuggested(catalog);
+                              return (
+                                <div
+                                  key={catalog._id}
+                                  className={`rounded-xl border p-2.5 transition flex flex-col justify-between gap-2 ${
+                                    isSelected
+                                      ? "border-blue-500 bg-blue-50/50 dark:border-blue-500/80 dark:bg-blue-950/30"
+                                      : "border-slate-200 bg-white hover:border-slate-300 dark:border-white/10 dark:bg-slate-800/60"
+                                  }`}
+                                >
+                                  <div className="flex items-start gap-2.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleCatalog(catalog._id)}
+                                      className="mt-0.5 text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 cursor-pointer flex-shrink-0"
+                                    >
+                                      {isSelected ? (
+                                        <CheckSquare className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                                      ) : (
+                                        <Square className="h-4 w-4" />
+                                      )}
+                                    </button>
+                                    <div className="flex-1 min-w-0">
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span className="font-semibold text-xs text-slate-900 dark:text-white truncate">
+                                          {catalog.title}
+                                        </span>
+                                        {catalog.code && (
+                                          <span className="font-mono text-[10px] text-slate-500 bg-slate-100 dark:bg-slate-700/60 px-1 rounded">
+                                            {catalog.code}
+                                          </span>
+                                        )}
+                                        {isSuggested && (
+                                          <span className="inline-flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                                            <Sparkles className="h-2.5 w-2.5" />
+                                            Suggested
+                                          </span>
+                                        )}
+                                      </div>
+                                      <div className="flex items-center gap-2 mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                                        <span className="uppercase font-semibold tracking-wider text-[10px] text-blue-600 dark:text-blue-400">
+                                          {catalog.category.replace("_", " ")}
+                                        </span>
+                                        <span>•</span>
+                                        <span>{catalog.mime_type?.includes("pdf") ? "PDF" : "Image"}</span>
+                                        <span>•</span>
+                                        <span>{formatBytes(catalog.size)}</span>
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  <div className="flex items-center justify-between pt-1.5 border-t border-slate-100 dark:border-white/5 text-[11px]">
+                                    <button
+                                      type="button"
+                                      onClick={() => handleToggleCatalog(catalog._id)}
+                                      className={`font-semibold cursor-pointer text-xs ${
+                                        isSelected ? "text-blue-700 dark:text-blue-300" : "text-slate-600 dark:text-slate-400 hover:text-slate-900"
+                                      }`}
+                                    >
+                                      {isSelected ? "Attached ✓" : "+ Attach"}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setPreviewingCatalogDoc(catalog)}
+                                      className="inline-flex items-center gap-1 text-slate-500 hover:text-blue-600 dark:text-slate-400 dark:hover:text-blue-300 font-medium cursor-pointer"
+                                    >
+                                      <Eye className="h-3 w-3" />
+                                      Preview
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {/* Right Column: Submit & Proposal Review (Sticky on desktop) */}
@@ -4522,6 +4801,12 @@ export function QuotationFormModal({
                         <span className="text-slate-500 dark:text-slate-400">Terms Clauses:</span>
                         <span className="font-medium text-slate-800 dark:text-slate-200">{terms.length} Points</span>
                       </div>
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-slate-500 dark:text-slate-400">Attached Catalogues:</span>
+                        <span className="font-semibold text-blue-600 dark:text-blue-400">
+                          {selectedCatalogIds.length} Document{selectedCatalogIds.length === 1 ? "" : "s"}
+                        </span>
+                      </div>
                     </div>
 
                     {/* Readiness checklist */}
@@ -4574,7 +4859,7 @@ export function QuotationFormModal({
                       <button
                         type="submit"
                         disabled={isCreating || isUpdating || !canManageQuotations(authUser)}
-                        title={!canManageQuotations(authUser) ? "Only authorized representatives can create quotations" : undefined}
+                        title={!canManageQuotations(authUser) ? "Only admin, manager, and coordinator are allowed to create quotations" : undefined}
                         className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-primary-hover disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                       >
                         {isCreating || isUpdating
@@ -4634,7 +4919,7 @@ export function QuotationFormModal({
                 <button
                   type="submit"
                   disabled={isCreating || isUpdating || !canManageQuotations(authUser)}
-                  title={!canManageQuotations(authUser) ? "Only authorized representatives can create quotations" : undefined}
+                  title={!canManageQuotations(authUser) ? "Only admin, manager, and coordinator are allowed to create quotations" : undefined}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-primary-hover disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
                   {isCreating || isUpdating
@@ -4805,6 +5090,15 @@ export function QuotationFormModal({
         onSuccess={handlePartyMasterUpdated}
         onClose={() => setEditingPartyId(null)}
       />
+
+      {/* Catalog Document Quick Preview Modal */}
+      {previewingCatalogDoc && (
+        <DocumentPreviewModal
+          document={previewingCatalogDoc}
+          isOpen={Boolean(previewingCatalogDoc)}
+          onClose={() => setPreviewingCatalogDoc(null)}
+        />
+      )}
 
     </div>
   );

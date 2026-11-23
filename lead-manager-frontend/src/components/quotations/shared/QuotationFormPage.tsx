@@ -2051,7 +2051,7 @@ export function QuotationFormPage({
     e.preventDefault();
 
     if (!canManageQuotations(authUser)) {
-      toast.error("Only administrators, managers, and coordinators are authorized to create or edit quotations");
+      toast.error("Only admin, manager, and coordinator are allowed to create or edit quotations");
       return;
     }
 
@@ -2263,10 +2263,10 @@ export function QuotationFormPage({
           <ShieldAlert className="h-7 w-7" />
         </div>
         <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-          Manager Access Required
+          Access Restricted
         </h2>
         <p className="mt-2 text-xs text-slate-500 max-w-sm">
-          Creating and editing quotations is limited to administrators, managers, and coordinators. You can view your assigned proposals from the quotations list.
+          Only admin, manager, and coordinator are allowed to create or edit quotations. You can view your assigned proposals from the quotations list.
         </p>
         <Link
           href={`${portalHome}/quotations`}

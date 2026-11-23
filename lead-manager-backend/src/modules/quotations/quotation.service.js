@@ -19,6 +19,7 @@ const {
 const { getVisibleLeadUserIds, asObjectId } = require('../team/teamVisibility.service');
 const authService = require('../../services/authService');
 const cacheService = require('../../services/cache.service');
+const fileManagement = require('../../services/fileManagement');
 const { generateOrderNo } = require('../../utils/generateOrderNo');
 const { resolveSalesRepFromQuotation } = require('../../utils/followUpSalesRep');
 const {
@@ -418,37 +419,39 @@ function getDefaultTermsAndConditions(company) {
  * Retrieve default quotation terms & conditions directly from CompanyInfo.
  */
 async function getDefaultTerms() {
-  const { TermsAndConditions, TermsText } = getModels();
+  return await cacheService.getOrSet('lm:quot:default_terms', async () => {
+    const { TermsAndConditions, TermsText } = getModels();
 
-  // 1. Try fetching from TermsAndConditions & TermsText
-  const activeDefaultTerms = await TermsAndConditions.findOne({
-    type: 'quotation',
-    is_default: true,
-    is_active: true,
-    deletedAt: null,
-  });
-
-  if (activeDefaultTerms) {
-    const textDocs = await TermsText.find({
-      terms_and_conditions_id: activeDefaultTerms._id,
+    // 1. Try fetching from TermsAndConditions & TermsText
+    const activeDefaultTerms = await TermsAndConditions.findOne({
+      type: 'quotation',
+      is_default: true,
       is_active: true,
       deletedAt: null,
-    })
-      .sort({ sequence: 1, createdAt: 1 })
-      .lean();
+    });
 
-    if (textDocs.length > 0) {
-      return textDocs.map((t) => t.text);
+    if (activeDefaultTerms) {
+      const textDocs = await TermsText.find({
+        terms_and_conditions_id: activeDefaultTerms._id,
+        is_active: true,
+        deletedAt: null,
+      })
+        .sort({ sequence: 1, createdAt: 1 })
+        .lean();
+
+      if (textDocs.length > 0) {
+        return textDocs.map((t) => t.text);
+      }
     }
-  }
 
-  // 2. Fallback to CompanyInfo quotation_terms from auth-service
-  const company = await authService.getCompanyInfo();
-  if (Array.isArray(company.quotation_terms) && company.quotation_terms.length > 0) {
-    return company.quotation_terms;
-  }
+    // 2. Fallback to CompanyInfo quotation_terms from auth-service
+    const company = await authService.getCompanyInfo();
+    if (Array.isArray(company.quotation_terms) && company.quotation_terms.length > 0) {
+      return company.quotation_terms;
+    }
 
-  return getDefaultTermsAndConditions(company);
+    return getDefaultTermsAndConditions(company);
+  }, 86400);
 }
 
 /**
@@ -1407,6 +1410,11 @@ async function create(leadIdOrBody, bodyOrUser, userParam) {
     terms_and_conditions: Array.isArray(body.terms_and_conditions)
       ? body.terms_and_conditions
       : [],
+    catalogs: Array.isArray(body.catalogs)
+      ? body.catalogs
+          .map((c) => (typeof c === 'object' && c ? c._id || c.id : c))
+          .filter((id) => mongoose.Types.ObjectId.isValid(id))
+      : [],
     branch_id: body.branch_id || body.company_branch_id || null,
     branch_code: body.branch_code || body.company_branch_code || '',
     company_branch_name: body.company_branch_name || body.branch_name_selected || '',
@@ -1490,11 +1498,39 @@ async function create(leadIdOrBody, bodyOrUser, userParam) {
 /**
  * Get quotation by id.
  */
+async function refreshCatalogUrls(catalogs) {
+  if (!Array.isArray(catalogs) || catalogs.length === 0) return catalogs;
+  return Promise.all(
+    catalogs.map(async (cat) => {
+      if (!cat || typeof cat !== 'object') return cat;
+      const fileId = cat.file_id || cat.filename;
+      if (fileId && !String(fileId).includes('/')) {
+        try {
+          const [viewUrl, dlUrl] = await Promise.allSettled([
+            fileManagement.getViewPresignedUrl(fileId),
+            fileManagement.getDownloadPresignedUrl(fileId),
+          ]);
+          if (viewUrl.status === 'fulfilled' && viewUrl.value) {
+            cat.url = viewUrl.value;
+          }
+          if (dlUrl.status === 'fulfilled' && dlUrl.value) {
+            cat.download_url = dlUrl.value;
+          }
+        } catch {
+          // keep existing url
+        }
+      }
+      return cat;
+    })
+  );
+}
+
 async function getById(id, user) {
   const cacheKey = `lm:quot:detail:${id}`;
   const cached = await cacheService.get(cacheKey);
   if (cached) {
     await assertQuotationVisible(id, user);
+    cached.catalogs = await refreshCatalogUrls(cached.catalogs);
     return cached;
   }
 
@@ -1518,6 +1554,7 @@ async function getById(id, user) {
 
   const quotation = await LeadQuotation.findOne({ _id: id, deletedAt: null })
     .populate('lead')
+    .populate('catalogs')
     .populate('created_by', 'name email department')
     .populate('signatory_user', 'name email department phone designation')
     .populate('sales_person_user', 'name email department phone designation')
@@ -1535,6 +1572,7 @@ async function getById(id, user) {
 
   if (!quotation) throw new ApiError(404, 'Quotation not found');
   await assertQuotationVisible(id, user);
+  quotation.catalogs = await refreshCatalogUrls(quotation.catalogs);
   await cacheService.set(cacheKey, quotation, 7200);
   return quotation;
 }
@@ -1578,6 +1616,7 @@ function buildRevisionSnapshot(quotation, user, changeSummary) {
     grand_total: quotation.grand_total || 0,
     amount_in_words: quotation.amount_in_words || '',
     terms_and_conditions: Array.isArray(quotation.terms_and_conditions) ? [...quotation.terms_and_conditions] : [],
+    catalogs: Array.isArray(quotation.catalogs) ? [...quotation.catalogs] : [],
     branch_id: quotation.branch_id || null,
     branch_code: quotation.branch_code || '',
     company_branch_name: quotation.company_branch_name || '',
@@ -1646,6 +1685,7 @@ async function update(id, body, user) {
   const isContentUpdate = Boolean(
     body.items ||
     body.terms_and_conditions ||
+    body.catalogs ||
     body.subject ||
     body.party_id ||
     body.customer_name ||
@@ -1736,6 +1776,7 @@ async function update(id, body, user) {
     'valid_until',
     'validity_days',
     'terms_and_conditions',
+    'catalogs',
     'branch_id',
     'branch_code',
     'company_branch_name',
@@ -1773,6 +1814,14 @@ async function update(id, body, user) {
     if (body[field] !== undefined) {
       quotation[field] = body[field];
     }
+  }
+
+  if (body.catalogs !== undefined) {
+    quotation.catalogs = Array.isArray(body.catalogs)
+      ? body.catalogs
+          .map((c) => (typeof c === 'object' && c ? c._id || c.id : c))
+          .filter((id) => mongoose.Types.ObjectId.isValid(id))
+      : [];
   }
 
   if (body.secondary_sales_persons !== undefined) {
@@ -3394,6 +3443,9 @@ async function getVersionDetails(id, versionNumber, user) {
     terms_and_conditions: historical.terms_and_conditions && historical.terms_and_conditions.length > 0
       ? historical.terms_and_conditions
       : quotation.terms_and_conditions,
+    catalogs: historical.catalogs && historical.catalogs.length > 0
+      ? historical.catalogs
+      : quotation.catalogs,
     branch_id: historical.branch_id || quotation.branch_id,
     branch_code: historical.branch_code || quotation.branch_code,
     company_branch_name: historical.company_branch_name || quotation.company_branch_name,

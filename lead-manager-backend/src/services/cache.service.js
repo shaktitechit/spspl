@@ -288,16 +288,53 @@ async function invalidateQuotations(quotationIds) {
 }
 
 /**
+ * Invalidate terms and conditions cache (default terms, list queries, and entity view).
+ * @param {string|import('mongoose').Types.ObjectId} [id]
+ */
+async function invalidateTermsAndConditions(id = null) {
+  const keys = [
+    `${PREFIX}:quot:default_terms`,
+  ];
+  if (id) {
+    keys.push(`${PREFIX}:tc:view:${id}`);
+  }
+  await del(keys);
+  await delByPattern(`${PREFIX}:tc:*`);
+}
+
+/**
+ * Invalidate catalog documents cache (lists and single document views).
+ * @param {string|import('mongoose').Types.ObjectId} [id]
+ */
+async function invalidateCatalogs(id = null) {
+  const keys = [];
+  if (id) {
+    keys.push(`${PREFIX}:catalog:view:${id}`);
+  }
+  if (keys.length > 0) {
+    await del(keys);
+  }
+  await delByPattern(`${PREFIX}:catalog:*`);
+}
+
+/**
  * Invalidate master data cache by domain.
- * @param {'sources'|'departments'|'lost_reasons'|'all'} domain
+ * @param {'sources'|'departments'|'lost_reasons'|'terms_and_conditions'|'catalogs'|'all'} domain
  */
 async function invalidateMasterData(domain = 'all') {
   if (domain === 'all') {
     await del(
       `${PREFIX}:masters:sources`,
       `${PREFIX}:masters:departments`,
-      `${PREFIX}:masters:lost_reasons`
+      `${PREFIX}:masters:lost_reasons`,
+      `${PREFIX}:quot:default_terms`
     );
+    await delByPattern(`${PREFIX}:tc:*`);
+    await delByPattern(`${PREFIX}:catalog:*`);
+  } else if (domain === 'terms_and_conditions') {
+    await invalidateTermsAndConditions();
+  } else if (domain === 'catalogs') {
+    await invalidateCatalogs();
   } else {
     await del(`${PREFIX}:masters:${domain}`);
   }
@@ -341,6 +378,8 @@ module.exports = {
   invalidateQuotation,
   invalidateQuotations,
   invalidateMasterData,
+  invalidateTermsAndConditions,
+  invalidateCatalogs,
   invalidateTeamVisibility,
   invalidateReports,
 };

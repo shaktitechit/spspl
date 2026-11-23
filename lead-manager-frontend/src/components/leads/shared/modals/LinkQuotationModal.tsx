@@ -18,8 +18,11 @@ import {
   Loader2,
   DollarSign,
   Layers,
+  ShieldAlert,
 } from "lucide-react";
 import { ModalOverlay } from "@/components/portal/shared/ModalOverlay";
+import { useAppSelector } from "@/store/hooks";
+import { readSessionFromStorage } from "@/utils/authStorage";
 import {
   useListQuotationsQuery,
   useLinkQuotationToLeadMutation,
@@ -28,7 +31,7 @@ import {
 } from "@/store/api";
 import { toast } from "@/lib/toast";
 import { mutationRejectedMessage } from "@/lib/mutationMessages";
-import { formatCurrencyINR, formatLeadDate } from "../../leadUtils";
+import { formatCurrencyINR, formatLeadDate, canManageQuotations } from "../../leadUtils";
 
 type Props = {
   isOpen: boolean;
@@ -51,9 +54,22 @@ export function LinkQuotationModal({
   const [filterMode, setFilterMode] = useState<FilterMode>("unlinked");
   const [selectedQuotationId, setSelectedQuotationId] = useState<string | null>(null);
 
-  const { data: quotations = [], isLoading: isLoadingQuotations } = useListQuotationsQuery({
-    limit: "all",
-  });
+  const reduxUser = useAppSelector((state) => state.auth?.user);
+  const sessionUser = useMemo(
+    () => (typeof window !== "undefined" ? readSessionFromStorage()?.user || null : null),
+    []
+  );
+  const authUser = (reduxUser || sessionUser) as any;
+  const isAuthorized = canManageQuotations(authUser);
+
+  const { data: quotations = [], isLoading: isLoadingQuotations } = useListQuotationsQuery(
+    {
+      limit: "all",
+    },
+    {
+      skip: !isOpen || !isAuthorized,
+    }
+  );
 
   const [linkQuotationToLead, { isLoading: isLinking }] = useLinkQuotationToLeadMutation();
 
@@ -164,7 +180,39 @@ export function LinkQuotationModal({
 
   if (!isOpen) return null;
 
+  if (!isAuthorized) {
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+        <div className="relative w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl dark:border-white/10 dark:bg-slate-900 text-center">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-100 text-amber-600 dark:bg-amber-950/60 dark:text-amber-400 mb-4">
+            <ShieldAlert className="h-6 w-6" />
+          </div>
+          <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+            Access Restricted
+          </h3>
+          <p className="mt-2 text-xs text-slate-600 dark:text-slate-400">
+            Only admin, manager, and coordinator are allowed to link quotations.
+          </p>
+          <div className="mt-5 flex justify-center">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-slate-100 dark:text-slate-900 dark:hover:bg-white cursor-pointer"
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   const handleLink = async () => {
+    if (!isAuthorized) {
+      toast.error("Only admin, manager, and coordinator are allowed to link quotations");
+      return;
+    }
+
     if (!selectedQuotationId) {
       toast.error("Please select a quotation to link");
       return;

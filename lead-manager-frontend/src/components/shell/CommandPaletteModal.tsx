@@ -8,6 +8,7 @@ import {
   PlusCircle,
   CalendarDays,
   FileText,
+  FolderArchive,
   BarChart3,
   TrendingUp,
   BookOpen,
@@ -151,6 +152,15 @@ export function CommandPaletteModal({ open, onClose }: CommandPaletteModalProps)
         icon: BookOpen,
         category: "Navigation",
         roleCheck: isAdmin || isManager || isCoordinator,
+      },
+      {
+        id: "catalogs",
+        title: "Catalogues & Collateral Master",
+        description: "Manage product brochures, PDF catalogues & datasheets",
+        href: "/dashboard/quotations/catalogs",
+        icon: FolderArchive,
+        category: "Navigation",
+        roleCheck: isAdmin || isManager || isCoordinator || isExecutive,
       },
       {
         id: "team-manager",

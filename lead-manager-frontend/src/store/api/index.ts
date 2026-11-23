@@ -5,6 +5,7 @@ export * from "./slices/leadMastersApi";
 export * from "./slices/quotationsApi";
 export * from "./slices/leadQuotationsApi";
 export * from "./slices/termsAndConditionsApi";
+export * from "./slices/catalogsApi";
 export * from "./slices/partiesApi";
 export * from "./slices/partyProductsApi";
 export * from "./slices/productsApi";

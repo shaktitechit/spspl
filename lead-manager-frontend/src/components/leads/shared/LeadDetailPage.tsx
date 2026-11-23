@@ -49,6 +49,8 @@ import {
   Tag,
   Link2,
   Unlink,
+  MessageSquare,
+  PauseCircle,
 } from "lucide-react";
 import {
   useGetLeadQuery,
@@ -59,6 +61,11 @@ import {
   useListLeadFollowUpsQuery,
   useListLeadQuotationsQuery,
   useUnlinkQuotationFromLeadMutation,
+  useSubmitLeadQuotationForApprovalMutation,
+  useApproveLeadQuotationMutation,
+  useRejectLeadQuotationMutation,
+  useUpdateLeadQuotationMutation,
+  useGetCompanyInfoQuery,
   type LeadRecord,
   type LeadFollowUpRecord,
   type LeadQuotationRecord,
@@ -79,6 +86,7 @@ import {
   isLeadAdmin,
   canAssignLead,
   canViewLeadPricing,
+  canManageQuotations,
   leadLineValue,
   leadEstimatedValue,
   LEAD_STATUS_CONFIG,
@@ -95,6 +103,20 @@ import { CompleteFollowUpModal } from "./modals/CompleteFollowUpModal";
 import { LinkQuotationModal } from "./modals/LinkQuotationModal";
 import { LeadTimelineTab } from "./LeadTimelineTab";
 import { QuotationFormModal } from "@/components/quotations/shared/modals/QuotationFormModal";
+import { SendQuotationEmailModal } from "@/components/quotations/shared/modals/SendQuotationEmailModal";
+import { CustomerRejectQuotationModal } from "@/components/quotations/shared/modals/CustomerRejectQuotationModal";
+import { ExtendQuotationValidityModal } from "@/components/quotations/shared/modals/ExtendQuotationValidityModal";
+import { buildQuotationPdf } from "@/components/quotations/shared/buildQuotationPdf";
+import {
+  isAssignedSignatory,
+  canViewQuotationPdf,
+  canEmailQuotation,
+  canEditQuotation,
+  canSubmitForApproval,
+  isQuotationApproved,
+  isQuotationExpired,
+  isWonOrConvertedQuotationOrLead,
+} from "@/components/quotations/quotationUtils";
 import { FollowUpChatPanel } from "@/components/shared/followups/FollowUpChatPanel";
 import { readSessionFromStorage } from "@/utils/authStorage";
 
@@ -161,7 +183,253 @@ export function LeadDetailPage({ leadId, portalHome = "/dashboard" }: Props) {
   const [changeStatus, { isLoading: isChangingStatus }] = useChangeLeadStatusMutation();
   const [unlinkQuotation, { isLoading: isUnlinking }] = useUnlinkQuotationFromLeadMutation();
 
+  // Quotation Workflow Mutations & State
+  const [submitForApproval, { isLoading: isSubmittingApproval }] = useSubmitLeadQuotationForApprovalMutation();
+  const [approveQuotation, { isLoading: isApprovingQuotation }] = useApproveLeadQuotationMutation();
+  const [rejectQuotation, { isLoading: isRejectingQuotation }] = useRejectLeadQuotationMutation();
+  const [updateQuotation, { isLoading: isUpdatingQuotation }] = useUpdateLeadQuotationMutation();
+  const { data: companyData } = useGetCompanyInfoQuery();
+
+  const [emailTarget, setEmailTarget] = useState<LeadQuotationRecord | null>(null);
+  const [emailModalOpen, setEmailModalOpen] = useState(false);
+  const [approveTarget, setApproveTarget] = useState<LeadQuotationRecord | null>(null);
+  const [showApproveModal, setShowApproveModal] = useState(false);
+  const [rejectTarget, setRejectTarget] = useState<LeadQuotationRecord | null>(null);
+  const [showRejectModal, setShowRejectModal] = useState(false);
+  const [rejectionReason, setRejectionReason] = useState("");
+  const [acceptTarget, setAcceptTarget] = useState<LeadQuotationRecord | null>(null);
+  const [showAcceptModal, setShowAcceptModal] = useState(false);
+  const [onHoldTarget, setOnHoldTarget] = useState<LeadQuotationRecord | null>(null);
+  const [showOnHoldModal, setShowOnHoldModal] = useState(false);
+  const [customerRejectTarget, setCustomerRejectTarget] = useState<LeadQuotationRecord | null>(null);
+  const [showCustomerRejectModal, setShowCustomerRejectModal] = useState(false);
+  const [extendValidityTarget, setExtendValidityTarget] = useState<LeadQuotationRecord | null>(null);
+  const [showExtendValidityModal, setShowExtendValidityModal] = useState(false);
+  const [downloadingPdfId, setDownloadingPdfId] = useState<string | null>(null);
+
+  const downloadedBy = useMemo(() => {
+    if (!authUser) return "User";
+    const name = String(authUser.name || "").trim();
+    if (name && name !== "Authorized Staff" && name !== "Authorized User") return name;
+    const first = String(authUser.first_name || "").trim();
+    const last = String(authUser.last_name || "").trim();
+    const full = `${first} ${last}`.trim();
+    if (full) return full;
+    const uname = String(authUser.username || "").trim();
+    if (uname) return uname;
+    const email = String(authUser.email || "").trim();
+    if (email) return email;
+    return "User";
+  }, [authUser]);
+
+  const handleConfirmSubmitForApproval = async (q: LeadQuotationRecord) => {
+    try {
+      await submitForApproval({
+        quotationId: q._id,
+        leadId: leadId,
+      }).unwrap();
+      toast.success(`Quotation ${q.quotation_no || q.ref_no || ""} submitted for signatory approval`);
+      refetchQuotations();
+      refetch();
+    } catch (err) {
+      toast.error(mutationRejectedMessage(err) || "Failed to submit quotation for approval");
+    }
+  };
+
+  const handleConfirmApprove = async () => {
+    if (!approveTarget) return;
+    try {
+      await approveQuotation({
+        quotationId: approveTarget._id,
+        leadId: leadId,
+      }).unwrap();
+      toast.success(`Quotation ${approveTarget.quotation_no || approveTarget.ref_no || ""} approved successfully`);
+      setShowApproveModal(false);
+      setApproveTarget(null);
+      refetchQuotations();
+      refetch();
+    } catch (err) {
+      toast.error(mutationRejectedMessage(err) || "Failed to approve quotation");
+    }
+  };
+
+  const handleConfirmReject = async () => {
+    if (!rejectTarget) return;
+    if (!rejectionReason.trim()) {
+      toast.error("Please provide a reason for rejecting this quotation");
+      return;
+    }
+    try {
+      await rejectQuotation({
+        quotationId: rejectTarget._id,
+        leadId: leadId,
+        rejection_reason: rejectionReason.trim(),
+      }).unwrap();
+      toast.success(`Quotation ${rejectTarget.quotation_no || rejectTarget.ref_no || ""} rejected`);
+      setShowRejectModal(false);
+      setRejectTarget(null);
+      setRejectionReason("");
+      refetchQuotations();
+      refetch();
+    } catch (err) {
+      toast.error(mutationRejectedMessage(err) || "Failed to reject quotation");
+    }
+  };
+
+  const handleMarkSent = async (q: LeadQuotationRecord) => {
+    try {
+      await updateQuotation({
+        quotationId: q._id,
+        leadId: leadId,
+        body: { status: "sent" },
+      }).unwrap();
+      toast.success(`Quotation ${q.quotation_no || q.ref_no || ""} marked as Sent`);
+      refetchQuotations();
+      refetch();
+    } catch (err) {
+      toast.error(mutationRejectedMessage(err) || "Failed to mark quotation as sent");
+    }
+  };
+
+  const handleConfirmAccept = async () => {
+    if (!acceptTarget) return;
+    try {
+      await updateQuotation({
+        quotationId: acceptTarget._id,
+        leadId: leadId,
+        body: { status: "accepted" },
+      }).unwrap();
+      toast.success(`Quotation ${acceptTarget.quotation_no || acceptTarget.ref_no || ""} marked as Accepted`);
+      setShowAcceptModal(false);
+      setAcceptTarget(null);
+      refetchQuotations();
+      refetch();
+    } catch (err) {
+      toast.error(mutationRejectedMessage(err) || "Failed to mark quotation as accepted");
+    }
+  };
+
+  const handleConfirmOnHold = async (newStatus: "on_hold" | "sent") => {
+    if (!onHoldTarget) return;
+    try {
+      await updateQuotation({
+        quotationId: onHoldTarget._id,
+        leadId: leadId,
+        body: { status: newStatus },
+      }).unwrap();
+      toast.success(
+        newStatus === "on_hold"
+          ? `Quotation ${onHoldTarget.quotation_no || onHoldTarget.ref_no || ""} put On Hold`
+          : `Quotation ${onHoldTarget.quotation_no || onHoldTarget.ref_no || ""} resumed`
+      );
+      setShowOnHoldModal(false);
+      setOnHoldTarget(null);
+      refetchQuotations();
+      refetch();
+    } catch (err) {
+      toast.error(mutationRejectedMessage(err) || "Failed to update quotation status");
+    }
+  };
+
+  const handleDownloadPdf = async (q: LeadQuotationRecord) => {
+    if (!q || !canViewQuotationPdf(authUser, q)) return;
+    try {
+      setDownloadingPdfId(q._id);
+      const pdf = await buildQuotationPdf({
+        quotation: q,
+        company: companyData as any,
+        portalLabel: "Lead Manager",
+        downloadedBy: downloadedBy || q.signatory_name || "User",
+      });
+      const fileName = `Quotation_${q.ref_no || q.quotation_no || "Document"}.pdf`;
+      pdf.save(fileName);
+      toast.success(`Quotation PDF (${q.quotation_no || "v" + (q.version || 1)}) downloaded successfully`);
+    } catch (err: any) {
+      console.error("PDF download failed", err);
+      toast.error("Failed to generate Quotation PDF");
+    } finally {
+      setDownloadingPdfId(null);
+    }
+  };
+
+  const getQuotationStatusBadge = (q: LeadQuotationRecord) => {
+    switch (q.status) {
+      case "approved":
+        return (
+          <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-300/40">
+            <CheckCircle2 className="h-3 w-3" /> Approved
+          </span>
+        );
+      case "pending_approval":
+        return (
+          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/80 dark:text-amber-300 border border-amber-300/40">
+            <Clock className="h-3 w-3" /> Pending Signatory Approval
+          </span>
+        );
+      case "sent":
+        return (
+          <span className="inline-flex items-center gap-1 rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-800 dark:bg-indigo-950/80 dark:text-indigo-300 border border-indigo-300/40">
+            <Send className="h-3 w-3" /> Sent to Customer
+          </span>
+        );
+      case "in_negotiation":
+        return (
+          <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 px-2 py-0.5 text-[10px] font-bold text-blue-800 dark:bg-blue-950/80 dark:text-blue-300 border border-blue-300/40">
+            <MessageSquare className="h-3 w-3" /> In Negotiation
+          </span>
+        );
+      case "accepted":
+        return (
+          <span className="inline-flex items-center gap-1 rounded-full bg-teal-100 px-2 py-0.5 text-[10px] font-bold text-teal-800 dark:bg-teal-950/80 dark:text-teal-300 border border-teal-300/40">
+            <CheckCircle className="h-3 w-3" /> Accepted
+          </span>
+        );
+      case "rejected":
+        return (
+          <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-800 dark:bg-rose-950/80 dark:text-rose-300 border border-rose-300/40">
+            <XCircle className="h-3 w-3" /> Rejected
+          </span>
+        );
+      case "expired":
+        if (isWonOrConvertedQuotationOrLead(q)) {
+          return (
+            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-300/40">
+              <CheckCircle className="h-3 w-3" /> Won / Converted
+            </span>
+          );
+        }
+        return (
+          <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-800 dark:bg-rose-950/80 dark:text-rose-300 border border-rose-300/40">
+            <Clock className="h-3 w-3" /> Expired
+          </span>
+        );
+      case "on_hold":
+        return (
+          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800 dark:bg-amber-950/80 dark:text-amber-300 border border-amber-300/40">
+            <PauseCircle className="h-3 w-3" /> On Hold
+          </span>
+        );
+      default:
+        if (isQuotationExpired(q)) {
+          return (
+            <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[10px] font-bold text-rose-800 dark:bg-rose-950/80 dark:text-rose-300 border border-rose-300/40">
+              <Clock className="h-3 w-3" /> Expired
+            </span>
+          );
+        }
+        return (
+          <span className="inline-flex items-center gap-1 rounded-full bg-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+            <FileText className="h-3 w-3" /> Draft
+          </span>
+        );
+    }
+  };
+
   const handleUnlinkQuotation = async (q: LeadQuotationRecord) => {
+    if (!canManageQuotations(authUser)) {
+      toast.error("Only admin, manager, and coordinator are allowed to unlink quotations");
+      return;
+    }
     const qNo = q.quotation_no || q.ref_no || "Quotation";
     if (!window.confirm(`Are you sure you want to unlink ${qNo} from this lead?`)) {
       return;
@@ -231,7 +499,17 @@ export function LeadDetailPage({ leadId, portalHome = "/dashboard" }: Props) {
 
   return (
     <div className="relative min-h-screen space-y-5 pb-24 font-sans">
-      <PortalBusyOverlay active={isFetching || uploading || isChangingStatus} />
+      <PortalBusyOverlay
+        active={
+          isFetching ||
+          uploading ||
+          isChangingStatus ||
+          isSubmittingApproval ||
+          isApprovingQuotation ||
+          isRejectingQuotation ||
+          isUpdatingQuotation
+        }
+      />
 
       {/* TOP HEADER & ACTION CLUSTER */}
       <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-xs">
@@ -1091,113 +1369,333 @@ export function LeadDetailPage({ leadId, portalHome = "/dashboard" }: Props) {
                   )}
                 </div>
               ) : (
-                <div className="space-y-3">
-                  {leadQuotations.map((q: LeadQuotationRecord) => (
-                    <div
-                      key={q._id}
-                      className="rounded-xl border border-border bg-surface-muted/30 p-3.5 text-xs space-y-3"
-                    >
-                      <div className="flex flex-wrap items-center justify-between gap-3">
-                        <div className="min-w-0 space-y-0.5">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <Link
-                              href={`${portalHome}/quotations/${q._id}`}
-                              className="font-bold text-foreground hover:text-primary hover:underline"
-                            >
-                              {q.quotation_no || q.ref_no || "Quotation"}
-                            </Link>
-                            <span className="rounded-full bg-indigo-500/10 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300">
-                              v{q.version || 1}
-                            </span>
-                            <span className="rounded-full bg-purple-500/10 px-2 py-0.5 text-[10px] font-bold uppercase text-purple-700 dark:text-purple-300">
-                              {q.status}
-                            </span>
-                            {q.approval_status && (
-                              <span className="rounded-full bg-surface-muted px-2 py-0.5 text-[10px] font-semibold uppercase text-muted">
-                                {q.approval_status.replace(/_/g, " ")}
+                <div className="space-y-3.5">
+                  {leadQuotations.map((q: LeadQuotationRecord) => {
+                    const isSignatory = isAssignedSignatory(authUser, q);
+                    const canViewPdf = canViewQuotationPdf(authUser, q);
+                    const canEmail = canEmailQuotation(q);
+                    const canEdit = canEditQuotation(authUser, q);
+                    const canSubmit = canSubmitForApproval(
+                      authUser,
+                      q as unknown as Parameters<typeof canSubmitForApproval>[1]
+                    );
+                    const isPending =
+                      q.approval_status === "pending_approval" || q.status === "pending_approval";
+
+                    return (
+                      <div
+                        key={q._id}
+                        className="rounded-xl border border-border bg-card p-4 text-xs space-y-3.5 shadow-2xs hover:border-border/80 transition"
+                      >
+                        {/* Header: Quotation info, badges, and financial total */}
+                        <div className="flex flex-wrap items-start justify-between gap-3">
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <Link
+                                href={`${portalHome}/quotations/${q._id}`}
+                                className="text-sm font-bold text-foreground hover:text-primary hover:underline"
+                              >
+                                {q.quotation_no || q.ref_no || "Quotation"}
+                              </Link>
+                              <span className="rounded-full bg-indigo-500/10 px-2 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300">
+                                v{q.version || 1}
                               </span>
+                              {getQuotationStatusBadge(q)}
+                              {q.approval_status &&
+                                (q.approval_status as string) !== (q.status as string) && (
+                                  <span className="rounded-full bg-surface-muted px-2 py-0.5 text-[10px] font-semibold uppercase text-muted">
+                                    Approval: {q.approval_status.replace(/_/g, " ")}
+                                  </span>
+                                )}
+                            </div>
+                            <div className="flex items-center gap-2 flex-wrap text-[11px] text-muted">
+                              <span>Date: {formatLeadDate(q.quotation_date)}</span>
+                              {q.valid_until && (
+                                <span>• Valid until: {formatLeadDate(q.valid_until)}</span>
+                              )}
+                              {q.signatory_name && (
+                                <span className="inline-flex items-center gap-1 font-medium text-foreground/80">
+                                  • <ShieldCheck className="h-3 w-3 text-indigo-500" />
+                                  Signatory: {q.signatory_name}
+                                </span>
+                              )}
+                              {q.subject && <span>• {q.subject}</span>}
+                            </div>
+                          </div>
+
+                          <div className="text-right">
+                            {showPricing && typeof q.grand_total === "number" && (
+                              <div className="text-sm font-bold text-foreground">
+                                {formatCurrencyINR(q.grand_total)}
+                              </div>
+                            )}
+                            {q.items && q.items.length > 0 && (
+                              <div className="text-[11px] text-muted">
+                                {q.items.length} item{q.items.length > 1 ? "s" : ""}
+                              </div>
                             )}
                           </div>
-                          <p className="text-[11px] text-muted">
-                            Date: {formatLeadDate(q.quotation_date)}
-                            {q.valid_until ? ` • Valid until ${formatLeadDate(q.valid_until)}` : ""}
-                          </p>
                         </div>
 
-                        <div className="flex items-center gap-2.5">
-                          {showPricing && typeof q.grand_total === "number" && (
-                            <span className="font-bold text-foreground">
-                              {formatCurrencyINR(q.grand_total)}
-                            </span>
-                          )}
-                          {!isClosed && q.status !== "converted" && (
+                        {/* Workflow Action Buttons Cluster */}
+                        <div className="flex flex-wrap items-center gap-1.5 border-t border-border/60 pt-2.5">
+                          {/* 1. Edit quotation button */}
+                          {canEdit && !isClosed && q.status !== "converted" && (
                             <button
                               type="button"
                               onClick={() => openEditQuotation(q)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-primary/20 transition cursor-pointer"
+                              className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900/50 dark:bg-indigo-950/40 dark:text-indigo-300 transition cursor-pointer"
+                              title="Edit quotation"
                             >
-                              <Pencil className="h-3 w-3" />
-                              <span>Update</span>
+                              <Pencil className="h-3.5 w-3.5" />
+                              <span>Edit</span>
                             </button>
                           )}
+
+                          {/* 2. Submit for approval button */}
+                          {canSubmit && (
+                            <button
+                              type="button"
+                              disabled={isSubmittingApproval}
+                              onClick={() => handleConfirmSubmitForApproval(q)}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-2.5 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-primary-hover disabled:opacity-50 cursor-pointer transition"
+                              title="Submit quotation for signatory approval"
+                            >
+                              <Send className="h-3.5 w-3.5" />
+                              <span>Send for Approval</span>
+                            </button>
+                          )}
+
+                          {/* 3. Strict Signatory Approve / Reject Buttons */}
+                          {isPending && isSignatory && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isApprovingQuotation || isRejectingQuotation}
+                                onClick={() => {
+                                  setApproveTarget(q);
+                                  setShowApproveModal(true);
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-2.5 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-emerald-700 disabled:opacity-50 cursor-pointer transition"
+                                title="Approve quotation as assigned signatory"
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                                <span>Approve</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={isApprovingQuotation || isRejectingQuotation}
+                                onClick={() => {
+                                  setRejectTarget(q);
+                                  setRejectionReason("");
+                                  setShowRejectModal(true);
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-100 px-2.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-200 dark:bg-rose-950 dark:text-rose-300 disabled:opacity-50 cursor-pointer transition"
+                                title="Reject quotation"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                                <span>Reject</span>
+                              </button>
+                            </>
+                          )}
+
+                          {/* 4. Approved Status: Mark as Sent button */}
+                          {q.status === "approved" && (
+                            <button
+                              type="button"
+                              disabled={isUpdatingQuotation}
+                              onClick={() => handleMarkSent(q)}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-2.5 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-blue-700 disabled:opacity-50 cursor-pointer transition"
+                              title="Mark quotation as sent"
+                            >
+                              <Send className="h-3.5 w-3.5" />
+                              <span>Mark as Sent</span>
+                            </button>
+                          )}
+
+                          {/* 5. Approved / Sent / In Negotiation / On Hold Status Action Buttons */}
+                          {(q.status === "approved" ||
+                            q.status === "sent" ||
+                            q.status === "in_negotiation" ||
+                            q.status === "on_hold") && (
+                            <>
+                              <button
+                                type="button"
+                                disabled={isUpdatingQuotation}
+                                onClick={() => {
+                                  setAcceptTarget(q);
+                                  setShowAcceptModal(true);
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-teal-600 px-2.5 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-teal-700 disabled:opacity-50 cursor-pointer transition"
+                                title="Mark quotation as accepted"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" />
+                                <span>Mark Accepted</span>
+                              </button>
+
+                              {q.status === "on_hold" ? (
+                                <button
+                                  type="button"
+                                  disabled={isUpdatingQuotation}
+                                  onClick={() => {
+                                    setOnHoldTarget(q);
+                                    setShowOnHoldModal(true);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-2.5 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-amber-700 disabled:opacity-50 cursor-pointer transition"
+                                  title="Resume quotation"
+                                >
+                                  <Send className="h-3.5 w-3.5" />
+                                  <span>Resume Quotation</span>
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled={isUpdatingQuotation}
+                                  onClick={() => {
+                                    setOnHoldTarget(q);
+                                    setShowOnHoldModal(true);
+                                  }}
+                                  className="inline-flex items-center gap-1.5 rounded-lg bg-amber-100 px-2.5 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-200 dark:bg-amber-950 dark:text-amber-300 disabled:opacity-50 cursor-pointer transition"
+                                  title="Put quotation on hold"
+                                >
+                                  <PauseCircle className="h-3.5 w-3.5" />
+                                  <span>Put On Hold</span>
+                                </button>
+                              )}
+
+                              <button
+                                type="button"
+                                disabled={isUpdatingQuotation || isRejectingQuotation}
+                                onClick={() => {
+                                  setCustomerRejectTarget(q);
+                                  setShowCustomerRejectModal(true);
+                                }}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-100 px-2.5 py-1.5 text-xs font-bold text-rose-700 hover:bg-rose-200 dark:bg-rose-950 dark:text-rose-300 disabled:opacity-50 cursor-pointer transition"
+                                title="Customer rejected / lost deal"
+                              >
+                                <XCircle className="h-3.5 w-3.5" />
+                                <span>Customer Rejected</span>
+                              </button>
+                            </>
+                          )}
+
+                          {/* 6. Extend Validity Button */}
+                          {!isWonOrConvertedQuotationOrLead(q) && q.status !== "rejected" && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setExtendValidityTarget(q);
+                                setShowExtendValidityModal(true);
+                              }}
+                              className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition cursor-pointer ${
+                                isQuotationExpired(q)
+                                  ? "bg-rose-600 text-white hover:bg-rose-700 shadow-2xs"
+                                  : "border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900/50 dark:bg-indigo-950/60 dark:text-indigo-300"
+                              }`}
+                              title="Extend quotation validity"
+                            >
+                              <Calendar className="h-3.5 w-3.5" />
+                              <span>Extend Validity</span>
+                            </button>
+                          )}
+
+                          {/* 7. Email Button */}
+                          {canEmail && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEmailTarget(q);
+                                setEmailModalOpen(true);
+                              }}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:border-blue-900/50 dark:bg-blue-950/60 dark:text-blue-300 transition cursor-pointer"
+                              title="Send quotation email to client"
+                            >
+                              <Mail className="h-3.5 w-3.5" />
+                              <span>Send Email</span>
+                            </button>
+                          )}
+
+                          {/* 8. Download Vector PDF Button */}
+                          <button
+                            type="button"
+                            disabled={!canViewPdf || downloadingPdfId === q._id}
+                            onClick={() => handleDownloadPdf(q)}
+                            title={
+                              canViewPdf
+                                ? `Download PDF (v${q.version || 1})`
+                                : "PDF preview is locked for non-signatories prior to approval"
+                            }
+                            className={`inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-bold text-foreground hover:bg-surface-muted transition cursor-pointer ${
+                              !canViewPdf ? "opacity-60 cursor-not-allowed" : ""
+                            }`}
+                          >
+                            <Download className="h-3.5 w-3.5 text-primary" />
+                            <span>{downloadingPdfId === q._id ? "Generating..." : "Download PDF"}</span>
+                          </button>
+
+                          {/* 9. View Detail Page Link */}
                           <Link
                             href={`${portalHome}/quotations/${q._id}`}
-                            className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2.5 py-1 text-[11px] font-semibold text-foreground hover:bg-surface-muted transition"
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-bold text-foreground hover:bg-surface-muted transition"
+                            title="Open full quotation detail page"
                           >
                             <span>View</span>
-                            <ExternalLink className="h-3 w-3" />
+                            <ExternalLink className="h-3.5 w-3.5" />
                           </Link>
+
+                          {/* 10. Unlink Quotation Button */}
                           {!isClosed && q.status !== "converted" && (
                             <button
                               type="button"
                               onClick={() => handleUnlinkQuotation(q)}
                               disabled={isUnlinking}
-                              className="inline-flex items-center gap-1 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1 text-[11px] font-semibold text-red-600 dark:text-red-400 hover:bg-red-500/20 disabled:opacity-50 transition cursor-pointer"
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-1.5 text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-500/20 disabled:opacity-50 transition cursor-pointer sm:ml-auto"
                               title="Unlink quotation from this lead"
                             >
-                              <Unlink className="h-3 w-3" />
+                              <Unlink className="h-3.5 w-3.5" />
                               <span>Unlink</span>
                             </button>
                           )}
                         </div>
-                      </div>
 
-                      {q.revision_history && q.revision_history.length > 0 && (
-                        <div className="border-t border-border/60 pt-2.5 space-y-1.5">
-                          <div className="text-[11px] font-semibold text-muted">
-                            Previous Versions ({q.revision_history.length})
-                          </div>
-                          <div className="flex flex-wrap gap-2">
-                            {q.revision_history
-                              .slice()
-                              .sort((a, b) => Number(b.version) - Number(a.version))
-                              .map((rev) => (
-                                <Link
-                                  key={rev.version}
-                                  href={`${portalHome}/quotations/${q._id}?version=${rev.version}`}
-                                  className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1 text-[11px] text-foreground hover:border-primary/40 transition"
-                                  title={rev.change_summary || `Version ${rev.version}`}
-                                >
-                                  <span className="font-bold text-indigo-600 dark:text-indigo-400">
-                                    v{rev.version}
-                                  </span>
-                                  {showPricing && typeof rev.grand_total === "number" && (
-                                    <span className="text-muted">
-                                      • {formatCurrencyINR(rev.grand_total)}
+                        {/* Previous Versions Snapshot List */}
+                        {q.revision_history && q.revision_history.length > 0 && (
+                          <div className="border-t border-border/60 pt-2.5 space-y-1.5">
+                            <div className="text-[11px] font-semibold text-muted">
+                              Previous Versions ({q.revision_history.length})
+                            </div>
+                            <div className="flex flex-wrap gap-2">
+                              {q.revision_history
+                                .slice()
+                                .sort((a, b) => Number(b.version) - Number(a.version))
+                                .map((rev) => (
+                                  <Link
+                                    key={rev.version}
+                                    href={`${portalHome}/quotations/${q._id}?version=${rev.version}`}
+                                    className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1 text-[11px] text-foreground hover:border-primary/40 transition"
+                                    title={rev.change_summary || `Version ${rev.version}`}
+                                  >
+                                    <span className="font-bold text-indigo-600 dark:text-indigo-400">
+                                      v{rev.version}
                                     </span>
-                                  )}
-                                  {rev.saved_at && (
-                                    <span className="text-[10px] text-muted">
-                                      • {formatLeadDate(rev.saved_at)}
-                                    </span>
-                                  )}
-                                </Link>
-                              ))}
+                                    {showPricing && typeof rev.grand_total === "number" && (
+                                      <span className="text-muted">
+                                        • {formatCurrencyINR(rev.grand_total)}
+                                      </span>
+                                    )}
+                                    {rev.saved_at && (
+                                      <span className="text-[10px] text-muted">
+                                        • {formatLeadDate(rev.saved_at)}
+                                      </span>
+                                    )}
+                                  </Link>
+                                ))}
+                            </div>
                           </div>
-                        </div>
-                      )}
-                    </div>
-                  ))}
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1582,6 +2080,214 @@ export function LeadDetailPage({ leadId, portalHome = "/dashboard" }: Props) {
             refetchFollowUps();
           }}
         />
+      )}
+
+      {/* Quotation Workflow: Send Email Modal */}
+      {emailModalOpen && emailTarget && (
+        <SendQuotationEmailModal
+          quotation={emailTarget}
+          lead={lead}
+          open={emailModalOpen}
+          onClose={() => {
+            setEmailModalOpen(false);
+            setEmailTarget(null);
+          }}
+        />
+      )}
+
+      {/* Quotation Workflow: Customer Rejection / Lost Modal */}
+      {showCustomerRejectModal && customerRejectTarget && (
+        <CustomerRejectQuotationModal
+          quotation={customerRejectTarget}
+          open={showCustomerRejectModal}
+          onClose={() => {
+            setShowCustomerRejectModal(false);
+            setCustomerRejectTarget(null);
+            refetchQuotations();
+            refetch();
+          }}
+        />
+      )}
+
+      {/* Quotation Workflow: Extend Quotation Validity Modal */}
+      {showExtendValidityModal && extendValidityTarget && (
+        <ExtendQuotationValidityModal
+          quotation={extendValidityTarget}
+          open={showExtendValidityModal}
+          onClose={() => {
+            setShowExtendValidityModal(false);
+            setExtendValidityTarget(null);
+          }}
+          onSuccess={() => {
+            setShowExtendValidityModal(false);
+            setExtendValidityTarget(null);
+            refetchQuotations();
+            refetch();
+          }}
+        />
+      )}
+
+      {/* Quotation Workflow: Approve Confirmation Modal */}
+      {showApproveModal && approveTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl dark:bg-slate-900 space-y-4 border border-slate-200 dark:border-white/10">
+            <div className="flex items-center gap-3 text-emerald-600 dark:text-emerald-400">
+              <CheckCircle2 className="h-6 w-6" />
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                Approve Quotation
+              </h3>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              Are you sure you want to approve quotation{" "}
+              <strong>{approveTarget.quotation_no || approveTarget.ref_no}</strong>? This will unlock the PDF preview and letterhead download for the creator.
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowApproveModal(false);
+                  setApproveTarget(null);
+                }}
+                className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isApprovingQuotation}
+                onClick={handleConfirmApprove}
+                className="rounded-xl bg-emerald-600 px-4 py-2 text-xs font-bold text-white shadow-md hover:bg-emerald-700 cursor-pointer disabled:opacity-50"
+              >
+                Confirm Approval
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Quotation Workflow: Accept Confirmation Modal */}
+      {showAcceptModal && acceptTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl dark:bg-slate-900 space-y-4 border border-slate-200 dark:border-white/10">
+            <div className="flex items-center gap-3 text-teal-600 dark:text-teal-400">
+              <CheckCircle2 className="h-6 w-6" />
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                Mark Quotation as Accepted
+              </h3>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+              Are you sure you want to mark quotation{" "}
+              <strong>{acceptTarget.quotation_no || acceptTarget.ref_no}</strong> as{" "}
+              <strong>Accepted</strong> by customer?
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAcceptModal(false);
+                  setAcceptTarget(null);
+                }}
+                className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isUpdatingQuotation}
+                onClick={handleConfirmAccept}
+                className="rounded-xl bg-teal-600 px-4 py-2 text-xs font-bold text-white shadow-md hover:bg-teal-700 cursor-pointer disabled:opacity-50"
+              >
+                Confirm Accepted
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Quotation Workflow: Reject Reason Modal */}
+      {showRejectModal && rejectTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl dark:bg-slate-900 space-y-4 border border-slate-200 dark:border-white/10">
+            <div className="flex items-center gap-3 text-rose-600 dark:text-rose-400">
+              <XCircle className="h-6 w-6" />
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                Reject Quotation
+              </h3>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300">
+              Please specify the reason for rejecting quotation{" "}
+              <strong>{rejectTarget.quotation_no || rejectTarget.ref_no}</strong>:
+            </p>
+            <textarea
+              rows={3}
+              placeholder="Enter rejection reason..."
+              value={rejectionReason}
+              onChange={(e) => setRejectionReason(e.target.value)}
+              className="w-full rounded-xl border border-slate-300 p-3 text-xs text-slate-900 focus:border-rose-500 focus:outline-none dark:border-white/10 dark:bg-slate-800 dark:text-white"
+            />
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowRejectModal(false);
+                  setRejectTarget(null);
+                }}
+                className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isRejectingQuotation}
+                onClick={handleConfirmReject}
+                className="rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white shadow-md hover:bg-rose-700 cursor-pointer disabled:opacity-50"
+              >
+                Confirm Rejection
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Quotation Workflow: On Hold / Resume Confirmation Modal */}
+      {showOnHoldModal && onHoldTarget && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4">
+          <div className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl dark:bg-slate-900 space-y-4 border border-slate-200 dark:border-white/10">
+            <div className="flex items-center gap-3 text-amber-600 dark:text-amber-400">
+              <PauseCircle className="h-6 w-6" />
+              <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+                {onHoldTarget.status === "on_hold" ? "Resume Quotation?" : "Put Quotation On Hold?"}
+              </h3>
+            </div>
+            <p className="text-xs text-slate-600 dark:text-slate-300">
+              {onHoldTarget.status === "on_hold"
+                ? `Are you sure you want to resume Quotation #${onHoldTarget.quotation_no || onHoldTarget.ref_no}? Status will return to active.`
+                : `Are you sure you want to put Quotation #${onHoldTarget.quotation_no || onHoldTarget.ref_no} on hold?`}
+            </p>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setShowOnHoldModal(false);
+                  setOnHoldTarget(null);
+                }}
+                className="rounded-xl px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isUpdatingQuotation}
+                onClick={() =>
+                  handleConfirmOnHold(onHoldTarget.status === "on_hold" ? "sent" : "on_hold")
+                }
+                className="rounded-xl bg-amber-600 px-4 py-2 text-xs font-bold text-white shadow-md hover:bg-amber-700 cursor-pointer disabled:opacity-50"
+              >
+                {onHoldTarget.status === "on_hold" ? "Resume Quotation" : "Put On Hold"}
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {previewDoc && (

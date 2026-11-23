@@ -8,6 +8,7 @@ const {
   requireLeadManagerAccess,
   requireLeadManagerSalesTeamRole,
   requireLeadManagerElevatedRole,
+  requireLeadManagerRole,
 } = require('../../middlewares/leadManagerAuth.middleware');
 const controller = require('./quotation.controller');
 const reportsController = require('./quotationReports.controller');
@@ -16,6 +17,7 @@ const router = express.Router();
 
 const elevatedRoles = requireLeadManagerElevatedRole;
 const allSalesRoles = requireLeadManagerSalesTeamRole;
+const quotationManageRoles = requireLeadManagerRole('admin', 'manager', 'coordinator');
 
 router.use(requireAuth);
 router.use(requireLeadManagerAccess);
@@ -33,26 +35,26 @@ router.get('/party-orders', allSalesRoles, controller.listPartyOrders);
 router.put('/orders/:orderId/performa', allSalesRoles, controller.saveConvertedOrderPerforma);
 router.post('/auto-expire', elevatedRoles, controller.triggerAutoExpiry);
 router.get('/lead/:id', allSalesRoles, controller.list);
-router.post('/lead/:id', elevatedRoles, controller.create);
+router.post('/lead/:id', quotationManageRoles, controller.create);
 router.get('/', allSalesRoles, controller.list);
-router.post('/', elevatedRoles, controller.create);
+router.post('/', quotationManageRoles, controller.create);
 router.get('/:id', allSalesRoles, controller.getById);
 router.get('/:id/versions/:version', allSalesRoles, controller.getVersionDetails);
 router.get('/:id/compare', allSalesRoles, controller.compareVersions);
-router.patch('/:id', allSalesRoles, controller.update);
-router.put('/:id', allSalesRoles, controller.update);
+router.patch('/:id', quotationManageRoles, controller.update);
+router.put('/:id', quotationManageRoles, controller.update);
 router.post('/:id/submit-for-approval', allSalesRoles, controller.submitForApproval);
 router.post('/:id/approve', allSalesRoles, controller.approve);
 router.post('/:id/reject', allSalesRoles, controller.reject);
-router.post('/:id/convert', elevatedRoles, controller.convert);
+router.post('/:id/convert', quotationManageRoles, controller.convert);
 router.post('/:id/extend-validity', allSalesRoles, controller.extendValidity);
-router.post('/:id/link-lead', allSalesRoles, controller.linkLead);
-router.post('/:id/unlink-lead', allSalesRoles, controller.unlinkLead);
-router.post('/:id/proforma', elevatedRoles, controller.saveProforma);
-router.post('/:id/proforma-issued', elevatedRoles, controller.markProformaIssued);
-router.delete('/:id', elevatedRoles, controller.remove);
+router.post('/:id/link-lead', quotationManageRoles, controller.linkLead);
+router.post('/:id/unlink-lead', quotationManageRoles, controller.unlinkLead);
+router.post('/:id/proforma', quotationManageRoles, controller.saveProforma);
+router.post('/:id/proforma-issued', quotationManageRoles, controller.markProformaIssued);
+router.delete('/:id', quotationManageRoles, controller.remove);
 
 // Quotation Revisions
-router.post('/:id/revise', elevatedRoles, controller.reviseQuotation);
+router.post('/:id/revise', quotationManageRoles, controller.reviseQuotation);
 
 module.exports = router;

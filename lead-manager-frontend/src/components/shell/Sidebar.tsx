@@ -12,6 +12,7 @@ import {
   ChevronLeft,
   ChevronRight,
   FileText,
+  FolderArchive,
   LayoutGrid,
   Network,
   TrendingUp,
@@ -70,9 +71,11 @@ export function Sidebar({
   const isQuotationsActive =
     pathname.startsWith("/dashboard/quotations") &&
     !pathname.includes("terms") &&
+    !pathname.includes("catalogs") &&
     !pathname.includes("reports");
   const isQuotationReportsActive = pathname.startsWith("/dashboard/quotations/reports");
   const isTermsActive = pathname.startsWith("/dashboard/quotations/terms");
+  const isCatalogsActive = pathname.startsWith("/dashboard/quotations/catalogs");
   const isTeamManagerActive = pathname.startsWith("/dashboard/team-manager");
 
   const showLeadReports = isAdmin || isManager || isCoordinator || isExecutive;
@@ -154,6 +157,13 @@ export function Sidebar({
           icon: BookOpen,
           isActive: isTermsActive,
           show: canAccessCommercialMasters,
+        },
+        {
+          label: "Catalogues",
+          href: "/dashboard/quotations/catalogs",
+          icon: FolderArchive,
+          isActive: isCatalogsActive,
+          show: canAccessCommercialMasters || canAccessQuotes,
         },
       ],
     },

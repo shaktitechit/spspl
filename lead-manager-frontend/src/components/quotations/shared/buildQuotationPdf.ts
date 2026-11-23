@@ -6,7 +6,7 @@
 
 import type { LeadQuotationRecord } from "@/store/api";
 import { formatCompanyAddress } from "@/components/portal/shared/pdfCompanyLetterhead";
-import { resolvePublicAssetUrl } from "@/lib/env";
+import { resolvePublicAssetUrl, LEAD_MANAGER_SERVICE_URL } from "@/lib/env";
 import { numberToIndianWords } from "../quotationLineMath";
 import { isNonEmptyRichText } from "./RichTextDisplay";
 
@@ -1561,5 +1561,150 @@ export async function buildQuotationPdf(input: BuildQuotationPdfInput): Promise<
     pdf.text(auditRight, PAGE_W - M, PAGE_H - M, { align: "right" });
   }
 
-  return pdf;
+  const attachedCatalogs = (quotation.catalogs || []).filter(Boolean);
+  if (attachedCatalogs.length === 0) {
+    return pdf;
+  }
+
+  // Merge attached catalog PDF documents & images directly into the quotation PDF
+  try {
+    const { PDFDocument } = await import("pdf-lib");
+    const quotationArrayBuffer = pdf.output("arraybuffer");
+    const mergedDoc = await PDFDocument.load(quotationArrayBuffer);
+
+    for (const catalogItem of attachedCatalogs) {
+      const cat = typeof catalogItem === "object" ? (catalogItem as any) : null;
+      if (!cat) continue;
+
+      // Try multiple source URLs: backend fresh file endpoint, download_url, or url
+      const targetUrls: string[] = [];
+      if (cat._id) {
+        targetUrls.push(`${LEAD_MANAGER_SERVICE_URL}/api/catalogs/${cat._id}/file`);
+        targetUrls.push(`/api/catalogs/${cat._id}/file`);
+      }
+      if (cat.download_url) {
+        targetUrls.push(cat.download_url);
+      }
+      if (cat.url) {
+        targetUrls.push(cat.url);
+      }
+
+      let fileBuffer: ArrayBuffer | null = null;
+      for (const u of targetUrls) {
+        try {
+          const res = await fetch(u);
+          if (res.ok) {
+            fileBuffer = await res.arrayBuffer();
+            if (fileBuffer && fileBuffer.byteLength > 0) {
+              break;
+            }
+          }
+        } catch {
+          // try next URL
+        }
+      }
+
+      if (!fileBuffer) {
+        console.warn(`[buildQuotationPdf] Unable to fetch file bytes for catalog: ${cat.title || cat._id}`);
+        continue;
+      }
+
+      const isPdf =
+        cat.mime_type?.includes("pdf") ||
+        cat.filename?.toLowerCase().endsWith(".pdf") ||
+        cat.original_name?.toLowerCase().endsWith(".pdf");
+
+      if (isPdf) {
+        try {
+          const catalogPdf = await PDFDocument.load(fileBuffer, { ignoreEncryption: true });
+          const pages = await mergedDoc.copyPages(catalogPdf, catalogPdf.getPageIndices());
+          for (const page of pages) {
+            mergedDoc.addPage(page);
+          }
+        } catch (pdfErr) {
+          console.warn(`[buildQuotationPdf] Failed to parse and append PDF catalog ${cat.title}:`, pdfErr);
+        }
+      } else {
+        // Image document
+        try {
+          let embeddedImg;
+          const isPng = cat.mime_type?.includes("png") || cat.filename?.toLowerCase().endsWith(".png");
+          if (isPng) {
+            embeddedImg = await mergedDoc.embedPng(fileBuffer);
+          } else {
+            embeddedImg = await mergedDoc.embedJpg(fileBuffer);
+          }
+          // A4 dimensions in points: 595.28 x 841.89
+          const page = mergedDoc.addPage([595.28, 841.89]);
+          const { width, height } = embeddedImg.scaleToFit(555, 800);
+          page.drawImage(embeddedImg, {
+            x: (595.28 - width) / 2,
+            y: (841.89 - height) / 2,
+            width,
+            height,
+          });
+        } catch (imgErr) {
+          console.warn(`[buildQuotationPdf] Failed to embed image catalog ${cat.title}:`, imgErr);
+        }
+      }
+    }
+
+    const mergedBytes = await mergedDoc.save();
+    const mergedBlob = new Blob([mergedBytes as unknown as BlobPart], { type: "application/pdf" });
+
+    function uint8ArrayToBase64(bytes: Uint8Array): string {
+      let binary = "";
+      const len = bytes.byteLength;
+      const chunkSize = 8192;
+      for (let i = 0; i < len; i += chunkSize) {
+        const chunk = bytes.subarray(i, Math.min(i + chunkSize, len));
+        binary += String.fromCharCode.apply(null, Array.from(chunk));
+      }
+      return btoa(binary);
+    }
+
+    const proxyPdf = new Proxy(pdf, {
+      get(target, prop, receiver) {
+        if (prop === "save") {
+          return (filename: string = "Quotation.pdf") => {
+            const blobUrl = URL.createObjectURL(mergedBlob);
+            const a = document.createElement("a");
+            a.href = blobUrl;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            setTimeout(() => {
+              if (document.body.contains(a)) document.body.removeChild(a);
+              URL.revokeObjectURL(blobUrl);
+            }, 2000);
+            return target;
+          };
+        }
+        if (prop === "output") {
+          return (type?: string, options?: any) => {
+            if (type === "datauristring" || type === "dataurlstring") {
+              const base64 = uint8ArrayToBase64(mergedBytes);
+              return `data:application/pdf;base64,${base64}`;
+            }
+            if (type === "blob") {
+              return mergedBlob;
+            }
+            if (type === "arraybuffer") {
+              return mergedBytes.buffer;
+            }
+            return target.output(type as any, options);
+          };
+        }
+        if (prop === "getNumberOfPages") {
+          return () => mergedDoc.getPageCount();
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+
+    return proxyPdf as JsPDF;
+  } catch (mergeError) {
+    console.error("[buildQuotationPdf] Failed to merge catalog PDFs, returning quotation-only PDF:", mergeError);
+    return pdf;
+  }
 }

@@ -2,8 +2,10 @@
  * @fileoverview Service for managing TermsAndConditions and their associated TermsText.
  * @module modules/terms_and_conditions/terms_and_conditions.service
  */
+const crypto = require('crypto');
 const { getModels } = require('../../data/mongoRegistry');
 const { ApiError } = require('../../utils/ApiError');
+const cacheService = require('../../services/cache.service');
 
 /**
  * Creates a new TermsAndConditions record along with its multiple associated TermsText items.
@@ -59,6 +61,8 @@ async function createTermsAndConditions(data, user) {
     }
   }
 
+  await cacheService.invalidateTermsAndConditions();
+
   const result = termsDoc.toObject();
   result.terms_text = termsTextDocs;
   return result;
@@ -68,88 +72,97 @@ async function createTermsAndConditions(data, user) {
  * List all TermsAndConditions documents with pagination/search/type filters and populated terms_text.
  */
 async function listTermsAndConditions(query = {}) {
-  const { TermsAndConditions, TermsText } = getModels();
-  const filter = { deletedAt: null };
+  const hash = crypto.createHash('md5').update(JSON.stringify(query)).digest('hex');
+  const cacheKey = `lm:tc:list:${hash}`;
 
-  if (query.type) {
-    filter.type = query.type;
-  }
-  if (query.is_active !== undefined) {
-    filter.is_active = String(query.is_active) === 'true';
-  }
-  if (query.search && String(query.search).trim()) {
-    const regex = new RegExp(String(query.search).trim(), 'i');
-    filter.$or = [{ title: regex }, { code: regex }, { description: regex }];
-  }
+  return await cacheService.getOrSet(cacheKey, async () => {
+    const { TermsAndConditions, TermsText } = getModels();
+    const filter = { deletedAt: null };
 
-  const page = Math.max(1, parseInt(query.page, 10) || 1);
-  const limit = Math.max(1, parseInt(query.limit, 10) || 50);
-  const skip = (page - 1) * limit;
+    if (query.type) {
+      filter.type = query.type;
+    }
+    if (query.is_active !== undefined) {
+      filter.is_active = String(query.is_active) === 'true';
+    }
+    if (query.search && String(query.search).trim()) {
+      const regex = new RegExp(String(query.search).trim(), 'i');
+      filter.$or = [{ title: regex }, { code: regex }, { description: regex }];
+    }
 
-  const [total, items] = await Promise.all([
-    TermsAndConditions.countDocuments(filter),
-    TermsAndConditions.find(filter)
-      .populate('created_by', 'name email')
-      .sort({ is_default: -1, createdAt: -1 })
-      .skip(skip)
-      .limit(limit)
-      .lean(),
-  ]);
+    const page = Math.max(1, parseInt(query.page, 10) || 1);
+    const limit = Math.max(1, parseInt(query.limit, 10) || 50);
+    const skip = (page - 1) * limit;
 
-  // Populate multiple TermsText items for each TermsAndConditions
-  const tcIds = items.map((doc) => doc._id);
-  const allTexts = await TermsText.find({
-    terms_and_conditions_id: { $in: tcIds },
-    deletedAt: null,
-  })
-    .sort({ sequence: 1, createdAt: 1 })
-    .lean();
+    const [total, items] = await Promise.all([
+      TermsAndConditions.countDocuments(filter),
+      TermsAndConditions.find(filter)
+        .populate('created_by', 'name email')
+        .sort({ is_default: -1, createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .lean(),
+    ]);
 
-  const textMap = new Map();
-  for (const textDoc of allTexts) {
-    const key = String(textDoc.terms_and_conditions_id);
-    if (!textMap.has(key)) textMap.set(key, []);
-    textMap.get(key).push(textDoc);
-  }
+    // Populate multiple TermsText items for each TermsAndConditions
+    const tcIds = items.map((doc) => doc._id);
+    const allTexts = await TermsText.find({
+      terms_and_conditions_id: { $in: tcIds },
+      deletedAt: null,
+    })
+      .sort({ sequence: 1, createdAt: 1 })
+      .lean();
 
-  const populated = items.map((doc) => ({
-    ...doc,
-    terms_text: textMap.get(String(doc._id)) || [],
-  }));
+    const textMap = new Map();
+    for (const textDoc of allTexts) {
+      const key = String(textDoc.terms_and_conditions_id);
+      if (!textMap.has(key)) textMap.set(key, []);
+      textMap.get(key).push(textDoc);
+    }
 
-  return {
-    terms_and_conditions: populated,
-    pagination: {
-      total,
-      page,
-      limit,
-      totalPages: Math.ceil(total / limit) || 1,
-    },
-  };
+    const populated = items.map((doc) => ({
+      ...doc,
+      terms_text: textMap.get(String(doc._id)) || [],
+    }));
+
+    return {
+      terms_and_conditions: populated,
+      pagination: {
+        total,
+        page,
+        limit,
+        totalPages: Math.ceil(total / limit) || 1,
+      },
+    };
+  }, 86400);
 }
 
 /**
  * Get single TermsAndConditions by ID with its terms_text list.
  */
 async function getTermsAndConditionsById(id) {
-  const { TermsAndConditions, TermsText } = getModels();
+  const cacheKey = `lm:tc:view:${id}`;
 
-  const doc = await TermsAndConditions.findOne({ _id: id, deletedAt: null })
-    .populate('created_by', 'name email')
-    .lean();
-  if (!doc) throw new ApiError(404, 'Terms and Conditions record not found');
+  return await cacheService.getOrSet(cacheKey, async () => {
+    const { TermsAndConditions, TermsText } = getModels();
 
-  const terms_text = await TermsText.find({
-    terms_and_conditions_id: id,
-    deletedAt: null,
-  })
-    .sort({ sequence: 1, createdAt: 1 })
-    .lean();
+    const doc = await TermsAndConditions.findOne({ _id: id, deletedAt: null })
+      .populate('created_by', 'name email')
+      .lean();
+    if (!doc) throw new ApiError(404, 'Terms and Conditions record not found');
 
-  return {
-    ...doc,
-    terms_text,
-  };
+    const terms_text = await TermsText.find({
+      terms_and_conditions_id: id,
+      deletedAt: null,
+    })
+      .sort({ sequence: 1, createdAt: 1 })
+      .lean();
+
+    return {
+      ...doc,
+      terms_text,
+    };
+  }, 86400);
 }
 
 /**
@@ -206,6 +219,7 @@ async function updateTermsAndConditions(id, data, user) {
     }
   }
 
+  await cacheService.invalidateTermsAndConditions(id);
   return getTermsAndConditionsById(id);
 }
 
@@ -227,6 +241,7 @@ async function deleteTermsAndConditions(id, user) {
     { $set: { deletedAt: new Date(), updated_by: user?._id || user?.id } }
   );
 
+  await cacheService.invalidateTermsAndConditions(id);
   return { message: 'Terms and Conditions and associated text items deleted successfully' };
 }
 
@@ -258,6 +273,7 @@ async function addTermsText(termsAndConditionsId, data, user) {
     updated_by: user?._id || user?.id,
   });
 
+  await cacheService.invalidateTermsAndConditions(termsAndConditionsId);
   return newText;
 }
 
@@ -276,6 +292,7 @@ async function updateTermsText(textId, data, user) {
   textDoc.updated_by = user?._id || user?.id;
 
   await textDoc.save();
+  await cacheService.invalidateTermsAndConditions(textDoc.terms_and_conditions_id);
   return textDoc;
 }
 
@@ -292,6 +309,7 @@ async function deleteTermsText(textId, user) {
   textDoc.updated_by = user?._id || user?.id;
   await textDoc.save();
 
+  await cacheService.invalidateTermsAndConditions(textDoc.terms_and_conditions_id);
   return { message: 'Terms text item deleted successfully' };
 }
 
@@ -299,39 +317,43 @@ async function deleteTermsText(textId, user) {
  * Fetch active default TermsAndConditions with text items for a specified type (e.g. 'quotation').
  */
 async function getDefaultTermsByType(type = 'quotation') {
-  const { TermsAndConditions, TermsText } = getModels();
+  const cacheKey = `lm:tc:default:${type}`;
 
-  let doc = await TermsAndConditions.findOne({
-    type,
-    is_default: true,
-    is_active: true,
-    deletedAt: null,
-  }).lean();
+  return await cacheService.getOrSet(cacheKey, async () => {
+    const { TermsAndConditions, TermsText } = getModels();
 
-  if (!doc) {
-    doc = await TermsAndConditions.findOne({
+    let doc = await TermsAndConditions.findOne({
       type,
+      is_default: true,
+      is_active: true,
+      deletedAt: null,
+    }).lean();
+
+    if (!doc) {
+      doc = await TermsAndConditions.findOne({
+        type,
+        is_active: true,
+        deletedAt: null,
+      })
+        .sort({ createdAt: -1 })
+        .lean();
+    }
+
+    if (!doc) return null;
+
+    const terms_text = await TermsText.find({
+      terms_and_conditions_id: doc._id,
       is_active: true,
       deletedAt: null,
     })
-      .sort({ createdAt: -1 })
+      .sort({ sequence: 1, createdAt: 1 })
       .lean();
-  }
 
-  if (!doc) return null;
-
-  const terms_text = await TermsText.find({
-    terms_and_conditions_id: doc._id,
-    is_active: true,
-    deletedAt: null,
-  })
-    .sort({ sequence: 1, createdAt: 1 })
-    .lean();
-
-  return {
-    ...doc,
-    terms_text,
-  };
+    return {
+      ...doc,
+      terms_text,
+    };
+  }, 86400);
 }
 
 module.exports = {

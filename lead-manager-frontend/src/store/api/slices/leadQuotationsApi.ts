@@ -5,6 +5,7 @@
 import { medicaApi } from "../baseApi";
 import { unwrapEnvelope, type ApiEnvelope } from "../unwrap";
 import type { FollowUpActionRecord } from "./leadsApi";
+import type { CatalogDocumentRecord } from "./catalogsApi";
 
 export type QuotationStatus = "draft" | "pending_approval" | "approved" | "sent" | "in_negotiation" | "accepted" | "rejected" | "expired" | "on_hold" | "converted";
 export type QuotationApprovalStatus = "pending_approval" | "approved" | "rejected";
@@ -78,6 +79,7 @@ export type QuotationRevisionSnapshot = {
   grand_total?: number;
   amount_in_words?: string;
   terms_and_conditions?: string[];
+  catalogs?: Array<CatalogDocumentRecord | string>;
   branch_id?: string;
   branch_code?: string;
   company_branch_name?: string;
@@ -212,6 +214,7 @@ export type LeadQuotationRecord = {
   message?: string;
   quotation_message?: string;
   terms_and_conditions?: string[];
+  catalogs?: CatalogDocumentRecord[];
   company_branch_id?: string;
   branch_id?: string;
   company_branch_code?: string;
@@ -370,6 +373,7 @@ export type CreateQuotationPayload = {
     igst_rate?: number;
   }>;
   terms_and_conditions?: string[];
+  catalogs?: string[];
   message?: string;
   quotation_message?: string;
   company_branch_id?: string;

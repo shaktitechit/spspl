@@ -42,6 +42,9 @@ function assertCreate(body) {
   if (body.items && !Array.isArray(body.items)) {
     throw new ApiError(400, 'Items must be an array');
   }
+  if (body.catalogs && !Array.isArray(body.catalogs)) {
+    throw new ApiError(400, 'Catalogs must be an array');
+  }
   assertLineItemQuantities(body.items);
 }
 
@@ -60,6 +63,9 @@ function assertUpdate(body) {
   }
   if (body.items && !Array.isArray(body.items)) {
     throw new ApiError(400, 'Items must be an array');
+  }
+  if (body.catalogs && !Array.isArray(body.catalogs)) {
+    throw new ApiError(400, 'Catalogs must be an array');
   }
   assertLineItemQuantities(body.items);
 }
