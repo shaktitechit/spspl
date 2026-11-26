@@ -17,6 +17,15 @@ async function startServer() {
     await fixWorkPlanIndexes();
     registerModels();
 
+    const { getModels } = require('./data/mongoRegistry');
+    const { WorkPlanExpense } = getModels();
+    if (WorkPlanExpense) {
+      await WorkPlanExpense.updateMany(
+        { sales_user: null, created_by: { $ne: null } },
+        [{ $set: { sales_user: '$created_by' } }]
+      ).catch((err) => logger.warn('Backfill null sales_user warning:', err));
+    }
+
     const { startSchedulers } = require('./jobs/workPlannerScheduler');
     startSchedulers();
 

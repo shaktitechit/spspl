@@ -308,7 +308,14 @@ export function DashboardUserLedgerTable({
                           {u?.name?.charAt(0).toUpperCase() || "U"}
                         </div>
                         <div>
-                          <div className="font-bold text-foreground">{u?.name || "Unknown User"}</div>
+                          <div className="font-bold text-foreground flex items-center gap-1.5">
+                            <span>{u?.name || "Unknown User"}</span>
+                            {u?.is_active === false && (
+                              <span className="text-[9px] font-bold text-rose-600 bg-rose-500/10 dark:text-rose-400 border border-rose-300/30 px-1.5 py-0.2 rounded uppercase">
+                                Inactive
+                              </span>
+                            )}
+                          </div>
                           <div className="text-[11px] text-muted flex items-center gap-2">
                             <span>{u?.email || "—"}</span>
                             {u?.department && (

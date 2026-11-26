@@ -88,11 +88,8 @@ export default function ExpenseDashboardPage() {
   });
 
   const totalStaffCount = useMemo(() => {
-    if (activeScope === "global") {
-      return wpUsersData?.total || balancesData?.total || (balancesData?.data || []).length;
-    }
-    return balancesData?.total || (balancesData?.data || []).length;
-  }, [activeScope, wpUsersData, balancesData]);
+    return balancesData?.total || (balancesData?.data || []).length || wpUsersData?.total || 0;
+  }, [balancesData, wpUsersData]);
 
   const userBalances = useMemo(() => balancesData?.data || [], [balancesData]);
 

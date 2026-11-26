@@ -88,17 +88,28 @@ async function getExecutiveBalances(query = {}, actor) {
       return { total: 0, page: 1, limit: 50, pages: 0, data: [] };
     }
   } else if (visible === null) {
-    // Admin: load all active work_planner portal users
+    // Admin: load all work_planner portal users plus any users with financial records
+    const financialUserIds = await Promise.all([
+      WorkPlanExpense.distinct('sales_user', { deletedAt: null }),
+      WorkPlanExpense.distinct('created_by', { deletedAt: null }),
+      WorkPlanTourAdvance.distinct('sales_user', { deletedAt: null }),
+      WorkPlanExpenseSettlement.distinct('sales_user', { deletedAt: null }),
+    ]).then((lists) => Array.from(new Set(lists.flat())).filter(Boolean));
+
     const users = await User.find({
-      is_active: { $ne: false },
-      portals: {
-        $elemMatch: {
-          portal_code: 'work_planner',
-          access_roles: { $in: ['executive', 'coordinator', 'manager', 'admin'] },
+      $or: [
+        {
+          portals: {
+            $elemMatch: {
+              portal_code: 'work_planner',
+              access_roles: { $in: ['executive', 'coordinator', 'manager', 'admin'] },
+            },
+          },
         },
-      },
+        { _id: { $in: financialUserIds } },
+      ],
     })
-      .select('_id name email department phone')
+      .select('_id name email department phone is_active')
       .lean();
     targetUserIds = users.map((u) => String(u._id));
   } else {
@@ -115,9 +126,8 @@ async function getExecutiveBalances(query = {}, actor) {
   // 1. Fetch Users
   const userDocs = await User.find({
     _id: { $in: userOids },
-    is_active: { $ne: false },
   })
-    .select('_id name email department phone')
+    .select('_id name email department phone is_active')
     .lean();
 
   const userMap = new Map();
@@ -127,7 +137,10 @@ async function getExecutiveBalances(query = {}, actor) {
   const advancesAgg = await WorkPlanTourAdvance.aggregate([
     {
       $match: {
-        sales_user: { $in: matchUserIds },
+        $or: [
+          { sales_user: { $in: matchUserIds } },
+          { sales_user: null, created_by: { $in: matchUserIds } },
+        ],
         status: { $in: ['disbursed', 'recovered', 'refunded'] },
         remaining_balance: { $gt: 0 },
         deletedAt: null,
@@ -135,7 +148,7 @@ async function getExecutiveBalances(query = {}, actor) {
     },
     {
       $group: {
-        _id: '$sales_user',
+        _id: { $ifNull: ['$sales_user', '$created_by'] },
         total_remaining_balance: { $sum: '$remaining_balance' },
         total_disbursed_amount: { $sum: '$disbursed_amount' },
         active_advances_count: { $sum: 1 },

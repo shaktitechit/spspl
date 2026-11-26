@@ -374,9 +374,12 @@ async function getExecutiveBalances(query = {}, actor) {
     query.role === 'elevated' ||
     query.is_elevated === 'true';
 
-  const userFilter = {
-    is_active: { $ne: false },
-  };
+  const userFilter = {};
+  if (query.status === 'active' || query.is_active === 'true' || query.is_active === true) {
+    userFilter.is_active = { $ne: false };
+  } else if (query.status === 'inactive' || query.is_active === 'false' || query.is_active === false) {
+    userFilter.is_active = false;
+  }
 
   const visible = actor ? await getVisibleSalesUserIds(actor) : null;
   if (visible !== null) {
@@ -384,7 +387,14 @@ async function getExecutiveBalances(query = {}, actor) {
     const visibleOids = visible.map(asObjectId).filter(Boolean);
     userFilter._id = { $in: visibleOids };
   } else {
-    // Global portal users: all users across work_planner / expense portals
+    // Global portal users: all users across work_planner / expense portals, plus any user with financial activity
+    const financialUserIds = await Promise.all([
+      WorkPlanExpense.distinct('sales_user', { deletedAt: null }),
+      WorkPlanExpense.distinct('created_by', { deletedAt: null }),
+      WorkPlanTourAdvance.distinct('sales_user', { deletedAt: null }),
+      WorkPlanExpenseSettlement.distinct('sales_user', { deletedAt: null }),
+    ]).then((lists) => Array.from(new Set(lists.flat())).filter(Boolean));
+
     userFilter.$or = [
       {
         portals: {
@@ -394,6 +404,7 @@ async function getExecutiveBalances(query = {}, actor) {
         },
       },
       { 'portals.portal_code': { $in: ['work_planner', 'expense', 'expenses', 'expense_portal', 'expense_management'] } },
+      { _id: { $in: financialUserIds } },
     ];
   }
 
@@ -417,7 +428,7 @@ async function getExecutiveBalances(query = {}, actor) {
   const periodFilter = parsePeriodFilter(query);
 
   const users = await User.find(userFilter)
-    .select('_id name email department phone portals')
+    .select('_id name email department phone portals is_active')
     .sort({ name: 1 })
     .lean();
 
@@ -430,15 +441,22 @@ async function getExecutiveBalances(query = {}, actor) {
 
   // 1. Advances Aggregate
   const advancesMatch = {
-    sales_user: { $in: matchIds },
+    $or: [
+      { sales_user: { $in: matchIds } },
+      { sales_user: null, created_by: { $in: matchIds } },
+    ],
     status: { $in: ['disbursed', 'recovered', 'refunded', 'settled'] },
     deletedAt: null,
   };
   if (periodFilter) {
-    advancesMatch.$or = [
-      { disbursed_at: periodFilter },
-      { request_date: periodFilter },
-      { createdAt: periodFilter },
+    advancesMatch.$and = [
+      {
+        $or: [
+          { disbursed_at: periodFilter },
+          { request_date: periodFilter },
+          { createdAt: periodFilter },
+        ],
+      },
     ];
   }
 
@@ -446,7 +464,7 @@ async function getExecutiveBalances(query = {}, actor) {
     { $match: advancesMatch },
     {
       $group: {
-        _id: '$sales_user',
+        _id: { $ifNull: ['$sales_user', '$created_by'] },
         total_remaining_balance: {
           $sum: { $cond: [{ $gt: ['$remaining_balance', 0] }, '$remaining_balance', 0] },
         },
@@ -464,7 +482,10 @@ async function getExecutiveBalances(query = {}, actor) {
 
   // 2. Expenses Aggregate
   const expensesMatch = {
-    sales_user: { $in: matchIds },
+    $or: [
+      { sales_user: { $in: matchIds } },
+      { sales_user: null, created_by: { $in: matchIds } },
+    ],
     deletedAt: null,
     status: { $ne: 'draft' },
   };
@@ -476,7 +497,7 @@ async function getExecutiveBalances(query = {}, actor) {
     { $match: expensesMatch },
     {
       $group: {
-        _id: '$sales_user',
+        _id: { $ifNull: ['$sales_user', '$created_by'] },
         total_claims_submitted_amount: { $sum: { $ifNull: ['$amount', 0] } },
         total_claims_submitted_count: { $sum: 1 },
         total_claims_authorized_amount: {
@@ -591,13 +612,20 @@ async function getExecutiveBalances(query = {}, actor) {
 
   // 3. Settlements Aggregate (Payment entries and payouts by user)
   const settlementsMatch = {
-    sales_user: { $in: matchIds },
+    $or: [
+      { sales_user: { $in: matchIds } },
+      { sales_user: null, created_by: { $in: matchIds } },
+    ],
     deletedAt: null,
   };
   if (periodFilter) {
-    settlementsMatch.$or = [
-      { settlement_date: periodFilter },
-      { createdAt: periodFilter },
+    settlementsMatch.$and = [
+      {
+        $or: [
+          { settlement_date: periodFilter },
+          { createdAt: periodFilter },
+        ],
+      },
     ];
   }
 
@@ -607,7 +635,7 @@ async function getExecutiveBalances(query = {}, actor) {
     },
     {
       $group: {
-        _id: '$sales_user',
+        _id: { $ifNull: ['$sales_user', '$created_by'] },
         total_payment_entries: {
           $sum: {
             $cond: [
@@ -702,6 +730,7 @@ async function getExecutiveBalances(query = {}, actor) {
         roles: userRoles,
         role: primaryRole,
         is_elevated: isElevated,
+        is_active: u.is_active !== false,
       },
       active_advance_balance: adv.total_remaining_balance,
       total_advances_disbursed: adv.total_disbursed_amount,

@@ -215,6 +215,13 @@ const workPlanExpenseSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+workPlanExpenseSchema.pre("validate", function (next) {
+  if (!this.sales_user && this.created_by) {
+    this.sales_user = this.created_by;
+  }
+  next();
+});
+
 workPlanExpenseSchema.index({ work_plan: 1, status: 1, deletedAt: 1 });
 
 export default mongoose.models.WorkPlanExpense ||
