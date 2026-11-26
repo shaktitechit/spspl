@@ -36,6 +36,8 @@ router.get('/advances/active/:userId', controller.getActiveAdvances);
 
 router.post('/advances/:id/approve', managerRoles, controller.approveAdvance);
 router.patch('/advances/:id/approve', managerRoles, controller.approveAdvance);
+router.post('/advances/:id/amend-approval', managerRoles, controller.amendAdvanceApproval);
+router.patch('/advances/:id/amend-approval', managerRoles, controller.amendAdvanceApproval);
 
 router.post('/advances/:id/reject', managerRoles, controller.rejectAdvance);
 router.patch('/advances/:id/reject', managerRoles, controller.rejectAdvance);

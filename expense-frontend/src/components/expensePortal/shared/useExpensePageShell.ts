@@ -7,11 +7,14 @@ import { useFilePreview } from "@/components/expensePortal/shared/FilePreviewMod
 import {
   useGetExpenseKpisQuery,
   useGetWorkPlannerUsersQuery,
+  useAuthorizeExpenseMutation,
+  useAmendExpenseAuthorizationMutation,
   useApproveExpenseMutation,
+  useAmendExpenseApprovalMutation,
   useRejectExpenseMutation,
   useApproveTourAdvanceMutation,
   useRejectTourAdvanceMutation,
-} from "@/store/api/workPlannerApiSlice";
+} from "@/store/api/expenseApiSlice";
 import type {
   WorkPlanExpenseRecord,
   WorkPlanTourAdvanceRecord,
@@ -52,10 +55,15 @@ export function useExpensePageShell(options?: UseExpensePageShellOptions) {
 
   // Modals state
   const [downloadOpen, setDownloadOpen] = useState<boolean>(false);
+  const [authorizeExpenseTarget, setAuthorizeExpenseTarget] = useState<{
+    planId: string;
+    expense: WorkPlanExpenseRecord;
+  } | null>(null);
   const [approveExpenseTarget, setApproveExpenseTarget] = useState<{
     planId: string;
     expense: WorkPlanExpenseRecord;
   } | null>(null);
+  const [amendTarget, setAmendTarget] = useState<any | null>(null);
   const [rejectExpenseTarget, setRejectExpenseTarget] = useState<{
     planId: string;
     expenseId: string;
@@ -77,10 +85,15 @@ export function useExpensePageShell(options?: UseExpensePageShellOptions) {
   const { previewDoc, previewBlobUrl, previewLoading, openPreview, closePreview, downloadFile } =
     useFilePreview(sessionToken);
 
+  const [authorizeExpenseMut, { isLoading: isAuthorizingExpense }] = useAuthorizeExpenseMutation();
+  const [amendExpenseAuthMut, { isLoading: isAmendingAuth }] = useAmendExpenseAuthorizationMutation();
   const [approveExpenseMut, { isLoading: isApprovingExpense }] = useApproveExpenseMutation();
+  const [amendExpenseApproveMut, { isLoading: isAmendingApproval }] = useAmendExpenseApprovalMutation();
   const [rejectExpenseMut, { isLoading: isRejectingExpense }] = useRejectExpenseMutation();
   const [approveTourAdvanceMut, { isLoading: isApprovingAdvance }] = useApproveTourAdvanceMutation();
   const [rejectTourAdvanceMut, { isLoading: isRejectingAdvance }] = useRejectTourAdvanceMutation();
+
+  const isAmendingExpense = isAmendingAuth || isAmendingApproval;
 
   // Load Work Planner users for filter dropdown
   const { data: wpUsersData } = useGetWorkPlannerUsersQuery(undefined);
@@ -102,13 +115,32 @@ export function useExpensePageShell(options?: UseExpensePageShellOptions) {
     to_date: dateTo || undefined,
   });
 
-  async function handleApproveExpenseConfirm(remarks?: string) {
+  async function handleAuthorizeExpenseConfirm(remarks?: string, authorizedAmount?: number) {
+    if (!authorizeExpenseTarget) return;
+    try {
+      const expId = authorizeExpenseTarget.expense._id || authorizeExpenseTarget.expense.id || "";
+      await authorizeExpenseMut({
+        expenseId: expId,
+        authorized_amount: authorizedAmount,
+        remarks,
+      }).unwrap();
+      toast.success("Expense claim authorized successfully");
+      setAuthorizeExpenseTarget(null);
+      refetchKpis();
+    } catch (err: any) {
+      const msg = err?.data?.message || err?.message || "Failed to authorize expense";
+      toast.error(msg);
+    }
+  }
+
+  async function handleApproveExpenseConfirm(remarks?: string, approvedAmount?: number) {
     if (!approveExpenseTarget) return;
     try {
       const expId = approveExpenseTarget.expense._id || approveExpenseTarget.expense.id || "";
       await approveExpenseMut({
         planId: approveExpenseTarget.planId,
         expenseId: expId,
+        approved_amount: approvedAmount,
         remarks,
       }).unwrap();
       toast.success("Expense claim approved successfully");
@@ -116,6 +148,47 @@ export function useExpensePageShell(options?: UseExpensePageShellOptions) {
       refetchKpis();
     } catch (err: any) {
       const msg = err?.data?.message || err?.message || "Failed to approve expense";
+      toast.error(msg);
+    }
+  }
+
+  async function handleAmendConfirm(payload: any) {
+    if (!amendTarget) return;
+    try {
+      if (amendTarget.type === "expense") {
+        const exp = amendTarget.expense;
+        const expId = exp._id || exp.id || "";
+        if (exp.status === "authorized" || payload.authorized_amount !== undefined) {
+          await amendExpenseAuthMut({
+            expenseId: expId,
+            authorized_amount: payload.authorized_amount,
+            remarks: payload.remarks || payload.reason,
+            reason: payload.reason,
+            revert_to_submitted: payload.revert_to_submitted,
+          }).unwrap();
+          toast.success(
+            payload.revert_to_submitted
+              ? "Expense authorization revoked and reverted to submitted"
+              : exp.status === "approved"
+              ? "Expense approval revoked; returned to authorized pending Admin re-approval"
+              : "Expense authorization amended successfully"
+          );
+        } else {
+          await amendExpenseApproveMut({
+            expenseId: expId,
+            approved_amount: payload.approved_amount,
+            remarks: payload.remarks || payload.reason,
+            reason: payload.reason,
+            revert_to_authorized: payload.revert_to_authorized,
+            revert_to_submitted: payload.revert_to_submitted,
+          }).unwrap();
+          toast.success("Expense approval amended successfully");
+        }
+      }
+      setAmendTarget(null);
+      refetchKpis();
+    } catch (err: any) {
+      const msg = err?.data?.message || err?.message || "Failed to amend";
       toast.error(msg);
     }
   }
@@ -137,11 +210,15 @@ export function useExpensePageShell(options?: UseExpensePageShellOptions) {
     }
   }
 
-  async function handleApproveAdvanceConfirm() {
+  async function handleApproveAdvanceConfirm(approvedAmount?: number, remarks?: string) {
     if (!approveAdvanceTarget) return;
     try {
       const advId = approveAdvanceTarget._id || approveAdvanceTarget.id || "";
-      await approveTourAdvanceMut({ advanceId: advId }).unwrap();
+      await approveTourAdvanceMut({
+        advanceId: advId,
+        approved_amount: approvedAmount,
+        remarks,
+      }).unwrap();
       toast.success(`Tour advance ${approveAdvanceTarget.advance_number} approved`);
       setApproveAdvanceTarget(null);
       refetchKpis();
@@ -185,13 +262,22 @@ export function useExpensePageShell(options?: UseExpensePageShellOptions) {
     // Modals & Handlers
     downloadOpen,
     setDownloadOpen,
+    authorizeExpenseTarget,
+    setAuthorizeExpenseTarget,
+    handleAuthorizeExpenseConfirm,
+    isAuthorizingExpense,
     approveExpenseTarget,
     setApproveExpenseTarget,
+    handleApproveExpenseConfirm,
+    isApprovingExpense,
+    amendTarget,
+    setAmendTarget,
+    handleAmendConfirm,
+    isAmendingExpense,
+    isAmendingAdvance: isAmendingExpense,
     rejectExpenseTarget,
     setRejectExpenseTarget,
-    handleApproveExpenseConfirm,
     handleRejectExpenseConfirm,
-    isApprovingExpense,
     isRejectingExpense,
     advanceFormOpen,
     setAdvanceFormOpen,

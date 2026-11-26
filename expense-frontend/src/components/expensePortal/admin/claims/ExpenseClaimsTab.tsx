@@ -37,8 +37,11 @@ import {
   stripHtml,
 } from "@/components/expensePortal/shared/workPlanUtils";
 import {
+  canAuthorizeExpenseRecord,
   canApproveExpenseRecord,
   canRejectExpenseRecord,
+  canAmendAuthorizationRecord,
+  canAmendApprovalRecord,
   resolveExpenseOwnerId,
 } from "@/components/expensePortal/shared/expensePermissions";
 import { extractRecordYmd, toYmdString, getCurrentMonthRange } from "@/components/expensePortal/shared/dateRangeHelpers";
@@ -71,9 +74,10 @@ interface ExpenseClaimsTabProps {
     history: any[];
   }) => void;
   onOpenThread?: (item: any) => void;
+  onOpenAuthorizeModal?: (target: { planId: string; expense: WorkPlanExpenseRecord }) => void;
   onOpenApproveModal: (target: { planId: string; expense: WorkPlanExpenseRecord }) => void;
+  onOpenAmendModal?: (target: { planId: string; expense: WorkPlanExpenseRecord }) => void;
   onOpenRejectModal: (target: { planId: string; expenseId: string }) => void;
-  onOpenSettleModal?: (user: { _id: string; name: string }, expenseId: string) => void;
   sessionToken?: string;
   isFinanceMode?: boolean;
 }
@@ -91,9 +95,10 @@ export function ExpenseClaimsTab({
   onOpenPreview,
   onOpenSeniorRemarks,
   onOpenThread,
+  onOpenAuthorizeModal,
   onOpenApproveModal,
+  onOpenAmendModal,
   onOpenRejectModal,
-  onOpenSettleModal,
   sessionToken,
   isFinanceMode,
 }: ExpenseClaimsTabProps) {
@@ -115,7 +120,7 @@ export function ExpenseClaimsTab({
 
   // In admin claim list no draft; in finance only approved shall be shown
   const statusOptions = useMemo(() => {
-    return isFinance ? ["approved"] : ["all", "submitted", "approved", "rejected"];
+    return isFinance ? ["approved"] : ["all", "submitted", "authorized", "approved", "rejected"];
   }, [isFinance]);
 
   // Synchronize statusFilter when switching between admin and finance modes
@@ -134,17 +139,17 @@ export function ExpenseClaimsTab({
   const currentMonthRange = useMemo(() => getCurrentMonthRange(), []);
   const isCurrentMonthActive = Boolean(
     dateFrom &&
-      dateTo &&
-      dateFrom === currentMonthRange.from &&
-      dateTo === currentMonthRange.to
+    dateTo &&
+    dateFrom === currentMonthRange.from &&
+    dateTo === currentMonthRange.to
   );
 
   const hasActiveFilters = Boolean(
     (!isFinance && statusFilter !== "all") ||
-      (selectedExecutive && selectedExecutive !== "all") ||
-      dateFrom ||
-      dateTo ||
-      searchQuery
+    (selectedExecutive && selectedExecutive !== "all") ||
+    dateFrom ||
+    dateTo ||
+    searchQuery
   );
 
   function resetFilters() {
@@ -189,77 +194,77 @@ export function ExpenseClaimsTab({
     }
   }
 
-interface UserExpenseGroup {
-  userId: string;
-  userName: string;
-  userEmail: string;
-  workPlanId?: string;
-  workPlan?: any;
-  expenses: WorkPlanExpenseRecord[];
-  totalAmount: number;
-  statusCounts: Record<string, number>;
-}
-
-interface DateExpenseGroup {
-  dateKey: string;
-  mainDate: string;
-  weekday: string;
-  isToday: boolean;
-  isYesterday: boolean;
-  userGroups: UserExpenseGroup[];
-  totalAmount: number;
-  totalExpensesCount: number;
-  totalUsersCount: number;
-}
-
-function formatGroupDateHeader(dateInput: any): {
-  mainDate: string;
-  weekday: string;
-  isToday: boolean;
-  isYesterday: boolean;
-} {
-  const ymd = extractRecordYmd(dateInput);
-  if (!ymd) {
-    return {
-      mainDate: dateInput ? formatPlanDate(dateInput) : "Unspecified Date",
-      weekday: "",
-      isToday: false,
-      isYesterday: false,
-    };
+  interface UserExpenseGroup {
+    userId: string;
+    userName: string;
+    userEmail: string;
+    workPlanId?: string;
+    workPlan?: any;
+    expenses: WorkPlanExpenseRecord[];
+    totalAmount: number;
+    statusCounts: Record<string, number>;
   }
 
-  const [yearStr, monthStr, dayStr] = ymd.split("-");
-  const year = parseInt(yearStr, 10);
-  const month = parseInt(monthStr, 10);
-  const day = parseInt(dayStr, 10);
-
-  const d = new Date(year, month - 1, day);
-  if (isNaN(d.getTime())) {
-    return {
-      mainDate: formatPlanDate(dateInput),
-      weekday: "",
-      isToday: false,
-      isYesterday: false,
-    };
+  interface DateExpenseGroup {
+    dateKey: string;
+    mainDate: string;
+    weekday: string;
+    isToday: boolean;
+    isYesterday: boolean;
+    userGroups: UserExpenseGroup[];
+    totalAmount: number;
+    totalExpensesCount: number;
+    totalUsersCount: number;
   }
 
-  const now = new Date();
-  const todayYmd = toYmdString(now);
-  const isToday = ymd === todayYmd;
+  function formatGroupDateHeader(dateInput: any): {
+    mainDate: string;
+    weekday: string;
+    isToday: boolean;
+    isYesterday: boolean;
+  } {
+    const ymd = extractRecordYmd(dateInput);
+    if (!ymd) {
+      return {
+        mainDate: dateInput ? formatPlanDate(dateInput) : "Unspecified Date",
+        weekday: "",
+        isToday: false,
+        isYesterday: false,
+      };
+    }
 
-  const yesterdayDate = new Date(now);
-  yesterdayDate.setDate(yesterdayDate.getDate() - 1);
-  const isYesterday = ymd === toYmdString(yesterdayDate);
+    const [yearStr, monthStr, dayStr] = ymd.split("-");
+    const year = parseInt(yearStr, 10);
+    const month = parseInt(monthStr, 10);
+    const day = parseInt(dayStr, 10);
 
-  const mainDate = d.toLocaleDateString("en-IN", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
-  const weekday = d.toLocaleDateString("en-IN", { weekday: "long" });
+    const d = new Date(year, month - 1, day);
+    if (isNaN(d.getTime())) {
+      return {
+        mainDate: formatPlanDate(dateInput),
+        weekday: "",
+        isToday: false,
+        isYesterday: false,
+      };
+    }
 
-  return { mainDate, weekday, isToday, isYesterday };
-}
+    const now = new Date();
+    const todayYmd = toYmdString(now);
+    const isToday = ymd === todayYmd;
+
+    const yesterdayDate = new Date(now);
+    yesterdayDate.setDate(yesterdayDate.getDate() - 1);
+    const isYesterday = ymd === toYmdString(yesterdayDate);
+
+    const mainDate = d.toLocaleDateString("en-IN", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+    const weekday = d.toLocaleDateString("en-IN", { weekday: "long" });
+
+    return { mainDate, weekday, isToday, isYesterday };
+  }
 
   const filteredExpenses = useMemo(() => {
     let list = expenses;
@@ -452,7 +457,7 @@ function formatGroupDateHeader(dateInput: any): {
       (typeof exp.work_plan === "string"
         ? exp.work_plan
         : (exp.work_plan as { _id?: string; id?: string })?._id ||
-          (exp.work_plan as { _id?: string; id?: string })?.id) ||
+        (exp.work_plan as { _id?: string; id?: string })?.id) ||
       "";
     const categoryName = EXPENSE_CATEGORY_LABELS[exp.category] || exp.category;
     const isBike = exp.category === "Travel" && exp.sub_category === "Private Bike";
@@ -473,7 +478,10 @@ function formatGroupDateHeader(dateInput: any): {
     const latestRemark = authRemarks.length > 0 ? authRemarks[authRemarks.length - 1] : null;
     const hasDirective = authRemarks.length > 0 || Boolean(exp.manager_remarks?.trim());
 
+    const canAuthorize = canAuthorizeExpenseRecord(currentUser, exp);
     const canApprove = canApproveExpenseRecord(currentUser, exp);
+    const canAmendAuth = canAmendAuthorizationRecord(currentUser, exp);
+    const canAmendAppr = canAmendApprovalRecord(currentUser, exp);
     const canReject = canRejectExpenseRecord(currentUser, exp);
 
     return (
@@ -520,13 +528,13 @@ function formatGroupDateHeader(dateInput: any): {
                 const btnColor = isObj
                   ? "bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-400 hover:bg-rose-500/20"
                   : isApp
-                  ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20"
-                  : "bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20";
+                    ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20"
+                    : "bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20";
                 const label = isObj
                   ? `⚠️ Objection (${authRemarks.length || 1})`
                   : isApp
-                  ? `⭐ Appreciation (${authRemarks.length || 1})`
-                  : `📋 Senior Directive (${authRemarks.length || 1})`;
+                    ? `⭐ Appreciation (${authRemarks.length || 1})`
+                    : `📋 Senior Directive (${authRemarks.length || 1})`;
                 return (
                   <button
                     type="button"
@@ -586,11 +594,71 @@ function formatGroupDateHeader(dateInput: any): {
             <span className="text-muted text-[11px]">—</span>
           )}
         </td>
-        <td className="px-4 py-3 font-bold text-foreground whitespace-nowrap">
+        <td className="px-4 py-3 font-medium text-foreground whitespace-nowrap">
           {formatCurrency(exp.amount)}
         </td>
         <td className="px-4 py-3 whitespace-nowrap">
-          {renderExpenseStatusBadge(exp.status)}
+          {(exp as any).authorized_amount != null || exp.status === "authorized" || exp.status === "approved" ? (
+            <div>
+              <span className="font-bold text-indigo-600 dark:text-indigo-400">
+                {formatCurrency((exp as any).authorized_amount != null ? (exp as any).authorized_amount : exp.amount)}
+              </span>
+              {(exp as any).authorized_amount != null && (exp as any).authorized_amount !== exp.amount && (
+                <span className={`block text-[10px] font-semibold ${(exp as any).authorized_amount < exp.amount ? "text-amber-600 dark:text-amber-400" : "text-sky-600 dark:text-sky-400"}`}>
+                  {(exp as any).authorized_amount < exp.amount
+                    ? `-${formatCurrency(exp.amount - (exp as any).authorized_amount)}`
+                    : `+${formatCurrency((exp as any).authorized_amount - exp.amount)}`}
+                </span>
+              )}
+            </div>
+          ) : exp.status === "rejected" ? (
+            <span className="text-[11px] text-muted line-through">₹0.00</span>
+          ) : (
+            <span className="text-[11px] text-muted italic">Pending</span>
+          )}
+        </td>
+        <td className="px-4 py-3 whitespace-nowrap">
+          {exp.status === "approved" ? (
+            <div>
+              <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                {formatCurrency(exp.approved_amount != null ? exp.approved_amount : exp.amount)}
+              </span>
+              {exp.approved_amount != null && exp.approved_amount !== exp.amount && (
+                <span className={`block text-[10px] font-semibold ${exp.approved_amount < exp.amount ? "text-amber-600 dark:text-amber-400" : "text-sky-600 dark:text-sky-400"}`}>
+                  {exp.approved_amount < exp.amount
+                    ? `-${formatCurrency(exp.amount - exp.approved_amount)}`
+                    : `+${formatCurrency(exp.approved_amount - exp.amount)}`}
+                </span>
+              )}
+            </div>
+          ) : exp.status === "rejected" ? (
+            <span className="text-[11px] font-semibold text-rose-500">Rejected</span>
+          ) : (
+            <span className="text-[11px] text-muted italic">Pending</span>
+          )}
+        </td>
+        <td className="px-4 py-3 whitespace-nowrap">
+          {renderExpenseStatusBadge(exp.status, exp.is_amended, (exp as any).is_authorization_amended)}
+        </td>
+        <td className="px-4 py-3 whitespace-nowrap">
+          {(exp as any).authorized_by ? (
+            <div>
+              <span className="font-semibold text-foreground text-xs block">
+                {typeof (exp as any).authorized_by === "object"
+                  ? (exp as any).authorized_by.name || (exp as any).authorized_by.email
+                  : (exp as any).authorized_by}
+              </span>
+              {(exp as any).authorized_at && (
+                <span className="text-[10px] text-indigo-600 dark:text-indigo-400 block font-medium">
+                  {formatPlanDate((exp as any).authorized_at)}
+                </span>
+              )}
+            </div>
+          ) : (exp as any).authorized_amount != null || exp.status === "authorized" ? (
+            <span className="text-indigo-600 font-semibold text-xs">Manager</span>
+          ) : (
+            <span className="text-muted text-[11px]">—</span>
+          )}
         </td>
         <td className="px-4 py-3 whitespace-nowrap">
           {exp.approved_by ? (
@@ -601,13 +669,13 @@ function formatGroupDateHeader(dateInput: any): {
                   : exp.approved_by}
               </span>
               {exp.approved_at && (
-                <span className="text-[10px] text-muted block">
-                  {formatPlanDate(exp.approved_at)}
+                <span className="text-[10px] text-emerald-600 dark:text-emerald-400 block font-medium">
+                  Approved • {formatPlanDate(exp.approved_at)}
                 </span>
               )}
             </div>
           ) : exp.status === "approved" ? (
-            <span className="text-emerald-600 font-semibold text-xs">Approved</span>
+            <span className="text-emerald-600 font-semibold text-xs">Admin</span>
           ) : (
             <span className="text-muted text-[11px]">—</span>
           )}
@@ -636,6 +704,15 @@ function formatGroupDateHeader(dateInput: any): {
               </button>
             )}
 
+            {canAuthorize && (
+              <button
+                type="button"
+                onClick={() => onOpenAuthorizeModal?.({ planId: planId || "standalone", expense: exp })}
+                className="rounded bg-indigo-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700 transition cursor-pointer"
+              >
+                Authorize
+              </button>
+            )}
             {canApprove && (
               <button
                 type="button"
@@ -643,6 +720,26 @@ function formatGroupDateHeader(dateInput: any): {
                 className="rounded bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 transition cursor-pointer"
               >
                 Approve
+              </button>
+            )}
+            {canAmendAuth && !isFinance && (
+              <button
+                type="button"
+                onClick={() => onOpenAmendModal?.({ planId: planId || "standalone", expense: exp })}
+                className="rounded border border-indigo-500/30 bg-indigo-500/10 px-2 py-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-400 hover:bg-indigo-500/20 transition cursor-pointer"
+                title="Amend Authorization Amount or Revert to Submitted"
+              >
+                Amend Auth
+              </button>
+            )}
+            {canAmendAppr && !isFinance && (
+              <button
+                type="button"
+                onClick={() => onOpenAmendModal?.({ planId: planId || "standalone", expense: exp })}
+                className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-400 hover:bg-amber-500/20 transition cursor-pointer"
+                title="Amend Sanctioned Amount or Revoke Approval"
+              >
+                Amend Approval
               </button>
             )}
             {canReject && (
@@ -667,7 +764,7 @@ function formatGroupDateHeader(dateInput: any): {
       (typeof exp.work_plan === "string"
         ? exp.work_plan
         : (exp.work_plan as { _id?: string; id?: string })?._id ||
-          (exp.work_plan as { _id?: string; id?: string })?.id) ||
+        (exp.work_plan as { _id?: string; id?: string })?.id) ||
       "";
     const categoryName = EXPENSE_CATEGORY_LABELS[exp.category] || exp.category;
     const isBike = exp.category === "Travel" && exp.sub_category === "Private Bike";
@@ -688,7 +785,10 @@ function formatGroupDateHeader(dateInput: any): {
     const latestRemark = authRemarks.length > 0 ? authRemarks[authRemarks.length - 1] : null;
     const hasDirective = authRemarks.length > 0 || Boolean(exp.manager_remarks?.trim());
 
+    const canAuthorize = canAuthorizeExpenseRecord(currentUser, exp);
     const canApprove = canApproveExpenseRecord(currentUser, exp);
+    const canAmendAuth = canAmendAuthorizationRecord(currentUser, exp);
+    const canAmendAppr = canAmendApprovalRecord(currentUser, exp);
     const canReject = canRejectExpenseRecord(currentUser, exp);
 
     return (
@@ -716,9 +816,40 @@ function formatGroupDateHeader(dateInput: any): {
           </div>
           <div className="text-right">
             <div className="text-xs font-extrabold text-foreground">{formatCurrency(exp.amount)}</div>
-            <div className="mt-1">{renderExpenseStatusBadge(exp.status)}</div>
+            {((exp as any).authorized_amount != null || exp.status === "authorized") && (
+              <div className="text-[10px] font-semibold text-indigo-600 dark:text-indigo-400">
+                Auth: {formatCurrency((exp as any).authorized_amount ?? exp.amount)}
+              </div>
+            )}
+            {exp.status === "approved" && (
+              <div className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                Appr: {formatCurrency(exp.approved_amount ?? exp.amount)}
+              </div>
+            )}
+            <div className="mt-1">{renderExpenseStatusBadge(exp.status, exp.is_amended, (exp as any).is_authorization_amended)}</div>
           </div>
         </div>
+
+        {((exp as any).authorized_by || exp.approved_by) && (
+          <div className="flex items-center gap-2 flex-wrap text-[10px] text-muted pt-0.5">
+            {(exp as any).authorized_by && (
+              <span className="inline-flex items-center gap-1 rounded bg-indigo-500/10 px-1.5 py-0.5 text-indigo-700 dark:text-indigo-400 font-medium">
+                <span>Auth:</span>
+                <span className="font-semibold">
+                  {typeof (exp as any).authorized_by === "object" ? (exp as any).authorized_by.name || (exp as any).authorized_by.email : (exp as any).authorized_by}
+                </span>
+              </span>
+            )}
+            {exp.approved_by && (
+              <span className="inline-flex items-center gap-1 rounded bg-emerald-500/10 px-1.5 py-0.5 text-emerald-700 dark:text-emerald-400 font-medium">
+                <span>Appr:</span>
+                <span className="font-semibold">
+                  {typeof exp.approved_by === "object" ? (exp.approved_by as any).name || (exp.approved_by as any).email : exp.approved_by}
+                </span>
+              </span>
+            )}
+          </div>
+        )}
 
         {exp.description && <p className="text-xs text-muted line-clamp-2">{exp.description}</p>}
         {isBike && (exp.total_km != null || exp.rate_per_km != null) && (
@@ -741,13 +872,13 @@ function formatGroupDateHeader(dateInput: any): {
                 const btnColor = isObj
                   ? "bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-400 hover:bg-rose-500/20"
                   : isApp
-                  ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20"
-                  : "bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20";
+                    ? "bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20"
+                    : "bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20";
                 const label = isObj
                   ? `⚠️ Objection (${authRemarks.length || 1})`
                   : isApp
-                  ? `⭐ Appreciation (${authRemarks.length || 1})`
-                  : `📋 Senior Directive (${authRemarks.length || 1})`;
+                    ? `⭐ Appreciation (${authRemarks.length || 1})`
+                    : `📋 Senior Directive (${authRemarks.length || 1})`;
                 return (
                   <button
                     type="button"
@@ -826,6 +957,15 @@ function formatGroupDateHeader(dateInput: any): {
                 <span>Remark</span>
               </button>
             )}
+            {canAuthorize && (
+              <button
+                type="button"
+                onClick={() => onOpenAuthorizeModal?.({ planId: planId || "standalone", expense: exp })}
+                className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-indigo-700 transition cursor-pointer"
+              >
+                Authorize
+              </button>
+            )}
             {canApprove && (
               <button
                 type="button"
@@ -833,6 +973,26 @@ function formatGroupDateHeader(dateInput: any): {
                 className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 transition cursor-pointer"
               >
                 Approve
+              </button>
+            )}
+            {canAmendAuth && !isFinance && (
+              <button
+                type="button"
+                onClick={() => onOpenAmendModal?.({ planId: planId || "standalone", expense: exp })}
+                className="rounded-lg border border-indigo-500/30 bg-indigo-500/10 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-400 hover:bg-indigo-500/20 transition cursor-pointer"
+                title="Amend Authorization Amount or Revert to Submitted"
+              >
+                Amend Auth
+              </button>
+            )}
+            {canAmendAppr && !isFinance && (
+              <button
+                type="button"
+                onClick={() => onOpenAmendModal?.({ planId: planId || "standalone", expense: exp })}
+                className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-400 hover:bg-amber-500/20 transition cursor-pointer"
+                title="Amend Sanctioned Amount or Revert Approval"
+              >
+                Amend Approval
               </button>
             )}
             {canReject && (
@@ -869,8 +1029,8 @@ function formatGroupDateHeader(dateInput: any): {
     const computedRemarkType = isObjectionNote
       ? "objection"
       : isAppreciationNote
-      ? "appreciation"
-      : (r.remark_type || "instruction");
+        ? "appreciation"
+        : (r.remark_type || "instruction");
 
     return {
       id: String(r._id || `${expId}_expense`),
@@ -918,11 +1078,10 @@ function formatGroupDateHeader(dateInput: any): {
               setStatusFilter(st);
               setCurrentPage(1);
             }}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold capitalize whitespace-nowrap active:scale-95 transition shrink-0 cursor-pointer ${
-              statusFilter === st
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold capitalize whitespace-nowrap active:scale-95 transition shrink-0 cursor-pointer ${statusFilter === st
                 ? "bg-primary text-primary-foreground shadow-xs"
                 : "text-muted hover:bg-surface-muted hover:text-foreground"
-            }`}
+              }`}
           >
             {st === "all" ? "All Claims" : st === "approved" && isFinance ? "Approved Claims" : st}
           </button>
@@ -991,11 +1150,10 @@ function formatGroupDateHeader(dateInput: any): {
               setDateTo(range.to);
               setCurrentPage(1);
             }}
-            className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer whitespace-nowrap ${
-              isCurrentMonthActive
+            className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer whitespace-nowrap ${isCurrentMonthActive
                 ? "border-primary/40 bg-primary/10 text-primary"
                 : "border-border bg-surface-muted text-muted hover:text-foreground hover:bg-card"
-            }`}
+              }`}
             title="Filter to current month"
           >
             This Month
@@ -1027,11 +1185,10 @@ function formatGroupDateHeader(dateInput: any): {
           <button
             type="button"
             onClick={() => setViewMode("grouped")}
-            className={`rounded px-2 py-1 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer ${
-              viewMode === "grouped"
+            className={`rounded px-2 py-1 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer ${viewMode === "grouped"
                 ? "bg-card text-foreground shadow-xs"
                 : "text-muted hover:text-foreground"
-            }`}
+              }`}
             title="Group by Date & User"
           >
             <Layers className="h-3 w-3" />
@@ -1040,11 +1197,10 @@ function formatGroupDateHeader(dateInput: any): {
           <button
             type="button"
             onClick={() => setViewMode("flat")}
-            className={`rounded px-2 py-1 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer ${
-              viewMode === "flat"
+            className={`rounded px-2 py-1 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer ${viewMode === "flat"
                 ? "bg-card text-foreground shadow-xs"
                 : "text-muted hover:text-foreground"
-            }`}
+              }`}
             title="Flat table view"
           >
             <TableIcon className="h-3 w-3" />
@@ -1245,8 +1401,11 @@ function formatGroupDateHeader(dateInput: any): {
                                           <th className="px-4 py-2">Category</th>
                                           <th className="px-4 py-2">Description / Breakdown</th>
                                           <th className="px-4 py-2">Receipts</th>
-                                          <th className="px-4 py-2">Amount</th>
+                                          <th className="px-4 py-2">Claimed</th>
+                                          <th className="px-4 py-2">Authorized</th>
+                                          <th className="px-4 py-2">Approved</th>
                                           <th className="px-4 py-2">Status</th>
+                                          <th className="px-4 py-2">Authorized By</th>
                                           <th className="px-4 py-2">Approved By</th>
                                           <th className="px-4 py-2 text-right">Actions</th>
                                         </tr>
@@ -1265,7 +1424,7 @@ function formatGroupDateHeader(dateInput: any): {
                                             <td className="px-4 py-2 text-xs font-extrabold text-foreground whitespace-nowrap">
                                               {formatCurrency(userGroup.totalAmount)}
                                             </td>
-                                            <td colSpan={3} />
+                                            <td colSpan={6} />
                                           </tr>
                                         </tfoot>
                                       )}
@@ -1350,8 +1509,11 @@ function formatGroupDateHeader(dateInput: any): {
                   <th className="px-4 py-3">Category</th>
                   <th className="px-4 py-3">Description / Breakdown</th>
                   <th className="px-4 py-3">Receipts</th>
-                  <th className="px-4 py-3">Amount</th>
+                  <th className="px-4 py-3">Claimed</th>
+                  <th className="px-4 py-3">Authorized</th>
+                  <th className="px-4 py-3">Approved</th>
                   <th className="px-4 py-3">Status</th>
+                  <th className="px-4 py-3">Authorized By</th>
                   <th className="px-4 py-3">Approved By</th>
                   <th className="px-4 py-3 text-right">Actions</th>
                 </tr>
@@ -1359,13 +1521,13 @@ function formatGroupDateHeader(dateInput: any): {
               <tbody className="divide-y divide-border">
                 {isLoading ? (
                   <tr>
-                    <td colSpan={9} className="p-8 text-center text-xs text-muted">
+                    <td colSpan={12} className="p-8 text-center text-xs text-muted">
                       Loading expense claims…
                     </td>
                   </tr>
                 ) : filteredExpenses.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="p-8 text-center text-xs text-muted">
+                    <td colSpan={12} className="p-8 text-center text-xs text-muted">
                       No expense claims found.
                     </td>
                   </tr>

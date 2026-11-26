@@ -173,6 +173,33 @@ export function formatPlanDate(dateVal: unknown): string {
   });
 }
 
+export function hasTimeComponent(dateVal: unknown): boolean {
+  if (!dateVal) return false;
+  const d = new Date(String(dateVal));
+  if (isNaN(d.getTime())) return false;
+  return d.getHours() !== 0 || d.getMinutes() !== 0 || d.getSeconds() !== 0 || d.getMilliseconds() !== 0;
+}
+
+export function formatTimeWithSeconds(dateVal: unknown): string {
+  if (!dateVal) return "";
+  const d = new Date(String(dateVal));
+  if (isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString("en-IN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+  });
+}
+
+export function formatDateTimeWithSeconds(dateVal: unknown): string {
+  if (!dateVal) return "—";
+  const d = new Date(String(dateVal));
+  if (isNaN(d.getTime())) return "—";
+  if (!hasTimeComponent(dateVal)) return formatPlanDate(dateVal);
+  return `${formatPlanDate(dateVal)} ${formatTimeWithSeconds(dateVal)}`;
+}
+
 export function isPlanDate3DaysExpired(_planDate?: string | Date | null): boolean {
   // 3-day expiry provision removed for tasks and visits
   return false;

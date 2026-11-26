@@ -57,10 +57,19 @@ async function requestAdvance(req, res) {
 
 async function approveAdvance(req, res) {
   try {
-    const data = await advanceService.approveAdvance(req.params.id, getActor(req));
+    const data = await advanceService.approveAdvance(req.params.id, req.body, getActor(req));
     return handleSuccess(res, { data, message: 'Tour advance approved.' });
   } catch (err) {
     return handleError(res, err, 'Failed to approve tour advance');
+  }
+}
+
+async function amendAdvanceApproval(req, res) {
+  try {
+    const data = await advanceService.amendAdvanceApproval(req.params.id, req.body, getActor(req));
+    return handleSuccess(res, { data, message: 'Tour advance approval amended.' });
+  } catch (err) {
+    return handleError(res, err, 'Failed to amend tour advance approval');
   }
 }
 
@@ -208,6 +217,7 @@ module.exports = {
   requestAdvance,
   issueDirectAdvance,
   approveAdvance,
+  amendAdvanceApproval,
   rejectAdvance,
   disburseAdvance,
   refundAdvance,

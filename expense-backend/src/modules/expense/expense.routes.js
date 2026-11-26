@@ -5,10 +5,12 @@
 const { Router } = require('express');
 const router = Router();
 const controller = require('./expense.controller');
+const teamController = require('./team.controller');
 const {
   requireExpensePortalAccess,
   requireExpenseAdmin,
   requireExpenseFinance,
+  requireExpenseElevated,
   requireExpenseRole,
 } = require('../../middlewares/expenseAuth.middleware');
 
@@ -24,8 +26,18 @@ router.use(requireExpensePortalAccess);
 // 1. Work Planner Users Directory
 router.get('/work-planner-users', controller.listWorkPlannerUsers);
 
-// 2. High-level KPI Summary
+// 1.1 Team Hierarchy & Reporting Edges (Identical to Work Planner)
+router.get('/team/tree', requireExpenseElevated, teamController.getTree);
+router.get('/team/my-team', requireExpenseElevated, teamController.getMyTeam);
+router.get('/team/members', requireExpenseElevated, teamController.getMembers);
+router.get('/team/edges', requireExpenseElevated, teamController.listEdges);
+router.put('/team/edges', requireExpenseAdmin, teamController.upsertEdge);
+router.delete('/team/edges/:subordinateId', requireExpenseAdmin, teamController.removeEdge);
+router.delete('/team/edges/:subordinateId/:managerId', requireExpenseAdmin, teamController.removeEdge);
+
+// 2. High-level KPI Summary & Analytics
 router.get('/kpi-summary', controller.getExpenseKpiSummary);
+router.get('/analytics/monthly', controller.getMonthlyExpenseAnalytics);
 
 // 3. File Uploads (Receipts, Odometer pictures, Disbursement proofs, Voucher attachments)
 router.post('/upload', upload.single('file'), controller.uploadExpenseFile);
@@ -68,36 +80,42 @@ router.get('/ledgers', controller.getExecutiveBalances);
 router.get('/passbook', controller.getExecutivePassbook);
 router.get('/passbook/:userId', controller.getExecutivePassbook);
 
-// 7. Expense Claims (Admin approves; Finance reviews approved)
+// 7. Expense Claims (Manager/Coordinator authorizes; Admin approves; Finance reviews approved)
 router.get('/claims', controller.listExpenses);
 router.get('/claims/:id', controller.getExpenseById);
 router.post('/claims', controller.createExpense);
 
+// Authorization & Amendment (Line Manager / Coordinator / Admin)
+router.post('/claims/:id/authorize', requireExpenseElevated, controller.authorizeExpense);
+router.patch('/claims/:id/authorize', requireExpenseElevated, controller.authorizeExpense);
+router.post('/claims/:id/amend-authorization', requireExpenseElevated, controller.amendExpenseAuthorization);
+router.patch('/claims/:id/amend-authorization', requireExpenseElevated, controller.amendExpenseAuthorization);
+
+// Final Approval & Amendment (Admin only)
 router.post('/claims/:id/approve', requireExpenseAdmin, controller.approveExpense);
 router.patch('/claims/:id/approve', requireExpenseAdmin, controller.approveExpense);
+router.post('/claims/:id/amend', requireExpenseAdmin, controller.amendExpenseApproval);
+router.patch('/claims/:id/amend', requireExpenseAdmin, controller.amendExpenseApproval);
+router.post('/claims/:id/amend-approval', requireExpenseAdmin, controller.amendExpenseApproval);
+router.patch('/claims/:id/amend-approval', requireExpenseAdmin, controller.amendExpenseApproval);
 router.post('/claims/bulk-approve', requireExpenseAdmin, controller.bulkApproveExpenses);
 
-router.post('/claims/:id/reject', requireExpenseAdmin, controller.rejectExpense);
-router.patch('/claims/:id/reject', requireExpenseAdmin, controller.rejectExpense);
-
-// Authority Remarks / Directives on claims
-router.post('/claims/:id/authority-remarks', requireExpenseRole('admin', 'finance'), controller.addExpenseAuthorityRemark);
-router.post('/claims/:id/remarks', requireExpenseRole('admin', 'finance'), controller.addExpenseAuthorityRemark);
-router.patch('/claims/:id/remarks/status', requireExpenseRole('admin', 'finance'), controller.updateExpenseRemarkStatus);
-router.post('/claims/:id/remarks/status', requireExpenseRole('admin', 'finance'), controller.updateExpenseRemarkStatus);
+// Rejection (Elevated: Line Manager when submitted, Admin when submitted/authorized)
+router.post('/claims/:id/reject', requireExpenseElevated, controller.rejectExpense);
+router.patch('/claims/:id/reject', requireExpenseElevated, controller.rejectExpense);
 
 // Direct root aliases for claims
 router.get('/', controller.listExpenses);
 router.get('/:id', controller.getExpenseById);
 router.post('/', controller.createExpense);
+router.post('/:id/authorize', requireExpenseElevated, controller.authorizeExpense);
+router.patch('/:id/authorize', requireExpenseElevated, controller.authorizeExpense);
 router.post('/:id/approve', requireExpenseAdmin, controller.approveExpense);
 router.patch('/:id/approve', requireExpenseAdmin, controller.approveExpense);
-router.post('/:id/reject', requireExpenseAdmin, controller.rejectExpense);
-router.patch('/:id/reject', requireExpenseAdmin, controller.rejectExpense);
-router.post('/:id/authority-remarks', requireExpenseRole('admin', 'finance'), controller.addExpenseAuthorityRemark);
-router.post('/:id/remarks', requireExpenseRole('admin', 'finance'), controller.addExpenseAuthorityRemark);
-router.patch('/:id/remarks/status', requireExpenseRole('admin', 'finance'), controller.updateExpenseRemarkStatus);
-router.post('/:id/remarks/status', requireExpenseRole('admin', 'finance'), controller.updateExpenseRemarkStatus);
+router.post('/:id/amend', requireExpenseAdmin, controller.amendExpenseApproval);
+router.patch('/:id/amend', requireExpenseAdmin, controller.amendExpenseApproval);
+router.post('/:id/reject', requireExpenseElevated, controller.rejectExpense);
+router.patch('/:id/reject', requireExpenseElevated, controller.rejectExpense);
 
 module.exports = router;
 

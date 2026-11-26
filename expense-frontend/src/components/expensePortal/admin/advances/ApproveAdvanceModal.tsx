@@ -1,7 +1,7 @@
 "use client";
 
-import React from "react";
-import { X, CheckCircle2, AlertTriangle, DollarSign } from "lucide-react";
+import React, { useState, useEffect } from "react";
+import { X, CheckCircle2, DollarSign, RotateCcw, AlertTriangle, ArrowDownRight, ArrowUpRight, MessageSquare } from "lucide-react";
 import { formatCurrency, formatPlanDate } from "@/components/expensePortal/shared/workPlanUtils";
 import type { WorkPlanTourAdvanceRecord } from "@/types/workPlanner";
 
@@ -10,7 +10,7 @@ interface ApproveAdvanceModalProps {
   open: boolean;
   isLoading?: boolean;
   onClose: () => void;
-  onConfirm: () => void;
+  onConfirm: (approvedAmount?: number, remarks?: string) => void | Promise<void>;
 }
 
 export function ApproveAdvanceModal({
@@ -20,6 +20,19 @@ export function ApproveAdvanceModal({
   onClose,
   onConfirm,
 }: ApproveAdvanceModalProps) {
+  const [approvedAmountStr, setApprovedAmountStr] = useState<string>("");
+  const [remarks, setRemarks] = useState<string>("");
+
+  const requestedAmount = Number(advance?.amount) || 0;
+
+  useEffect(() => {
+    if (open && advance) {
+      const initialApproved = advance.approved_amount != null ? advance.approved_amount : requestedAmount;
+      setApprovedAmountStr(String(initialApproved));
+      setRemarks("");
+    }
+  }, [open, advance, requestedAmount]);
+
   if (!open || !advance) return null;
 
   const salesUserName =
@@ -27,13 +40,28 @@ export function ApproveAdvanceModal({
       ? advance.sales_user.name
       : "Executive";
 
+  const numApproved = parseFloat(approvedAmountStr);
+  const isApprovedValid = !isNaN(numApproved) && numApproved > 0;
+  const delta = isApprovedValid ? numApproved - requestedAmount : 0;
+  const percentDelta = requestedAmount > 0 && isApprovedValid ? Math.round((delta / requestedAmount) * 100) : 0;
+
+  function handleResetToRequested() {
+    setApprovedAmountStr(String(requestedAmount));
+  }
+
+  function handleSubmit() {
+    if (!isApprovedValid) return;
+    const finalAmount = Math.round(numApproved * 100) / 100;
+    void onConfirm(finalAmount, remarks.trim() || undefined);
+  }
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-xs animate-in fade-in duration-200">
       <div className="w-full max-w-md rounded-2xl border border-border bg-card shadow-2xl overflow-hidden animate-in zoom-in-95 duration-150">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-border px-5 py-4 bg-emerald-500/10">
           <div className="flex items-center gap-2.5">
-            <div className="rounded-xl bg-emerald-600 p-2 text-white">
+            <div className="rounded-xl bg-emerald-600 p-2 text-white shadow-xs">
               <CheckCircle2 className="h-5 w-5" />
             </div>
             <div>
@@ -44,36 +72,122 @@ export function ApproveAdvanceModal({
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-muted hover:bg-surface-muted hover:text-foreground transition"
+            className="rounded-lg p-1.5 text-muted hover:bg-surface-muted hover:text-foreground transition cursor-pointer"
           >
             <X className="h-5 w-5" />
           </button>
         </div>
 
         {/* Body */}
-        <div className="p-5 space-y-3.5 text-xs">
+        <div className="p-5 space-y-4 text-xs">
           <p className="text-foreground">
-            Are you sure you want to approve this tour advance request for{" "}
-            <span className="font-semibold text-foreground">{salesUserName}</span>?
+            Reviewing tour advance requested by{" "}
+            <span className="font-semibold text-foreground">{salesUserName}</span>. You can approve the requested figure or sanction a partial/adjusted amount.
           </p>
 
           <div className="rounded-xl border border-border bg-surface-muted/50 p-3.5 space-y-2">
-            <div className="flex justify-between">
-              <span className="text-muted">Requested Amount:</span>
-              <span className="font-bold text-foreground">{formatCurrency(advance.amount)}</span>
+            <div className="flex justify-between items-center">
+              <span className="text-muted">Requested by User:</span>
+              <span className="font-bold text-foreground text-sm">{formatCurrency(requestedAmount)}</span>
             </div>
-            <div className="flex justify-between">
+            <div className="flex justify-between items-center">
               <span className="text-muted">Request Date:</span>
               <span className="font-medium text-foreground">{formatPlanDate(advance.request_date)}</span>
             </div>
-            <div className="pt-1 border-t border-border/50">
+            <div className="pt-1.5 border-t border-border/50">
               <span className="text-muted block text-[10px] uppercase font-semibold">Purpose:</span>
               <p className="font-medium text-foreground mt-0.5">{advance.purpose}</p>
             </div>
           </div>
 
+          {/* Approved Amount Input */}
+          <div className="space-y-2 rounded-xl border border-emerald-500/30 bg-emerald-500/5 p-3.5">
+            <div className="flex items-center justify-between">
+              <label htmlFor="approved_advance_input" className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                <DollarSign className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                <span>Sanctioned Advance Amount</span>
+              </label>
+              {isApprovedValid && numApproved !== requestedAmount && (
+                <button
+                  type="button"
+                  onClick={handleResetToRequested}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-muted hover:text-primary transition cursor-pointer"
+                  title="Reset to requested amount"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  <span>Reset ({formatCurrency(requestedAmount)})</span>
+                </button>
+              )}
+            </div>
+
+            <div className="relative">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 font-bold text-foreground text-sm">
+                ₹
+              </span>
+              <input
+                id="approved_advance_input"
+                type="number"
+                step="0.01"
+                min="1"
+                value={approvedAmountStr}
+                onChange={(e) => setApprovedAmountStr(e.target.value)}
+                placeholder="0.00"
+                className="w-full rounded-xl border border-border bg-card pl-7 pr-3 py-2 text-sm font-bold text-foreground placeholder-muted outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 transition"
+              />
+            </div>
+
+            {/* Delta Status Badge */}
+            {isApprovedValid && (
+              <div className="flex items-center justify-between pt-1 text-[11px]">
+                {delta === 0 ? (
+                  <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-semibold">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span>Full requested amount sanctioned</span>
+                  </span>
+                ) : delta < 0 ? (
+                  <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400 font-semibold">
+                    <ArrowDownRight className="h-3.5 w-3.5" />
+                    <span>{formatCurrency(Math.abs(delta))} less than requested ({percentDelta}%)</span>
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 text-sky-600 dark:text-sky-400 font-semibold">
+                    <ArrowUpRight className="h-3.5 w-3.5" />
+                    <span>+{formatCurrency(delta)} higher sanction (+{percentDelta}%)</span>
+                  </span>
+                )}
+                <span className="text-muted">Disbursement basis</span>
+              </div>
+            )}
+
+            {!isApprovedValid && (
+              <p className="text-[11px] font-medium text-rose-500 flex items-center gap-1">
+                <AlertTriangle className="h-3.5 w-3.5" />
+                <span>Please enter an advance amount greater than zero.</span>
+              </p>
+            )}
+          </div>
+
+          {/* Remarks Input */}
+          <div className="space-y-1.5 pt-0.5">
+            <label className="text-xs font-bold text-foreground flex items-center justify-between">
+              <span className="flex items-center gap-1.5">
+                <MessageSquare className="h-3.5 w-3.5 text-primary" />
+                <span>Sanction Note / Instructions</span>
+              </span>
+              <span className="text-[10px] text-muted">Optional</span>
+            </label>
+            <textarea
+              value={remarks}
+              onChange={(e) => setRemarks(e.target.value)}
+              placeholder="Add instructions for finance, reason for adjusted amount, or tour guidelines..."
+              rows={2}
+              className="w-full rounded-xl border border-border bg-surface-muted px-3 py-2 text-xs text-foreground placeholder-muted outline-none focus:border-primary focus:ring-1 focus:ring-primary transition"
+            />
+          </div>
+
           <p className="text-[11px] text-muted">
-            Once approved, the advance will move to the <strong className="text-sky-600 dark:text-sky-400">Approved (To Disburse)</strong> stage and can be disbursed by Finance/Management.
+            Once approved, this advance will move to <strong className="text-sky-600 dark:text-sky-400">Approved (To Disburse)</strong> and Finance will disburse up to{" "}
+            <strong className="text-foreground">{formatCurrency(isApprovedValid ? numApproved : 0)}</strong>.
           </p>
 
           {/* Footer */}
@@ -82,18 +196,18 @@ export function ApproveAdvanceModal({
               type="button"
               onClick={onClose}
               disabled={isLoading}
-              className="rounded-xl border border-border px-4 py-2 font-semibold text-muted hover:bg-surface-muted hover:text-foreground transition"
+              className="rounded-xl border border-border px-4 py-2 font-semibold text-muted hover:bg-surface-muted hover:text-foreground transition cursor-pointer"
             >
               Cancel
             </button>
             <button
               type="button"
-              onClick={onConfirm}
-              disabled={isLoading}
+              onClick={handleSubmit}
+              disabled={isLoading || !isApprovedValid}
               className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 font-semibold text-white hover:bg-emerald-700 disabled:opacity-50 active:scale-95 transition shadow-xs cursor-pointer"
             >
               <CheckCircle2 className="h-4 w-4" />
-              <span>{isLoading ? "Approving..." : "Yes, Approve Advance"}</span>
+              <span>{isLoading ? "Approving..." : `Sanction ${formatCurrency(isApprovedValid ? numApproved : 0)}`}</span>
             </button>
           </div>
         </div>

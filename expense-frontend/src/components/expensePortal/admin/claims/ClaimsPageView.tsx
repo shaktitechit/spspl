@@ -4,17 +4,18 @@ import React, { useState } from "react";
 import { FileSpreadsheet } from "lucide-react";
 import { useExpensePageShell } from "@/components/expensePortal/shared/useExpensePageShell";
 import { ExpenseClaimsTab } from "./ExpenseClaimsTab";
+import { AuthorizeExpenseModal } from "@/components/expensePortal/admin/claims/AuthorizeExpenseModal";
 import { ApproveExpenseModal } from "@/components/expensePortal/admin/claims/ApproveExpenseModal";
+import { AmendApprovalModal } from "@/components/expensePortal/shared/AmendApprovalModal";
 import { RejectExpenseModal } from "@/components/expensePortal/admin/claims/RejectExpenseModal";
 import { SeniorRemarksModal } from "@/components/expensePortal/admin/claims/SeniorRemarksModal";
 import { ClaimDirectiveThreadModal } from "@/components/expensePortal/admin/claims/ClaimDirectiveThreadModal";
-import { SettleExpenseModal } from "@/components/expensePortal/finance/settlements/SettleExpenseModal";
 import { FilePreviewModal } from "@/components/expensePortal/shared/FilePreviewModal";
 import { DownloadExpensesModal } from "@/components/expensePortal/finance/reports/DownloadExpensesModal";
 
 export function ClaimsPageView() {
   const shell = useExpensePageShell({ defaultCurrentMonth: true });
-  const { isCurrentAdminMode } = shell.roleCtx;
+  const { isCurrentAdminMode, isCurrentFinanceMode, isCurrentElevatedMode, activeDesk } = shell.roleCtx;
 
   const [seniorRemarksTarget, setSeniorRemarksTarget] = useState<{
     planId: string;
@@ -28,6 +29,28 @@ export function ClaimsPageView() {
 
   const [selectedThreadItem, setSelectedThreadItem] = useState<any | null>(null);
 
+  const deskTitle = isCurrentAdminMode
+    ? "Expense Claims Sanction & Final Approval"
+    : activeDesk === "manager"
+    ? "Manager Claims Authorization Desk"
+    : activeDesk === "coordinator"
+    ? "Coordinator Claims Authorization Desk"
+    : "Approved Claims & Audit";
+
+  const deskBadge = isCurrentAdminMode
+    ? "Admin Governance"
+    : activeDesk === "manager"
+    ? "Manager Desk"
+    : activeDesk === "coordinator"
+    ? "Coordinator Desk"
+    : "Finance Settlement Queue";
+
+  const deskDescription = isCurrentAdminMode
+    ? "Inspect field staff daily visit receipts, review line manager authorizations, sanction approved claims, add audit directives, or reject with feedback."
+    : isCurrentElevatedMode
+    ? "Review submitted claims from your reporting team, adjust authorized amounts, add manager instructions, and forward authorized claims to Admin."
+    : "Review claims audited by managers and admin. Process direct reimbursement payouts or advance offset settlements.";
+
   return (
     <div className="space-y-4 font-sans w-full max-w-full">
       {/* Page Header */}
@@ -35,22 +58,21 @@ export function ClaimsPageView() {
         <div>
           <div className="flex items-center gap-2">
             <h1 className="text-lg sm:text-xl font-bold text-foreground">
-              {isCurrentAdminMode ? "Expense Claims Approval" : "Approved Claims & Audit"}
+              {deskTitle}
             </h1>
             <span
-              className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${
-                isCurrentAdminMode
+              className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${isCurrentAdminMode
                   ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-400 dark:border-emerald-800"
-                  : "bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-400 dark:border-indigo-800"
-              }`}
+                  : isCurrentElevatedMode
+                  ? "bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-400 dark:border-indigo-800"
+                  : "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-400 dark:border-amber-800"
+                }`}
             >
-              {isCurrentAdminMode ? "Admin Governance" : "Finance Settlement Queue"}
+              {deskBadge}
             </span>
           </div>
           <p className="text-[11px] sm:text-xs text-muted mt-0.5">
-            {isCurrentAdminMode
-              ? "Inspect field staff daily visit receipts, review fuel and food allowances, approve verified claims, add audit directives, or reject with feedback."
-              : "Review claims audited by managers/admin. Process direct reimbursement payouts or advance offset settlements."}
+            {deskDescription}
           </p>
         </div>
 
@@ -80,14 +102,25 @@ export function ClaimsPageView() {
         onOpenPreview={shell.openPreview}
         onOpenSeniorRemarks={!shell.roleCtx.isCurrentFinanceMode ? (target) => setSeniorRemarksTarget(target) : undefined}
         onOpenThread={!shell.roleCtx.isCurrentFinanceMode ? (item) => setSelectedThreadItem(item) : undefined}
+        onOpenAuthorizeModal={shell.setAuthorizeExpenseTarget}
         onOpenApproveModal={shell.setApproveExpenseTarget}
+        onOpenAmendModal={(target) => shell.setAmendTarget({ type: "expense", planId: target.planId, expense: target.expense })}
         onOpenRejectModal={shell.setRejectExpenseTarget}
-        onOpenSettleModal={(user) => shell.setSettleUserTarget(user)}
         sessionToken={shell.sessionToken}
         isFinanceMode={shell.roleCtx.isCurrentFinanceMode}
       />
 
       {/* Modals */}
+      {shell.authorizeExpenseTarget && (
+        <AuthorizeExpenseModal
+          open={!!shell.authorizeExpenseTarget}
+          expense={shell.authorizeExpenseTarget}
+          isLoading={shell.isAuthorizingExpense}
+          onConfirm={shell.handleAuthorizeExpenseConfirm}
+          onClose={() => shell.setAuthorizeExpenseTarget(null)}
+        />
+      )}
+
       {shell.approveExpenseTarget && (
         <ApproveExpenseModal
           open={!!shell.approveExpenseTarget}
@@ -95,6 +128,16 @@ export function ClaimsPageView() {
           isLoading={shell.isApprovingExpense}
           onConfirm={shell.handleApproveExpenseConfirm}
           onClose={() => shell.setApproveExpenseTarget(null)}
+        />
+      )}
+
+      {shell.amendTarget && shell.amendTarget.type === "expense" && (
+        <AmendApprovalModal
+          open={!!shell.amendTarget}
+          target={shell.amendTarget}
+          isLoading={shell.isAmendingExpense}
+          onConfirm={shell.handleAmendConfirm}
+          onClose={() => shell.setAmendTarget(null)}
         />
       )}
 
@@ -132,18 +175,6 @@ export function ClaimsPageView() {
           item={selectedThreadItem}
           onClose={() => setSelectedThreadItem(null)}
           onSuccess={() => {
-            shell.refetchKpis();
-          }}
-        />
-      )}
-
-      {shell.settleUserTarget && (
-        <SettleExpenseModal
-          open={!!shell.settleUserTarget}
-          salesUser={shell.settleUserTarget}
-          sessionToken={shell.sessionToken}
-          onClose={() => {
-            shell.setSettleUserTarget(null);
             shell.refetchKpis();
           }}
         />

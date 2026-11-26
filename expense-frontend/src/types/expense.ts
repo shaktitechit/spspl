@@ -3,7 +3,7 @@
  * @module types/expense
  */
 
-export type ExpenseStatus = "draft" | "submitted" | "approved" | "rejected";
+export type ExpenseStatus = "draft" | "submitted" | "authorized" | "approved" | "rejected";
 
 export type ExpenseCategory =
   | "Travel"
@@ -87,8 +87,12 @@ export interface UserSummary {
   email: string;
   department?: string;
   phone?: string;
+  role?: string;
+  roles?: string[];
   wp_role?: string;
   wp_roles?: string[];
+  is_elevated?: boolean;
+  [key: string]: any;
 }
 
 export interface WorkPlanDaySummary {
@@ -103,6 +107,18 @@ export interface WorkPlanDaySummary {
   task_count?: number;
   remarks?: string;
   sales_user?: string | UserSummary;
+}
+
+export type ExpenseAmendmentAction = "amount_amended" | "approval_revoked" | "status_reverted";
+
+export interface ExpenseAmendmentRecord {
+  _id?: string;
+  action: ExpenseAmendmentAction;
+  previous_approved_amount?: number | null;
+  new_approved_amount?: number | null;
+  amended_by?: string | UserSummary;
+  amended_at?: string;
+  reason: string;
 }
 
 export interface ExpenseRecord {
@@ -129,10 +145,19 @@ export interface ExpenseRecord {
   start_reading_image?: string | ExpenseAttachment;
   end_reading_image?: string | ExpenseAttachment;
   status: ExpenseStatus;
+  authorized_amount?: number | null;
+  authorized_by?: string | UserSummary;
+  authorized_at?: string;
+  is_authorization_amended?: boolean;
+  authorization_amendment_history?: any[];
+  approved_amount?: number | null;
+  is_amended?: boolean;
+  amendment_history?: ExpenseAmendmentRecord[];
   approved_by?: string | UserSummary;
   approved_at?: string;
   rejection_reason?: string;
   manager_remarks?: string;
+  admin_remarks?: string;
   settled_amount?: number;
   settlement_status?: "unsettled" | "partially_settled" | "settled";
   settlement_id?: any;
@@ -162,6 +187,9 @@ export interface TourAdvanceRecord {
   purpose: string;
   notes?: string;
   status: TourAdvanceStatus;
+  approved_amount?: number | null;
+  is_amended?: boolean;
+  amendment_history?: ExpenseAmendmentRecord[];
   approved_by?: string | UserSummary;
   approved_at?: string;
   rejection_reason?: string;
@@ -240,19 +268,51 @@ export interface ExecutiveBalanceItem {
   sales_user: UserSummary;
   active_advance_balance: number;
   total_advances_disbursed: number;
+  total_advances_refunded?: number;
   active_advances_count: number;
   active_advance_count?: number;
+  total_claims_submitted_amount?: number;
+  total_claims_submitted_count?: number;
+  total_claims_authorized_amount?: number;
+  total_claims_authorized_count?: number;
+  total_claims_approved_amount?: number;
+  total_claims_approved_count?: number;
+  total_claims_approved_claimed_amount?: number;
+  total_claims_disallowed_amount?: number;
+  unapproved_claims_amount?: number;
+  unapproved_claims_count?: number;
   unsettled_approved_claims: number;
   unsettled_approved_claims_amount?: number;
   unsettled_approved_count: number;
   unsettled_approved_claims_count?: number;
   total_settled_amount: number;
   total_settled_claims_amount?: number;
+  total_payment_entries?: number;
+  total_direct_payment_entries?: number;
+  total_paid_amount?: number;
   net_balance: number;
   net_position?: number;
   position: string;
   position_status?: string;
   [key: string]: any;
+}
+
+export interface ExecutiveTotals {
+  netPos: number;
+  activeAdvanceBalance: number;
+  totalAdvancesGiven: number;
+  totalAdvancesRefunded: number;
+  totalPaidByCompany: number;
+  totalDirectPaymentEntries: number;
+  totalReimbursementsPaid: number;
+  totalClaimedAmount: number;
+  totalClaimsCount: number;
+  totalApprovedAmount: number;
+  totalApprovedCount: number;
+  totalClaimsCut: number;
+  totalApprovedClaimedAmount: number;
+  unapprovedClaimsAmount: number;
+  unapprovedClaimsCount: number;
 }
 
 export interface PassbookEntry {
@@ -269,6 +329,10 @@ export interface PassbookEntry {
   description?: string;
   payment_method?: string;
   transaction_reference?: string;
+  claimed_amount?: number;
+  approved_amount?: number;
+  disallowed_amount?: number;
+  is_amended?: boolean;
   debit?: number;
   credit?: number;
   balance?: number;
@@ -301,8 +365,17 @@ export interface ExecutivePassbookData {
 }
 
 export interface ExpenseKpiSummaryData {
+  total_claims_count?: number;
+  total_claims_amount?: number;
+  pending_authorization_count?: number;
+  pending_authorization_amount?: number;
   pending_approval_claims: number;
+  pending_approval_count?: number;
   pending_approval_amount: number;
+  authorized_count?: number;
+  authorized_amount?: number;
+  approved_count?: number;
+  approved_amount?: number;
   approved_unsettled_claims: number;
   approved_unsettled_amount: number;
   pending_advances_count: number;
@@ -312,13 +385,46 @@ export interface ExpenseKpiSummaryData {
   active_advances_count: number;
   active_advances_balance: number;
   total_disbursed_advances_amount: number;
+  total_paid_amount?: number;
+  total_paid_count?: number;
   total_settled_claims_amount: number;
   net_financial_position?: number;
   position_type?: "company_payable" | "advance_receivable" | "settled";
   pending_approval?: { amount: number; count: number };
+  pending_authorization?: { amount: number; count: number };
   approved_unsettled?: { amount: number; count: number };
   active_tour_advances?: { amount: number; count: number };
   [key: string]: any;
+}
+
+export interface MonthlyExpenseMetricItem {
+  month: number;
+  month_name: string;
+  claimed_amount: number;
+  claimed_count: number;
+  authorized_amount: number;
+  authorized_count: number;
+  approved_amount: number;
+  approved_count: number;
+  paid_amount: number;
+  paid_count: number;
+  net_amount: number;
+  position: "company_payable" | "advance_surplus" | "balanced";
+}
+
+export interface MonthlyExpenseAnalyticsData {
+  year: number;
+  months: MonthlyExpenseMetricItem[];
+  summary: {
+    annual_claimed_amount: number;
+    annual_authorized_amount: number;
+    annual_approved_amount: number;
+    annual_paid_amount: number;
+    annual_net_amount: number;
+    average_monthly_claimed: number;
+    average_monthly_approved: number;
+    average_monthly_paid: number;
+  };
 }
 
 export interface WorkPlannerUserFinancialItem {
@@ -398,6 +504,33 @@ export type WorkPlanExpenseSettlementRecord = ExpenseSettlementRecord;
 export type WorkPlanExpenseCategory = ExpenseCategory;
 export type WorkPlanExpensePaymentMode = ExpensePaymentMode;
 export type WorkPlanExpenseTravelSubCategory = TravelSubCategory;
+
+export interface TeamMemberNode {
+  _id: string;
+  name: string;
+  email: string;
+  department?: string;
+  phone?: string;
+  role: string;
+  is_active?: boolean;
+  managers?: TeamMemberNode[];
+  subordinates?: TeamMemberNode[];
+  pending_claims_count?: number;
+  pending_claims_amount?: number;
+  authorized_claims_count?: number;
+  authorized_claims_amount?: number;
+  active_advances_count?: number;
+  active_advances_amount?: number;
+}
+
+export interface ReportingEdgeItem {
+  _id: string;
+  subordinate: string | UserSummary;
+  manager: string | UserSummary;
+  is_active: boolean;
+  created_at?: string;
+  updated_at?: string;
+}
 export type WorkPlanVisitRecord = any;
 export type WorkPlanExpenseAttachment = ExpenseAttachment;
 export type SeniorRemarkFeedItem = any;

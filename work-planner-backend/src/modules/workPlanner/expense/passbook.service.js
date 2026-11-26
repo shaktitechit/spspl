@@ -24,6 +24,53 @@ function buildMatchUserIds(userIds = []) {
 }
 
 /**
+ * Resolves the accurate chronological event timestamp down to the second.
+ * If preferredDate is midnight (e.g. from date picker or startOfDay), it inherits
+ * the time of day and seconds from timestampFallback (e.g. createdAt, settled_at, disbursed_at, etc.).
+ */
+function resolveEventDate(preferredDate, timestampFallback) {
+  if (!preferredDate && !timestampFallback) return new Date();
+  if (!preferredDate) return new Date(timestampFallback);
+  const p = new Date(preferredDate);
+  if (isNaN(p.getTime())) return timestampFallback ? new Date(timestampFallback) : new Date();
+
+  // If preferredDate already has time beyond midnight (hours, mins, or secs > 0), use it directly
+  if (p.getUTCHours() !== 0 || p.getUTCMinutes() !== 0 || p.getUTCSeconds() !== 0 || p.getUTCMilliseconds() !== 0) {
+    return p;
+  }
+
+  // If preferredDate is midnight (e.g. from startOfDay / date-only picker),
+  // inherit seconds & time-of-day from timestampFallback (such as createdAt, settled_at, disbursed_at, etc.)
+  if (timestampFallback) {
+    const fallback = new Date(timestampFallback);
+    if (!isNaN(fallback.getTime())) {
+      const pYear = p.getUTCFullYear();
+      const pMonth = p.getUTCMonth();
+      const pDay = p.getUTCDate();
+      const fYear = fallback.getUTCFullYear();
+      const fMonth = fallback.getUTCMonth();
+      const fDay = fallback.getUTCDate();
+
+      // If on the exact same calendar day, fallback has the true execution timestamp with seconds
+      if (pYear === fYear && pMonth === fMonth && pDay === fDay) {
+        return fallback;
+      }
+      // If backdated or different day, preserve preferredDate calendar date but inherit time of day from fallback
+      const combined = new Date(p);
+      combined.setUTCHours(
+        fallback.getUTCHours(),
+        fallback.getUTCMinutes(),
+        fallback.getUTCSeconds(),
+        fallback.getUTCMilliseconds()
+      );
+      return combined;
+    }
+  }
+
+  return p;
+}
+
+/**
  * Computes executive balances and net financial positions for visible users.
  */
 async function getExecutiveBalances(query = {}, actor) {
@@ -340,7 +387,8 @@ async function getExecutivePassbook(targetUserId, query = {}, actor) {
       ],
     })
       .populate('work_plan', 'plan_date title sales_user plan_type location')
-      .populate('approved_by', 'name email')
+      .populate({ path: 'approved_by', select: 'name email', strictPopulate: false })
+      .populate({ path: 'authorized_by', select: 'name email', strictPopulate: false })
       .populate('receipt_attachment')
       .populate('attachments')
       .lean(),
@@ -362,7 +410,7 @@ async function getExecutivePassbook(targetUserId, query = {}, actor) {
 
     // A. Pending Requisition
     if (adv.status === 'pending') {
-      const reqDate = adv.request_date || adv.createdAt;
+      const reqDate = resolveEventDate(adv.request_date, adv.createdAt);
       const reqAmount = Number(adv.amount || 0);
       rawLedger.push({
         id: `ADV-REQ-${adv._id}`,
@@ -373,6 +421,8 @@ async function getExecutivePassbook(targetUserId, query = {}, actor) {
         reference: advRef,
         title: `Tour Advance Requested (${adv.purpose || 'Tour'})`,
         amount: reqAmount,
+        requested_amount: reqAmount,
+        approved_amount: adv.approved_amount != null ? Number(adv.approved_amount) : reqAmount,
         impact_advance_balance: 0,
         impact_payment_entry: 0,
         impact_claim_receivable: 0,
@@ -386,8 +436,9 @@ async function getExecutivePassbook(targetUserId, query = {}, actor) {
 
     // B. Approved Awaiting Disbursement
     if (adv.status === 'approved' && !adv.disbursed_at) {
-      const appDate = adv.approved_at || adv.updatedAt || adv.createdAt;
-      const appAmount = Number(adv.amount || 0);
+      const appDate = resolveEventDate(adv.approved_at, adv.updatedAt || adv.createdAt);
+      const reqAmount = Number(adv.amount || 0);
+      const appAmount = adv.approved_amount != null ? Number(adv.approved_amount) : reqAmount;
       rawLedger.push({
         id: `ADV-APP-${adv._id}`,
         advance_id: String(adv._id),
@@ -397,6 +448,8 @@ async function getExecutivePassbook(targetUserId, query = {}, actor) {
         reference: advRef,
         title: `Tour Advance Approved (${adv.purpose || 'Tour'})`,
         amount: appAmount,
+        requested_amount: reqAmount,
+        approved_amount: appAmount,
         impact_advance_balance: 0,
         impact_payment_entry: 0,
         impact_claim_receivable: 0,
@@ -411,8 +464,10 @@ async function getExecutivePassbook(targetUserId, query = {}, actor) {
 
     // C. Disbursed Advance
     if (adv.disbursed_at || ['disbursed', 'settled', 'recovered', 'refunded'].includes(adv.status)) {
-      const disbDate = adv.disbursed_at || adv.updatedAt || adv.createdAt;
-      const disbAmount = adv.disbursed_amount || adv.amount || 0;
+      const disbDate = resolveEventDate(adv.disbursed_at, adv.updatedAt || adv.createdAt);
+      const reqAmount = Number(adv.amount || 0);
+      const appAmount = adv.approved_amount != null ? Number(adv.approved_amount) : reqAmount;
+      const disbAmount = adv.disbursed_amount != null ? Number(adv.disbursed_amount) : appAmount;
       if (disbAmount > 0) {
         rawLedger.push({
           id: `ADV-DISB-${adv._id}`,
@@ -423,6 +478,9 @@ async function getExecutivePassbook(targetUserId, query = {}, actor) {
           reference: advRef,
           title: `Tour Advance Disbursed (${adv.purpose || 'Tour'})`,
           amount: disbAmount,
+          requested_amount: reqAmount,
+          approved_amount: appAmount,
+          disbursed_amount: disbAmount,
           impact_advance_balance: +disbAmount,
           impact_payment_entry: 0,
           impact_claim_receivable: 0,
@@ -443,12 +501,13 @@ async function getExecutivePassbook(targetUserId, query = {}, actor) {
       for (const ref of adv.refunds) {
         const refAmount = ref.amount || 0;
         if (refAmount > 0) {
+          const refDate = resolveEventDate(ref.accepted_at || ref.refund_date, adv.refunded_at || adv.updatedAt || adv.createdAt);
           rawLedger.push({
             id: `ADV-REF-${adv._id}-${ref._id || ref.refund_date}`,
             advance_id: String(adv._id),
             entry_type: 'advance_refund',
             advance_status: 'refunded',
-            date: ref.refund_date || ref.accepted_at || adv.updatedAt,
+            date: refDate,
             reference: advRef,
             title: `Tour Advance Refund (${adv.advance_number || 'Advance'})`,
             amount: refAmount,
@@ -467,12 +526,13 @@ async function getExecutivePassbook(targetUserId, query = {}, actor) {
       }
     } else if (Number(adv.refunded_amount || 0) > 0) {
       const refAmount = Number(adv.refunded_amount);
+      const refDate = resolveEventDate(adv.refunded_at, adv.updatedAt || adv.createdAt);
       rawLedger.push({
         id: `ADV-REF-${adv._id}`,
         advance_id: String(adv._id),
         entry_type: 'advance_refund',
         advance_status: 'refunded',
-        date: adv.refunded_at || adv.updatedAt || adv.createdAt,
+        date: refDate,
         reference: advRef,
         title: `Tour Advance Refund (${adv.advance_number || 'Advance'})`,
         amount: refAmount,
@@ -489,7 +549,7 @@ async function getExecutivePassbook(targetUserId, query = {}, actor) {
 
     // E. Rejected Advance
     if (adv.status === 'rejected') {
-      const rejDate = adv.approved_at || adv.updatedAt || adv.createdAt;
+      const rejDate = resolveEventDate(adv.approved_at, adv.updatedAt || adv.createdAt);
       const rejAmount = Number(adv.amount || 0);
       rawLedger.push({
         id: `ADV-REJ-${adv._id}`,
@@ -547,7 +607,7 @@ async function getExecutivePassbook(targetUserId, query = {}, actor) {
     if (exp.status === 'draft' && (exp.amount || 0) > 0) {
       draftClaimsAmount += Number(exp.amount) || 0;
       draftClaimsCount += 1;
-      const expDate = exp.expense_date || exp.createdAt;
+      const expDate = resolveEventDate(exp.expense_date, exp.createdAt);
       rawLedger.push({
         id: `EXP-DRAFT-${exp._id}`,
         expense_id: String(exp._id),
@@ -557,6 +617,8 @@ async function getExecutivePassbook(targetUserId, query = {}, actor) {
         reference: exp.bill_number || `EXP-${String(exp._id).slice(-6).toUpperCase()}`,
         title: `Draft Expense Claim (${exp.category || 'General'})`,
         amount: exp.amount,
+        claimed_amount: Number(exp.amount || 0),
+        approved_amount: null,
         impact_advance_balance: 0,
         impact_payment_entry: 0,
         impact_claim_receivable: 0,
@@ -571,7 +633,7 @@ async function getExecutivePassbook(targetUserId, query = {}, actor) {
     } else if (exp.status === 'submitted' && (exp.amount || 0) > 0) {
       submittedClaimsAmount += Number(exp.amount) || 0;
       submittedClaimsCount += 1;
-      const expDate = exp.submitted_at || exp.expense_date || exp.createdAt;
+      const expDate = resolveEventDate(exp.submitted_at || exp.expense_date, exp.createdAt);
       rawLedger.push({
         id: `EXP-SUB-${exp._id}`,
         expense_id: String(exp._id),
@@ -581,6 +643,12 @@ async function getExecutivePassbook(targetUserId, query = {}, actor) {
         reference: exp.bill_number || `EXP-${String(exp._id).slice(-6).toUpperCase()}`,
         title: `Submitted Expense Claim (${exp.category || 'General'})`,
         amount: exp.amount,
+        claimed_amount: Number(exp.amount || 0),
+        authorized_amount: exp.authorized_amount != null ? Number(exp.authorized_amount) : null,
+        authorized_by: exp.authorized_by,
+        authorized_at: exp.authorized_at,
+        is_authorization_amended: Boolean(exp.is_authorization_amended),
+        approved_amount: null,
         impact_advance_balance: 0,
         impact_payment_entry: 0,
         impact_claim_receivable: 0,
@@ -592,10 +660,41 @@ async function getExecutivePassbook(targetUserId, query = {}, actor) {
         attachments: exp.attachments || [],
         attachment_details: allAtts,
       });
-    } else if (exp.status === 'approved' && (exp.amount || 0) > 0) {
-      approvedClaimsAmount += Number(exp.amount) || 0;
+    } else if (exp.status === 'authorized' && (exp.amount || 0) > 0) {
+      const expAuthAmt = exp.authorized_amount != null ? Number(exp.authorized_amount) : Number(exp.amount || 0);
+      const expDate = resolveEventDate(exp.authorized_at || exp.submitted_at || exp.expense_date, exp.createdAt);
+      rawLedger.push({
+        id: `EXP-AUTH-${exp._id}`,
+        expense_id: String(exp._id),
+        entry_type: 'expense_authorized',
+        claim_status: 'authorized',
+        date: expDate,
+        reference: exp.bill_number || `EXP-${String(exp._id).slice(-6).toUpperCase()}`,
+        title: `Authorized Expense Claim (${exp.category || 'General'})`,
+        amount: expAuthAmt,
+        claimed_amount: Number(exp.amount || 0),
+        authorized_amount: expAuthAmt,
+        authorized_by: exp.authorized_by,
+        authorized_at: exp.authorized_at,
+        is_authorization_amended: Boolean(exp.is_authorization_amended),
+        approved_amount: null,
+        impact_advance_balance: 0,
+        impact_payment_entry: 0,
+        impact_claim_receivable: 0,
+        actor_name: exp.authorized_by?.name || 'Manager',
+        authorized_by: exp.authorized_by,
+        details: exp.description || exp.category || 'Field expense claim authorized by Manager',
+        category: exp.category,
+        sub_category: exp.sub_category,
+        vendor_name: exp.vendor_name,
+        attachments: exp.attachments || [],
+        attachment_details: allAtts,
+      });
+    } else if (['approved', 'settled'].includes(exp.status) && (exp.amount || 0) > 0) {
+      const expApprovedAmt = exp.approved_amount != null ? Number(exp.approved_amount) : Number(exp.amount || 0);
+      approvedClaimsAmount += expApprovedAmt;
       approvedClaimsCount += 1;
-      const expDate = exp.approved_at || exp.expense_date || exp.createdAt;
+      const expDate = resolveEventDate(exp.approved_at, exp.updatedAt || exp.createdAt || exp.expense_date);
       rawLedger.push({
         id: `EXP-APP-${exp._id}`,
         expense_id: String(exp._id),
@@ -604,10 +703,17 @@ async function getExecutivePassbook(targetUserId, query = {}, actor) {
         date: expDate,
         reference: exp.bill_number || `EXP-${String(exp._id).slice(-6).toUpperCase()}`,
         title: `Approved Expense Claim (${exp.category || 'General'})`,
-        amount: exp.amount,
+        amount: expApprovedAmt,
+        claimed_amount: Number(exp.amount || 0),
+        authorized_amount: exp.authorized_amount != null ? Number(exp.authorized_amount) : null,
+        authorized_by: exp.authorized_by,
+        authorized_at: exp.authorized_at,
+        is_authorization_amended: Boolean(exp.is_authorization_amended),
+        approved_amount: expApprovedAmt,
+        is_amended: Boolean(exp.is_amended),
         impact_advance_balance: 0,
         impact_payment_entry: 0,
-        impact_claim_receivable: +exp.amount,
+        impact_claim_receivable: +expApprovedAmt,
         actor_name: exp.approved_by?.name || 'Manager',
         approved_by: exp.approved_by,
         details: exp.description || exp.category || 'Verified field expense claim',
@@ -619,7 +725,7 @@ async function getExecutivePassbook(targetUserId, query = {}, actor) {
         attachment_details: allAtts,
       });
     } else if (exp.status === 'rejected' && (exp.amount || 0) > 0) {
-      const expDate = exp.updatedAt || exp.expense_date || exp.createdAt;
+      const expDate = resolveEventDate(exp.rejected_at || exp.updatedAt, exp.createdAt || exp.expense_date);
       rawLedger.push({
         id: `EXP-REJ-${exp._id}`,
         expense_id: String(exp._id),
@@ -629,6 +735,12 @@ async function getExecutivePassbook(targetUserId, query = {}, actor) {
         reference: exp.bill_number || `EXP-${String(exp._id).slice(-6).toUpperCase()}`,
         title: `Rejected Expense Claim (${exp.category || 'General'})`,
         amount: exp.amount,
+        claimed_amount: Number(exp.amount || 0),
+        authorized_amount: exp.authorized_amount != null ? Number(exp.authorized_amount) : null,
+        authorized_by: exp.authorized_by,
+        authorized_at: exp.authorized_at,
+        is_authorization_amended: Boolean(exp.is_authorization_amended),
+        approved_amount: 0,
         impact_advance_balance: 0,
         impact_payment_entry: 0,
         impact_claim_receivable: 0,
@@ -645,11 +757,12 @@ async function getExecutivePassbook(targetUserId, query = {}, actor) {
   }
 
   // 3. Settlements & Direct Payment Entries
+  // As per ledger standards: tracks Approved Claims, Payments, and Advance Disbursements/Refunds.
   for (const set of settlements) {
-    const setDate = set.settlement_date || set.settled_at || set.createdAt;
+    const setDate = resolveEventDate(set.settled_at || set.settlement_date, set.createdAt || set.updatedAt);
 
     if (set.settlement_mode === 'payment_entry') {
-      const payAmount = set.direct_payment_amount || set.amount || 0;
+      const payAmount = Number(set.direct_payment_amount || set.amount || 0);
       rawLedger.push({
         id: `PAY-ENTRY-${set._id}`,
         settlement_id: String(set._id),
@@ -673,39 +786,42 @@ async function getExecutivePassbook(targetUserId, query = {}, actor) {
       continue;
     }
 
-    rawLedger.push({
-      id: `SETTLE-${set._id}`,
-      settlement_id: String(set._id),
-      entry_type: 'settlement_voucher',
-      date: setDate,
-      reference: set.settlement_number || `SETTLE-${String(set._id).slice(-6).toUpperCase()}`,
-      title: `Expense Settlement Voucher #${set.settlement_number || ''}`,
-      amount: set.total_claim_amount || 0,
-      advance_deduction_amount: set.advance_deduction_amount || 0,
-      payment_entry_deduction_amount: set.payment_entry_deduction_amount || 0,
-      direct_payment_amount: set.direct_payment_amount || 0,
-      impact_advance_balance: -(set.advance_deduction_amount || 0),
-      impact_payment_entry: -(set.payment_entry_deduction_amount || 0),
-      impact_claim_receivable: -(set.total_claim_amount || 0),
-      payment_method: set.payment_method,
-      transaction_reference: set.transaction_reference,
-      actor_name: set.settled_by?.name || 'Finance Authority',
-      settled_by: set.settled_by,
-      details: set.settlement_notes || `Settled ${set.claims?.length || 0} claims (Adv Ded: ₹${set.advance_deduction_amount || 0}, Pay Offset: ₹${set.payment_entry_deduction_amount || 0}, Paid: ₹${set.direct_payment_amount || 0})`,
-    });
+    if (Number(set.direct_payment_amount || 0) > 0) {
+      const payAmount = Number(set.direct_payment_amount);
+      rawLedger.push({
+        id: `SETTLE-PAY-${set._id}`,
+        settlement_id: String(set._id),
+        entry_type: 'payment_entry',
+        date: setDate,
+        reference: set.settlement_number || `SETTLE-${String(set._id).slice(-6).toUpperCase()}`,
+        title: `Reimbursement Payout (${set.settlement_number || 'Settlement'})`,
+        amount: payAmount,
+        advance_deduction_amount: 0,
+        payment_entry_deduction_amount: 0,
+        direct_payment_amount: payAmount,
+        impact_advance_balance: 0,
+        impact_payment_entry: +payAmount,
+        impact_claim_receivable: 0,
+        payment_method: set.payment_method || 'Bank Transfer',
+        transaction_reference: set.transaction_reference,
+        actor_name: set.settled_by?.name || 'Finance Authority',
+        settled_by: set.settled_by,
+        details: set.settlement_notes || `Reimbursement Direct Payout of ₹${Number(payAmount).toLocaleString('en-IN')}`,
+      });
+    }
   }
 
   // Chronological sort with type priority so on matching dates/timestamps:
-  // Advances disbursed first, then expenses approved, then settlements applied, then refunds
+  // Expenses approved first, then payments/settlements applied, then advances disbursed, then refunds
   const typePriority = {
-    advance_disbursement: 1,
-    advance_approved: 2,
-    advance_requested: 3,
-    expense_draft: 4,
-    expense_submitted: 5,
-    expense_approved: 6,
-    settlement_voucher: 7,
-    payment_entry: 8,
+    expense_draft: 1,
+    expense_submitted: 2,
+    expense_approved: 3,
+    payment_entry: 4,
+    settlement_voucher: 5,
+    advance_requested: 6,
+    advance_approved: 7,
+    advance_disbursement: 8,
     advance_refund: 9,
     advance_rejected: 10,
     expense_rejected: 11,
@@ -773,6 +889,70 @@ async function getExecutivePassbook(targetUserId, query = {}, actor) {
     });
   }
 
+  // Metrics computation for unified dossier summary
+  const totalAdvancesRequested = advances.reduce((acc, adv) => acc + Number(adv.amount || 0), 0);
+  const totalAdvancesApproved = advances.reduce(
+    (acc, adv) => acc + (adv.status !== 'rejected' && adv.status !== 'pending' ? Number(adv.approved_amount != null ? adv.approved_amount : adv.amount || 0) : 0),
+    0
+  );
+  const totalAdvancesReceived = advances.reduce(
+    (acc, adv) => acc + (adv.disbursed_at || ['disbursed', 'settled', 'recovered', 'refunded'].includes(adv.status)
+      ? (adv.disbursed_amount != null ? Number(adv.disbursed_amount) : Number(adv.approved_amount != null ? adv.approved_amount : adv.amount || 0))
+      : 0),
+    0
+  );
+  const totalAdvancesRefunded = advances.reduce((acc, adv) => {
+    const fromRefunds = Array.isArray(adv.refunds) ? adv.refunds.reduce((sum, r) => sum + Number(r.amount || 0), 0) : 0;
+    return acc + (fromRefunds || Number(adv.refunded_amount || 0));
+  }, 0);
+  const activeAdvanceBal = advances
+    .filter((a) => ['disbursed', 'recovered', 'refunded'].includes(a.status))
+    .reduce((acc, a) => acc + Number(a.remaining_balance || 0), 0);
+  const totalAdvancesAdjusted = Math.max(0, (totalAdvancesReceived - totalAdvancesRefunded) - activeAdvanceBal);
+
+  const allNonDraftClaims = expenses.filter((c) => c.status !== 'draft');
+  const totalSubmittedAmt = allNonDraftClaims.reduce((acc, c) => acc + Number(c.amount || 0), 0);
+  const unapprovedClaims = expenses.filter((c) => ['submitted', 'authorized'].includes(c.status));
+  const totalUnapprovedAmt = unapprovedClaims.reduce((acc, c) => acc + Number(c.amount || 0), 0);
+  const approvedClaims = expenses.filter((c) => ['approved', 'settled'].includes(c.status));
+  const totalApprovedAmt = approvedClaims.reduce((acc, c) => acc + Number(c.approved_amount != null ? c.approved_amount : (c.amount || 0)), 0);
+  const rejectedClaims = expenses.filter((c) => c.status === 'rejected');
+  const totalRejectedAmt = rejectedClaims.reduce((acc, c) => acc + Number(c.amount || 0), 0);
+  const totalApprovedCuts = approvedClaims.reduce(
+    (acc, c) => acc + Math.max(0, Number(c.amount || 0) - Number(c.approved_amount != null ? c.approved_amount : c.amount || 0)),
+    0
+  );
+  const totalClaimsDisallowedAmt = totalRejectedAmt + totalApprovedCuts;
+  const decidedClaims = expenses.filter((c) => ['approved', 'settled', 'rejected'].includes(c.status));
+  const totalDecidedClaimedAmt = decidedClaims.reduce((acc, c) => acc + Number(c.amount || 0), 0);
+  const sanctionRate = totalDecidedClaimedAmt > 0
+    ? Math.round((totalApprovedAmt / totalDecidedClaimedAmt) * 100)
+    : 100;
+  const totalSettledAmt = expenses.reduce((acc, c) => acc + Number(c.settled_amount || 0), 0);
+  const unsettledApprovedAmt = approvedClaims.reduce(
+    (acc, c) => acc + Math.max(0, Number(c.approved_amount != null ? c.approved_amount : (c.amount || 0)) - Number(c.settled_amount || 0)),
+    0
+  );
+
+  const paymentEntrySettlements = settlements.filter((s) => s.settlement_mode === 'payment_entry');
+  const totalPaymentEntriesAmt = paymentEntrySettlements.reduce(
+    (acc, s) => acc + Number(s.direct_payment_amount || s.amount || 0),
+    0
+  );
+  const activePaymentEntriesBal = paymentEntrySettlements.reduce((acc, s) => {
+    const rem = s.remaining_balance !== undefined
+      ? Number(s.remaining_balance)
+      : Math.max(0, Number(s.direct_payment_amount || 0) - Number(s.settled_amount || 0));
+    return acc + rem;
+  }, 0);
+  const claimDirectPayouts = settlements.filter((s) => s.settlement_mode !== 'payment_entry');
+  const totalDirectPayoutsAmt = claimDirectPayouts.reduce(
+    (acc, s) => acc + Number(s.direct_payment_amount || 0),
+    0
+  );
+  const totalTreasuryPayouts = totalPaymentEntriesAmt + totalDirectPayoutsAmt;
+  const netRunning = Math.round((runningReceivable - runningAdvance - runningPaymentEntry) * 100) / 100;
+
   return {
     sales_user: toPlain(userDoc) || { _id: finalTargetId, name: 'Executive' },
     opening_advance_balance: Math.round(openingAdvance * 100) / 100,
@@ -783,7 +963,7 @@ async function getExecutivePassbook(targetUserId, query = {}, actor) {
     current_payment_entry: Math.round(runningPaymentEntry * 100) / 100,
     total_payment_entries: Math.round(runningPaymentEntry * 100) / 100,
     current_claim_receivable: Math.round(runningReceivable * 100) / 100,
-    current_net_position: Math.round((runningReceivable - runningAdvance - runningPaymentEntry) * 100) / 100,
+    current_net_position: netRunning,
     lifetime_advance_balance: Math.round(lifetimeAdvance * 100) / 100,
     lifetime_payment_entry: Math.round(lifetimePaymentEntry * 100) / 100,
     lifetime_claim_receivable: Math.round(lifetimeReceivable * 100) / 100,
@@ -794,6 +974,42 @@ async function getExecutivePassbook(targetUserId, query = {}, actor) {
     submitted_claim_count: submittedClaimsCount,
     approved_claim_amount: Math.round(approvedClaimsAmount * 100) / 100,
     approved_claim_count: approvedClaimsCount,
+    summary: {
+      total_entries: entries.length,
+      current_running_balance: netRunning,
+      net_balance: netRunning,
+      position: netRunning > 0 ? 'Company Payable' : netRunning < 0 ? 'User Owes Company' : 'Settled',
+      total_advances_received: totalAdvancesReceived,
+      total_advances_requested: totalAdvancesRequested,
+      total_advances_approved: totalAdvancesApproved,
+      total_advances_refunded: totalAdvancesRefunded,
+      total_advances_adjusted: totalAdvancesAdjusted,
+      net_advances_disbursed: totalAdvancesReceived - totalAdvancesRefunded,
+      total_claims_submitted_count: allNonDraftClaims.length,
+      total_claims_submitted_amount: totalSubmittedAmt,
+      total_claims_unapproved_count: unapprovedClaims.length,
+      total_claims_unapproved_amount: totalUnapprovedAmt,
+      unapproved_claims_count: unapprovedClaims.length,
+      unapproved_claims_amount: totalUnapprovedAmt,
+      total_claims_approved_count: approvedClaims.length,
+      total_claims_approved_amount: totalApprovedAmt,
+      total_claims_approved_claimed_amount: totalDecidedClaimedAmt,
+      total_claims_decided_claimed_amount: totalDecidedClaimedAmt,
+      total_claims_rejected_count: rejectedClaims.length,
+      total_claims_rejected_amount: totalRejectedAmt,
+      total_claims_disallowed_amount: totalClaimsDisallowedAmt,
+      sanction_rate: sanctionRate,
+      draft_claims_amount: Math.round(draftClaimsAmount * 100) / 100,
+      draft_claims_count: draftClaimsCount,
+      total_settled_amount: totalSettledAmt,
+      unsettled_approved_amount: unsettledApprovedAmt,
+      active_advance_balance: activeAdvanceBal,
+      active_payment_entry_balance: activePaymentEntriesBal,
+      total_payment_entries_count: paymentEntrySettlements.length,
+      total_payment_entries_amount: totalPaymentEntriesAmt,
+      total_direct_payouts_amount: totalDirectPayoutsAmt,
+      total_treasury_payouts: totalTreasuryPayouts,
+    },
     entries: entries.reverse(), // most recent first for UI
   };
 }

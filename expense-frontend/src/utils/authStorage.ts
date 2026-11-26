@@ -105,7 +105,7 @@ export function isPowerAuditUser(user: any): boolean {
 export const WORK_PLANNER_ROLES = ["executive", "coordinator", "manager", "admin"] as const;
 export type WorkPlannerRole = (typeof WORK_PLANNER_ROLES)[number];
 
-export const EXPENSE_ROLES = ["admin", "finance"] as const;
+export const EXPENSE_ROLES = ["admin", "finance", "manager", "coordinator"] as const;
 export type ExpenseRole = (typeof EXPENSE_ROLES)[number];
 
 export function isSuperAdmin(user: AuthUser | any | null | undefined): boolean {
@@ -158,34 +158,10 @@ export function getExpenseAccessRoles(user: AuthUser | any | null | undefined): 
   const uAny = user as any;
   if (uAny.is_active === false || uAny.active === false) return [];
 
-  if (isSuperAdmin(user)) {
-    return ["admin", "finance"];
-  }
-
   const expPortal = getExpensePortalEntry(user);
-  if (!expPortal) {
-    // If not explicitly assigned in portals array, fallback to global admin/finance roles or departments
-    const globalRoles: string[] = [
-      ...(Array.isArray(uAny.roles) ? uAny.roles.map((r: any) => String(r?.code || r?.name || r).toLowerCase().trim()) : []),
-      ...(Array.isArray(uAny.role_codes) ? uAny.role_codes.map((r: any) => String(r || "").toLowerCase().trim()) : []),
-      String(uAny.role || "").toLowerCase().trim(),
-    ].filter(Boolean);
+  if (!expPortal) return [];
 
-    const dept = String(
-      (typeof uAny.department === "object" ? uAny.department?.code || uAny.department?.name : uAny.department) || ""
-    ).toLowerCase().trim();
-
-    const result: string[] = [];
-    if (globalRoles.includes("admin") || globalRoles.includes("super_admin") || dept === "admin") {
-      result.push("admin");
-    }
-    if (globalRoles.includes("finance") || dept === "finance" || dept === "account" || dept === "accounts") {
-      result.push("finance");
-    }
-    return result;
-  }
-
-  const roles: string[] = Array.isArray(expPortal.access_roles)
+  const rawRoles: string[] = Array.isArray(expPortal.access_roles)
     ? expPortal.access_roles
     : expPortal.access_role
     ? [expPortal.access_role]
@@ -193,15 +169,20 @@ export function getExpenseAccessRoles(user: AuthUser | any | null | undefined): 
     ? (expPortal as any).roles
     : [];
 
-  const valid = roles
-    .map((r) => String(r || "").toLowerCase().trim())
-    .filter((r) => EXPENSE_ROLES.includes(r as ExpenseRole) || r === "super_admin" || r === "superadmin");
+  const collected = new Set<string>();
+  rawRoles.forEach((r) => {
+    const clean = String(r || "").toLowerCase().trim();
+    if (clean === "super_admin" || clean === "superadmin") {
+      collected.add("admin");
+      collected.add("finance");
+      collected.add("manager");
+      collected.add("coordinator");
+    } else if (EXPENSE_ROLES.includes(clean as ExpenseRole)) {
+      collected.add(clean);
+    }
+  });
 
-  if (valid.includes("super_admin") || valid.includes("superadmin")) {
-    return Array.from(new Set([...valid.filter((r) => EXPENSE_ROLES.includes(r as ExpenseRole)), "admin", "finance"]));
-  }
-
-  return valid;
+  return Array.from(collected);
 }
 
 export function isExpenseAdmin(user: AuthUser | any | null | undefined): boolean {
@@ -216,9 +197,27 @@ export function isExpenseFinance(user: AuthUser | any | null | undefined): boole
   return getExpenseAccessRoles(user).includes("finance");
 }
 
+export function isExpenseManager(user: AuthUser | any | null | undefined): boolean {
+  if (!user) return false;
+  if (!hasExpensePortalAccess(user)) return false;
+  const roles = getExpenseAccessRoles(user);
+  return roles.includes("manager") || roles.includes("admin");
+}
+
+export function isExpenseCoordinator(user: AuthUser | any | null | undefined): boolean {
+  if (!user) return false;
+  if (!hasExpensePortalAccess(user)) return false;
+  const roles = getExpenseAccessRoles(user);
+  return roles.includes("coordinator") || roles.includes("manager") || roles.includes("admin");
+}
+
+export function isExpenseElevated(user: AuthUser | any | null | undefined): boolean {
+  if (!user) return false;
+  return isExpenseAdmin(user) || isExpenseManager(user) || isExpenseCoordinator(user);
+}
+
 export function hasExpensePortalAccess(user: AuthUser | any | null | undefined): boolean {
   if (!user) return false;
-  if (isSuperAdmin(user)) return true;
   return getExpenseAccessRoles(user).length > 0;
 }
 

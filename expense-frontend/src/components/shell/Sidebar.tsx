@@ -22,6 +22,8 @@ import {
   Building2,
   Briefcase,
   Landmark,
+  Network,
+  Globe,
 } from "lucide-react";
 import type { UserSession } from "@/types/workPlanner";
 import { useGetExpenseKpisQuery } from "@/store/api/expenseApiSlice";
@@ -45,8 +47,12 @@ export function Sidebar({
   const pathname = usePathname();
   const {
     activeMode,
+    activeDesk,
     isCurrentAdminMode,
     isCurrentFinanceMode,
+    isCurrentManagerMode,
+    isCurrentCoordinatorMode,
+    isCurrentElevatedMode,
     isAdmin,
     isFinance,
   } = useExpenseRole();
@@ -66,6 +72,8 @@ export function Sidebar({
   const isLedgersActive = pathname === "/dashboard/ledgers" || pathname.startsWith("/dashboard/ledgers");
   const isSettlementsActive = pathname === "/dashboard/settlements" || pathname.startsWith("/dashboard/settlements");
   const isUsersActive = pathname === "/dashboard/users" || pathname.startsWith("/dashboard/users");
+  const isTeamManagerActive = pathname === "/dashboard/team-manager" || pathname.startsWith("/dashboard/team-manager");
+  const isMyTeamActive = pathname === "/dashboard/my-team" || pathname.startsWith("/dashboard/my-team");
   const isSettingsActive = pathname === "/dashboard/settings" || pathname.startsWith("/dashboard/settings");
 
   return (
@@ -132,10 +140,18 @@ export function Sidebar({
                       className={`text-[8px] font-extrabold px-1.5 py-0.2 rounded uppercase border ${
                         isCurrentAdminMode
                           ? "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800"
-                          : "bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800"
+                          : activeDesk === "manager" || activeDesk === "coordinator"
+                          ? "bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 border-indigo-200 dark:border-indigo-800"
+                          : "bg-sky-100 text-sky-800 dark:bg-sky-950/60 dark:text-sky-300 border-sky-200 dark:border-sky-800"
                       }`}
                     >
-                      {isCurrentAdminMode ? "Admin Desk" : "Finance Desk"}
+                      {activeDesk === "admin"
+                        ? "Admin Desk"
+                        : activeDesk === "manager"
+                        ? "Manager Desk"
+                        : activeDesk === "coordinator"
+                        ? "Coordinator Desk"
+                        : "Finance Desk"}
                     </span>
                   </div>
                 </div>
@@ -230,11 +246,11 @@ export function Sidebar({
               {!desktopCollapsed && (
                 <div className="pt-3 pb-1 px-3 text-[10px] font-extrabold tracking-wider text-muted-foreground uppercase flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
-                  <span>Employee Oversight</span>
+                  <span>Portal Governance</span>
                 </div>
               )}
 
-              {/* Staff Running Balances */}
+              {/* Global Portal Users */}
               <Link
                 href="/dashboard/ledgers"
                 onClick={() => setMobileNavOpen(false)}
@@ -243,10 +259,25 @@ export function Sidebar({
                     ? "bg-emerald-600/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 font-bold shadow-xs"
                     : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
                 }`}
-                title="Staff Running Balances"
+                title="Global Portal Users & Running Balances"
               >
-                <Scale className={`h-4 w-4 shrink-0 ${isLedgersActive ? "text-emerald-600 dark:text-emerald-400" : ""}`} />
-                {!desktopCollapsed && <span>Staff Running Balances</span>}
+                <Users className={`h-4 w-4 shrink-0 ${isLedgersActive ? "text-emerald-600 dark:text-emerald-400" : ""}`} />
+                {!desktopCollapsed && <span>Global Portal Users</span>}
+              </Link>
+
+              {/* Team Manager */}
+              <Link
+                href="/dashboard/team-manager"
+                onClick={() => setMobileNavOpen(false)}
+                className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
+                  isTeamManagerActive
+                    ? "bg-emerald-600/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 font-bold shadow-xs"
+                    : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
+                }`}
+                title="Reporting Hierarchy & Teams"
+              >
+                <Network className={`h-4 w-4 shrink-0 ${isTeamManagerActive ? "text-emerald-600 dark:text-emerald-400" : ""}`} />
+                {!desktopCollapsed && <span>Team Manager</span>}
               </Link>
 
               {!desktopCollapsed && (
@@ -271,6 +302,77 @@ export function Sidebar({
                 {!desktopCollapsed && <span>Policy Settings</span>}
               </Link>
             </>
+          ) : isCurrentManagerMode || isCurrentCoordinatorMode ? (
+            /* ================= MANAGER / COORDINATOR MODULE NAVIGATION ================= */
+            <>
+              {!desktopCollapsed && (
+                <div className="pt-3 pb-1 px-3 text-[10px] font-extrabold tracking-wider text-muted-foreground uppercase flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
+                  <span>Authorizations</span>
+                </div>
+              )}
+
+              {/* Claims Authorization */}
+              <Link
+                href="/dashboard/claims"
+                onClick={() => setMobileNavOpen(false)}
+                className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
+                  isClaimsActive
+                    ? "bg-indigo-600/15 border border-indigo-500/30 text-indigo-700 dark:text-indigo-400 font-bold shadow-xs"
+                    : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
+                }`}
+                title="Expense Claims Authorization"
+              >
+                <Receipt className={`h-4 w-4 shrink-0 ${isClaimsActive ? "text-indigo-600 dark:text-indigo-400" : ""}`} />
+                {!desktopCollapsed && (
+                  <div className="flex items-center justify-between flex-1 min-w-0">
+                    <span className="truncate">Claims Authorization</span>
+                    {(kpiData?.pending_authorization_claims || kpiData?.pending_approval_claims || 0) > 0 && (
+                      <span className="ml-1 text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-amber-500 text-white shrink-0">
+                        {kpiData?.pending_authorization_claims || kpiData?.pending_approval_claims}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </Link>
+
+              {!desktopCollapsed && (
+                <div className="pt-3 pb-1 px-3 text-[10px] font-extrabold tracking-wider text-muted-foreground uppercase flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-indigo-500"></span>
+                  <span>Team Supervision</span>
+                </div>
+              )}
+
+              {/* My Team */}
+              <Link
+                href="/dashboard/my-team"
+                onClick={() => setMobileNavOpen(false)}
+                className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
+                  isMyTeamActive
+                    ? "bg-indigo-600/15 border border-indigo-500/30 text-indigo-700 dark:text-indigo-400 font-bold shadow-xs"
+                    : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
+                }`}
+                title="My Reporting Team"
+              >
+                <Users className={`h-4 w-4 shrink-0 ${isMyTeamActive ? "text-indigo-600 dark:text-indigo-400" : ""}`} />
+                {!desktopCollapsed && <span>My Team</span>}
+              </Link>
+
+              {/* My Team Ledgers */}
+              <Link
+                href="/dashboard/ledgers"
+                onClick={() => setMobileNavOpen(false)}
+                className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
+                  isLedgersActive
+                    ? "bg-indigo-600/15 border border-indigo-500/30 text-indigo-700 dark:text-indigo-400 font-bold shadow-xs"
+                    : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
+                }`}
+                title="My Team Ledgers & Running Balances"
+              >
+                <Scale className={`h-4 w-4 shrink-0 ${isLedgersActive ? "text-indigo-600 dark:text-indigo-400" : ""}`} />
+                {!desktopCollapsed && <span>My Team Ledgers</span>}
+              </Link>
+            </>
           ) : (
             /* ================= FINANCE MODULE NAVIGATION ================= */
             <>
@@ -281,7 +383,7 @@ export function Sidebar({
                 </div>
               )}
 
-              {/* User Passbooks & Ledgers */}
+              {/* Global User Passbooks & Ledgers */}
               <Link
                 href="/dashboard/ledgers"
                 onClick={() => setMobileNavOpen(false)}
@@ -290,10 +392,10 @@ export function Sidebar({
                     ? "bg-indigo-600/15 border border-indigo-500/30 text-indigo-600 dark:text-indigo-400 font-bold shadow-xs"
                     : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
                 }`}
-                title="User Passbooks & Running Ledgers"
+                title="Global User Passbooks & Running Ledgers"
               >
-                <Scale className={`h-4 w-4 shrink-0 ${isLedgersActive ? "text-indigo-600 dark:text-indigo-400" : ""}`} />
-                {!desktopCollapsed && <span>User Passbooks &amp; Ledgers</span>}
+                <Globe className={`h-4 w-4 shrink-0 ${isLedgersActive ? "text-indigo-600 dark:text-indigo-400" : ""}`} />
+                {!desktopCollapsed && <span>Global User Passbooks</span>}
               </Link>
 
               {!desktopCollapsed && (

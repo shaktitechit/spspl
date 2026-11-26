@@ -3,6 +3,7 @@
  * @module modules/workPlannerUserDirectory.service
  */
 const { getModels } = require('../data/mongoRegistry');
+const { getVisibleSalesUserIds } = require('./expense/teamVisibility.service');
 const mongoose = require('mongoose');
 
 function asObjectId(id) {
@@ -17,18 +18,37 @@ function asObjectId(id) {
 /**
  * Finds all active users that have access to the 'work_planner' portal.
  */
-async function getWorkPlannerUsersQuery(query = {}) {
+async function getWorkPlannerUsersQuery(query = {}, actor) {
   const { User } = getModels();
+
+  const isElevatedOnly =
+    query.elevated === 'true' ||
+    query.elevated === true ||
+    query.role === 'elevated' ||
+    query.is_elevated === 'true';
 
   const filter = {
     is_active: { $ne: false },
-    portals: {
-      $elemMatch: {
-        portal_code: 'work_planner',
-        access_roles: { $in: ['executive', 'coordinator', 'manager', 'admin'] },
-      },
+  };
+
+  const allowedRoles = isElevatedOnly
+    ? ['coordinator', 'manager', 'admin', 'super_admin', 'superadmin']
+    : ['admin', 'finance', 'manager', 'coordinator', 'super_admin', 'superadmin'];
+
+  filter.portals = {
+    $elemMatch: {
+      portal_code: { $in: ['expense', 'expenses', 'expense_portal', 'expense_management'] },
+      access_roles: { $in: allowedRoles },
     },
   };
+
+  if (actor) {
+    const visible = await getVisibleSalesUserIds(actor);
+    if (visible !== null) {
+      const visibleOids = visible.map(asObjectId).filter(Boolean);
+      filter._id = { $in: visibleOids };
+    }
+  }
 
   const search = String(query.search || query.q || '').trim();
   if (search) {
@@ -46,8 +66,24 @@ async function getWorkPlannerUsersQuery(query = {}) {
     .lean();
 
   return users.map((u) => {
-    const wpPortal = (u.portals || []).find((p) => p?.portal_code === 'work_planner');
-    const roles = Array.isArray(wpPortal?.access_roles) ? wpPortal.access_roles : [];
+    const expPortal = (u.portals || []).find((p) =>
+      ['expense', 'expenses', 'expense_portal', 'expense_management'].includes(p?.portal_code)
+    );
+    const roles = Array.from(new Set(
+      Array.isArray(expPortal?.access_roles)
+        ? expPortal.access_roles
+        : expPortal?.access_role
+        ? [expPortal.access_role]
+        : Array.isArray(expPortal?.roles)
+        ? expPortal.roles
+        : []
+    ))
+      .map((r) => String(r || '').toLowerCase().trim())
+      .filter((r) => ['admin', 'finance', 'manager', 'coordinator', 'super_admin', 'superadmin'].includes(r));
+
+    const isElevated = roles.some((r) => ['coordinator', 'manager', 'admin', 'super_admin', 'superadmin'].includes(r));
+    const primaryRole = roles.find((r) => ['admin', 'manager', 'coordinator', 'finance'].includes(r)) || roles[0] || 'staff';
+
     return {
       _id: String(u._id),
       name: u.name,
@@ -55,7 +91,8 @@ async function getWorkPlannerUsersQuery(query = {}) {
       department: u.department || 'sales',
       phone: u.phone || '',
       wp_roles: roles,
-      wp_role: roles[0] || 'executive',
+      wp_role: primaryRole,
+      is_elevated: isElevated,
       is_active: u.is_active !== false,
       createdAt: u.createdAt,
     };
@@ -65,10 +102,10 @@ async function getWorkPlannerUsersQuery(query = {}) {
 /**
  * Lists all Work Planner portal users enriched with current expense and advance financial metrics.
  */
-async function listWorkPlannerUsersWithFinancials(query = {}) {
+async function listWorkPlannerUsersWithFinancials(query = {}, actor) {
   const { WorkPlanExpense, WorkPlanTourAdvance } = getModels();
 
-  const users = await getWorkPlannerUsersQuery(query);
+  const users = await getWorkPlannerUsersQuery(query, actor);
   if (users.length === 0) {
     return { total: 0, users: [] };
   }
@@ -119,14 +156,14 @@ async function listWorkPlannerUsersWithFinancials(query = {}) {
                   { $ne: ['$settlement_status', 'settled'] },
                 ],
               },
-              { $subtract: ['$amount', { $ifNull: ['$settled_amount', 0] }] },
+              { $subtract: [{ $ifNull: ['$approved_amount', '$amount'] }, { $ifNull: ['$settled_amount', 0] }] },
               0,
             ],
           },
         },
         total_settled_amount: {
           $sum: {
-            $cond: [{ $eq: ['$settlement_status', 'settled'] }, '$amount', 0],
+            $cond: [{ $eq: ['$settlement_status', 'settled'] }, { $ifNull: ['$approved_amount', '$amount'] }, 0],
           },
         },
       },
@@ -158,7 +195,7 @@ async function listWorkPlannerUsersWithFinancials(query = {}) {
           $sum: { $cond: [{ $eq: ['$status', 'approved'] }, 1, 0] },
         },
         approved_advances_amount: {
-          $sum: { $cond: [{ $eq: ['$status', 'approved'] }, '$amount', 0] },
+          $sum: { $cond: [{ $eq: ['$status', 'approved'] }, { $ifNull: ['$approved_amount', '$amount'] }, 0] },
         },
         active_advances_count: {
           $sum: {

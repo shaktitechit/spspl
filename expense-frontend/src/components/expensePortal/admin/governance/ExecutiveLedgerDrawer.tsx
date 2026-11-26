@@ -21,9 +21,16 @@ import {
   Clock,
   AlertTriangle,
   RefreshCw,
+  FileSpreadsheet,
+  FileText,
 } from "lucide-react";
 import { useGetExecutivePassbookQuery } from "@/store/api/workPlannerApiSlice";
-import { formatCurrency, formatPlanDate } from "@/components/expensePortal/shared/workPlanUtils";
+import {
+  formatCurrency,
+  formatPlanDate,
+  hasTimeComponent,
+  formatTimeWithSeconds,
+} from "@/components/expensePortal/shared/workPlanUtils";
 import { ExpenseAttachmentList } from "@/components/expensePortal/shared/ExpenseAttachmentList";
 import { FilePreviewModal, useFilePreview } from "@/components/expensePortal/shared/FilePreviewModal";
 import { AdvanceRefundModal } from "@/components/expensePortal/finance/disbursements/AdvanceRefundModal";
@@ -35,6 +42,7 @@ import {
   type PdfReportColumn,
   type PdfReportRow,
 } from "@/components/expensePortal/finance/reports/exportPdfReport";
+import { downloadExcelReport } from "@/components/expensePortal/finance/reports/exportExcelReport";
 import { toast } from "sonner";
 import type { PassbookLedgerEntry } from "@/types/workPlanner";
 
@@ -47,6 +55,21 @@ interface ExecutiveLedgerDrawerProps {
   onSelectUser?: (userId: string, userName: string) => void;
   sessionToken?: string | null;
   isFinanceMode?: boolean;
+}
+
+function getCurrentMonthYmd(): { from: string; to: string } {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = now.getMonth();
+  const firstDay = new Date(y, m, 1);
+  const lastDay = new Date(y, m + 1, 0);
+  const fmt = (d: Date) => {
+    const yr = d.getFullYear();
+    const mo = String(d.getMonth() + 1).padStart(2, "0");
+    const dy = String(d.getDate()).padStart(2, "0");
+    return `${yr}-${mo}-${dy}`;
+  };
+  return { from: fmt(firstDay), to: fmt(lastDay) };
 }
 
 export function ExecutiveLedgerDrawer({
@@ -62,8 +85,20 @@ export function ExecutiveLedgerDrawer({
   const [activeUserId, setActiveUserId] = useState<string>(userId || "");
   const [fromDate, setFromDate] = useState<string>("");
   const [toDate, setToDate] = useState<string>("");
+  const [hasFiltered, setHasFiltered] = useState<boolean>(false);
+  const [appliedFromDate, setAppliedFromDate] = useState<string>("");
+  const [appliedToDate, setAppliedToDate] = useState<string>("");
   const [typeFilter, setTypeFilter] = useState<"all" | "advance" | "expense" | "settlement">("all");
   const [refundModalOpen, setRefundModalOpen] = useState<boolean>(false);
+
+  const defaultMonthRange = useMemo(() => getCurrentMonthYmd(), []);
+  const isCurrentMonthActive = Boolean(
+    hasFiltered &&
+    appliedFromDate &&
+    appliedToDate &&
+    appliedFromDate === defaultMonthRange.from &&
+    appliedToDate === defaultMonthRange.to
+  );
 
   const {
     previewDoc,
@@ -77,17 +112,76 @@ export function ExecutiveLedgerDrawer({
   useEffect(() => {
     if (userId) {
       setActiveUserId(userId);
+      setHasFiltered(false);
+      setFromDate("");
+      setToDate("");
+      setAppliedFromDate("");
+      setAppliedToDate("");
     }
-  }, [userId]);
+  }, [userId, open]);
 
-  const { data: passbookData, isLoading, refetch } = useGetExecutivePassbookQuery(
-    {
-      userId: activeUserId || "",
-      from_date: fromDate || undefined,
-      to_date: toDate || undefined,
-    },
+  // 1. All-time Passbook query for the top balance cards (ALWAYS populated)
+  const {
+    data: allTimePassbookData,
+    isLoading: isAllTimeLoading,
+    refetch: refetchAllTime,
+  } = useGetExecutivePassbookQuery(
+    { userId: activeUserId || "" },
     { skip: !open || !activeUserId }
   );
+
+  // 2. Filtered Passbook query for transaction statement list
+  const {
+    data: filteredPassbookData,
+    isLoading: isFilteredLoading,
+    refetch: refetchFiltered,
+  } = useGetExecutivePassbookQuery(
+    {
+      userId: activeUserId || "",
+      from_date: appliedFromDate || undefined,
+      to_date: appliedToDate || undefined,
+    },
+    { skip: !open || !activeUserId || !hasFiltered }
+  );
+
+  const passbookData = hasFiltered ? filteredPassbookData : allTimePassbookData;
+  const isLoading = hasFiltered ? isFilteredLoading : false;
+  const refetch = () => {
+    refetchAllTime();
+    if (hasFiltered) refetchFiltered();
+  };
+
+  const handleApplyThisMonth = () => {
+    const range = getCurrentMonthYmd();
+    setFromDate(range.from);
+    setToDate(range.to);
+    setAppliedFromDate(range.from);
+    setAppliedToDate(range.to);
+    setHasFiltered(true);
+  };
+
+  const handleApplyDateFilter = () => {
+    if (!fromDate && !toDate) {
+      toast.error("Please select a From or To date to filter.");
+      return;
+    }
+    if (fromDate && toDate && fromDate > toDate) {
+      toast.error("From Date cannot be later than To Date.");
+      return;
+    }
+    setAppliedFromDate(fromDate);
+    setAppliedToDate(toDate);
+    setHasFiltered(true);
+  };
+
+  const handleResetFilters = () => {
+    setFromDate("");
+    setToDate("");
+    setAppliedFromDate("");
+    setAppliedToDate("");
+    setTypeFilter("all");
+    setHasFiltered(false);
+  };
 
   const rawEntries: PassbookLedgerEntry[] = passbookData?.entries || [];
 
@@ -127,18 +221,25 @@ export function ExecutiveLedgerDrawer({
     });
   }, [rawEntries, typeFilter]);
 
+  const allTimePassbook = allTimePassbookData || passbookData;
   const advanceBal =
-    passbookData?.current_advance_balance ??
-    (passbookData as any)?.summary?.active_advance_balance ??
+    allTimePassbook?.current_advance_balance ??
+    (allTimePassbook as any)?.summary?.active_advance_balance ??
     0;
-  const claimReceivable =
-    passbookData?.current_claim_receivable ??
-    (passbookData as any)?.summary?.unsettled_approved_amount ??
+  const unapprovedClaimsAmt =
+    (allTimePassbook as any)?.summary?.unapproved_claims_amount ??
+    (allTimePassbook as any)?.summary?.total_claims_unapproved_amount ??
+    (allTimePassbook?.claims?.filter((c: any) => c.status === "submitted").reduce((acc: number, c: any) => acc + (c.amount || 0), 0)) ??
+    0;
+  const unapprovedClaimsCount =
+    (allTimePassbook as any)?.summary?.unapproved_claims_count ??
+    (allTimePassbook as any)?.summary?.total_claims_unapproved_count ??
+    (allTimePassbook?.claims?.filter((c: any) => c.status === "submitted").length) ??
     0;
   const netPosition =
-    passbookData?.current_net_position ??
-    (passbookData as any)?.summary?.net_balance ??
-    (passbookData as any)?.summary?.current_running_balance ??
+    allTimePassbook?.current_net_position ??
+    (allTimePassbook as any)?.summary?.net_balance ??
+    (allTimePassbook as any)?.summary?.current_running_balance ??
     0;
 
   if (!open || !activeUserId) return null;
@@ -166,9 +267,223 @@ export function ExecutiveLedgerDrawer({
 
   const letterhead = usePdfCompanyLetterhead();
   const [downloadingPdf, setDownloadingPdf] = useState<boolean>(false);
+  const [downloadingExcel, setDownloadingExcel] = useState<boolean>(false);
+  const [downloadingCsv, setDownloadingCsv] = useState<boolean>(false);
+
+  function buildLedgerExportData() {
+    let globalIdx = 0;
+    const typePriority: Record<string, number> = {
+      expense_draft: 1,
+      EXPENSE_DRAFT: 1,
+      expense_submitted: 2,
+      EXPENSE_SUBMITTED: 2,
+      expense_approved: 3,
+      EXPENSE_APPROVED: 3,
+      payment_entry: 4,
+      PAYMENT_ENTRY: 4,
+      settlement_voucher: 5,
+      SETTLEMENT_ADVANCE_OFFSET: 5,
+      SETTLEMENT_PAYMENT_OFFSET: 5,
+      SETTLEMENT_DIRECT_PAYOUT: 5,
+      advance_requested: 6,
+      ADVANCE_REQUESTED: 6,
+      advance_approved: 7,
+      ADVANCE_APPROVED: 7,
+      advance_disbursement: 8,
+      ADVANCE_DISBURSED: 8,
+      advance_refund: 9,
+      ADVANCE_REFUND: 9,
+      advance_rejected: 10,
+      ADVANCE_REJECTED: 10,
+      expense_rejected: 11,
+      EXPENSE_REJECTED: 11,
+    };
+
+    // Standard chronological ascending order for financial statements
+    const sortedEntries = [...entries].sort((a: any, b: any) => {
+      const tA = new Date(a.date).getTime() || 0;
+      const tB = new Date(b.date).getTime() || 0;
+      const diff = tA - tB;
+      if (diff !== 0) return diff;
+      const prioA = typePriority[a.entry_type] || typePriority[(a as any).type] || 50;
+      const prioB = typePriority[b.entry_type] || typePriority[(b as any).type] || 50;
+      return prioA - prioB;
+    });
+
+    const rows = sortedEntries.map((e) => {
+      globalIdx++;
+      const eAny = e as any;
+      let typeLabel = "Transaction";
+      let statusLabel = "POSTED";
+
+      if (e.entry_type === "advance_disbursement" || eAny.type === "ADVANCE_DISBURSED") {
+        typeLabel = "Advance Disbursed";
+        statusLabel = "DISBURSED";
+      } else if (e.entry_type === "advance_refund" || eAny.type === "ADVANCE_REFUND") {
+        typeLabel = "Advance Refund";
+        statusLabel = "REFUNDED";
+      } else if (e.entry_type === "expense_draft" || eAny.type === "EXPENSE_DRAFT") {
+        typeLabel = `Draft Claim (${e.category || eAny.category || "General"})`;
+        statusLabel = "DRAFT";
+      } else if (e.entry_type === "expense_submitted" || eAny.type === "EXPENSE_SUBMITTED") {
+        typeLabel = `Submitted Claim (${e.category || eAny.category || "General"})`;
+        statusLabel = "PENDING";
+      } else if (e.entry_type === "expense_approved" || eAny.type === "EXPENSE_APPROVED") {
+        typeLabel = `Approved Claim (${e.category || eAny.category || "General"})`;
+        statusLabel = "APPROVED";
+      } else if (e.entry_type === "expense_rejected" || eAny.type === "EXPENSE_REJECTED") {
+        typeLabel = `Rejected Claim (${e.category || eAny.category || "General"})`;
+        statusLabel = "REJECTED";
+      } else if (e.entry_type === "payment_entry" || eAny.type === "PAYMENT_ENTRY") {
+        typeLabel = "Treasury Payment";
+        statusLabel = "PAID";
+      } else if (e.entry_type === "settlement_voucher" || (typeof eAny.type === "string" && eAny.type.startsWith("SETTLEMENT"))) {
+        typeLabel = "Settlement Voucher";
+        statusLabel = "SETTLED";
+      }
+
+      const particulars = [
+        e.title || eAny.description,
+        e.details && e.details !== e.title ? e.details : "",
+        e.vendor_name || eAny.vendor ? `Vendor: ${e.vendor_name || eAny.vendor}` : "",
+      ]
+        .filter(Boolean)
+        .join(" • ");
+
+      const paymentInfo = [
+        e.payment_method ? String(e.payment_method).toUpperCase() : "",
+        e.transaction_reference ? `UTR: ${e.transaction_reference}` : "",
+      ]
+        .filter(Boolean)
+        .join(" / ");
+
+      // Extract Approved By
+      const isRowExp =
+        e.entry_type?.startsWith("expense_") ||
+        eAny.type?.startsWith("EXPENSE_") ||
+        e.claim_status != null;
+      const isRowAdv =
+        e.entry_type?.startsWith("advance_") ||
+        eAny.type?.startsWith("ADVANCE_") ||
+        e.advance_status != null;
+
+      const isRowApproved =
+        e.entry_type === "expense_approved" ||
+        eAny.type === "EXPENSE_APPROVED" ||
+        e.claim_status === "approved" ||
+        e.entry_type === "advance_approved" ||
+        eAny.type === "ADVANCE_APPROVED" ||
+        e.entry_type === "advance_disbursement" ||
+        eAny.type === "ADVANCE_DISBURSED" ||
+        e.advance_status === "approved" ||
+        e.advance_status === "disbursed" ||
+        (!isRowExp && !isRowAdv && (e.entry_type === "payment_entry" || eAny.type === "PAYMENT_ENTRY" || e.entry_type === "settlement_voucher" || (typeof eAny.type === "string" && eAny.type.startsWith("SETTLEMENT"))));
+
+      let approvedByName = "";
+      if (isRowApproved) {
+        const approver =
+          e.approved_by ||
+          eAny.approved_by ||
+          eAny.settled_by ||
+          eAny.disbursed_by ||
+          eAny.refunded_by ||
+          (e.actor_name && !["Self", "Executive", "—", "-"].includes(e.actor_name) ? e.actor_name : null);
+
+        if (approver) {
+          if (typeof approver === "object") {
+            approvedByName = approver.name || approver.email || "";
+          } else if (typeof approver === "string") {
+            if (/^[0-9a-fA-F]{24}$/.test(approver)) {
+              approvedByName = e.actor_name && !["Self", "Executive", "—", "-"].includes(e.actor_name) ? e.actor_name : "";
+            } else {
+              approvedByName = approver;
+            }
+          }
+        }
+        if (
+          !approvedByName &&
+          (e.entry_type === "expense_approved" || eAny.type === "EXPENSE_APPROVED" || e.entry_type === "advance_approved" || eAny.type === "ADVANCE_APPROVED")
+        ) {
+          approvedByName = e.actor_name || "Manager";
+        }
+      }
+
+      const netPos = Number(e.running_net_position || 0);
+      let netPosStr = "0.00";
+      if (netPos < 0) {
+        netPosStr = `${Math.abs(netPos).toFixed(2)} (Due Co)`;
+      } else if (netPos > 0) {
+        netPosStr = `${netPos.toFixed(2)} (Due Empl)`;
+      }
+
+      const rawAmt = Number(e.amount ?? (eAny.debit > 0 ? eAny.debit : eAny.credit) ?? 0);
+      const isAdvance = e.entry_type?.startsWith("advance") || (typeof eAny.type === "string" && eAny.type.startsWith("ADVANCE"));
+      const isCreditEntry = (eAny.credit || 0) > 0 || e.entry_type === "expense_approved" || eAny.type === "EXPENSE_APPROVED";
+
+      let claimedVal: number | null = null;
+      let sanctionedVal: number = rawAmt;
+
+      if (isAdvance) {
+        claimedVal = eAny.requested_amount != null ? Number(eAny.requested_amount) : Number(rawAmt);
+        sanctionedVal = eAny.approved_amount != null ? Number(eAny.approved_amount) : Number(rawAmt);
+      } else if (isCreditEntry || e.entry_type?.startsWith("expense") || (typeof eAny.type === "string" && eAny.type.startsWith("EXPENSE"))) {
+        claimedVal = eAny.claimed_amount != null ? Number(eAny.claimed_amount) : Number(rawAmt);
+        sanctionedVal = eAny.approved_amount != null ? Number(eAny.approved_amount) : Number(rawAmt);
+      }
+
+      return {
+        rowNum: globalIdx,
+        rawDate: e.date,
+        date: hasTimeComponent(e.date)
+          ? `${formatPlanDate(e.date)}\n${formatTimeWithSeconds(e.date)}`
+          : formatPlanDate(e.date),
+        ref: e.reference || eAny.reference_number || "—",
+        type: typeLabel,
+        particulars: particulars || "—",
+        approvedBy: approvedByName,
+        paymentInfo: paymentInfo || "—",
+        status: statusLabel,
+        claimedAmt: claimedVal,
+        sanctionedAmt: sanctionedVal,
+        advBal: Number(e.running_advance_balance || 0),
+        claimsRec: Number(e.running_claim_receivable || 0),
+        runningNet: netPos,
+        runningNetStr: netPosStr,
+      };
+    });
+
+    const totalSanctioned = rows.reduce((s, r) => s + (r.sanctionedAmt || 0), 0);
+    const totalClaimed = rows.reduce((s, r) => s + (r.claimedAmt || 0), 0);
+    const lastRow = rows.length > 0 ? rows[rows.length - 1] : null;
+    const latestAdvBal = lastRow ? Number(lastRow.advBal || 0) : 0;
+    const latestClaimsRec = lastRow ? Number(lastRow.claimsRec || 0) : 0;
+    const latestNetPos = lastRow ? Number(lastRow.runningNet || 0) : 0;
+    let finalNetStr = "0.00";
+    if (latestNetPos < 0) {
+      finalNetStr = `${Math.abs(latestNetPos).toFixed(2)} (Due Co)`;
+    } else if (latestNetPos > 0) {
+      finalNetStr = `${latestNetPos.toFixed(2)} (Due Empl)`;
+    }
+
+    return {
+      rows,
+      totals: {
+        totalSanctioned,
+        totalClaimed,
+        latestAdvBal,
+        latestClaimsRec,
+        latestNetPos,
+        finalNetStr,
+      },
+    };
+  }
 
   async function handleDownloadPdf() {
     if (downloadingPdf) return;
+    if (!hasFiltered) {
+      toast.info("Please apply a date filter to query transactions before exporting.");
+      return;
+    }
     try {
       setDownloadingPdf(true);
 
@@ -183,169 +498,178 @@ export function ExecutiveLedgerDrawer({
             typeFilter === "all"
               ? "All Transactions"
               : typeFilter === "advance"
-              ? "Tour Advances & Refunds"
-              : typeFilter === "expense"
-              ? "Expense Claims"
-              : "Settlement Vouchers & Payments",
+                ? "Tour Advances & Refunds"
+                : typeFilter === "expense"
+                  ? "Expense Claims"
+                  : "Settlement Vouchers & Payments",
         },
         {
           label: "Date Range",
-          value: fromDate || toDate ? `${fromDate || "Start"} to ${toDate || "Present"}` : "All Recorded History",
+          value:
+            appliedFromDate && appliedToDate
+              ? `${formatPlanDate(appliedFromDate)} to ${formatPlanDate(appliedToDate)}`
+              : appliedFromDate
+                ? `From ${formatPlanDate(appliedFromDate)}`
+                : appliedToDate
+                  ? `Up to ${formatPlanDate(appliedToDate)}`
+                  : "All Filtered Records",
         },
       ];
 
-      const activeMetadata: Array<{ label: string; value: string }> = [
+      const allSummary = (allTimePassbook as any)?.summary || {};
+      const advGiven =
+        allSummary?.total_advances_received ??
+        allSummary?.total_advances_approved ??
+        (allTimePassbook as any)?.total_advances_received ??
+        0;
+      const advRefunded = Number(
+        allSummary?.total_advances_refunded ??
+        (allTimePassbook as any)?.total_advances_refunded ??
+        0
+      );
+      const advanceSubtext = [
+        `Given: ${formatCurrencyForPdf(advGiven)}`,
+        advRefunded > 0 ? `• Refunded: ${formatCurrencyForPdf(advRefunded)}` : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+
+      const totalPaidCompany = Number(
+        allSummary?.total_treasury_payouts ??
+        (allTimePassbook as any)?.total_treasury_payouts ??
+        ((allSummary?.total_payment_entries_amount || 0) + (allSummary?.total_direct_payouts_amount || 0))
+      );
+      const directPaymentsAmt = Number(
+        allSummary?.total_payment_entries_amount ??
+        (allTimePassbook as any)?.total_payment_entries_amount ??
+        0
+      );
+      const directPayoutsAmt = Number(
+        allSummary?.total_direct_payouts_amount ??
+        (allTimePassbook as any)?.total_direct_payouts_amount ??
+        0
+      );
+      const paymentsSubtext =
+        directPaymentsAmt > 0
+          ? `Direct: ${formatCurrencyForPdf(directPaymentsAmt)}`
+          : directPayoutsAmt > 0
+            ? `Reimb: ${formatCurrencyForPdf(directPayoutsAmt)}`
+            : "Direct payments & payouts";
+
+      const totalClaimedAmt = Number(
+        allSummary?.total_claims_submitted_amount ??
+        (allTimePassbook as any)?.submitted_claim_amount ??
+        0
+      );
+      const totalClaimedCount =
+        allSummary?.total_claims_submitted_count ??
+        (allTimePassbook?.claims?.length || 0);
+
+      const totalApprovedAmt = Number(
+        allSummary?.total_claims_approved_amount ??
+        (allTimePassbook as any)?.approved_claim_amount ??
+        0
+      );
+      const totalApprovedCount =
+        allSummary?.total_claims_approved_count ??
+        (allTimePassbook?.approved_claims?.length || 0);
+      const totalDisallowedAmt = Number(
+        allSummary?.total_claims_disallowed_amount ??
+        (allTimePassbook as any)?.disallowed_claim_amount ??
+        0
+      );
+      const approvedSubtext = [
+        `${totalApprovedCount} Claims`,
+        totalDisallowedAmt > 0 ? `• Cut: -${formatCurrencyForPdf(totalDisallowedAmt)}` : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+
+      const decidedBase = allSummary?.total_claims_approved_claimed_amount;
+      const sanctionRateStr = decidedBase
+        ? `${Math.round((totalApprovedAmt / decidedBase) * 100)}% Sanction Rate on Decided Claims`
+        : "100% Sanction Rate on Decided Claims";
+
+      const netPosLabel =
+        netPosition > 0
+          ? "Company Payable"
+          : netPosition < 0
+            ? "Executive Payable"
+            : "Balanced";
+
+      const activeMetadata: Array<{ label: string; value: string; subtext?: string }> = [
         {
-          label: "Advance in Hand",
+          label: "Net Running Position",
+          value: formatCurrencyForPdf(Math.abs(netPosition)),
+          subtext: allSummary?.position || netPosLabel,
+        },
+        {
+          label: "Advances in Hand",
           value: formatCurrencyForPdf(advanceBal),
+          subtext: advanceSubtext,
         },
         {
-          label: "Submitted Claims",
-          value: formatCurrencyForPdf((passbookData as any)?.submitted_claim_amount || 0),
+          label: "Paid by Company",
+          value: formatCurrencyForPdf(totalPaidCompany),
+          subtext: paymentsSubtext,
         },
         {
-          label: "Approved Claims",
-          value: formatCurrencyForPdf(claimReceivable),
+          label: "Claimed Amount",
+          value: formatCurrencyForPdf(totalClaimedAmt),
+          subtext: `${totalClaimedCount} Total Claims Submitted`,
         },
         {
-          label: "Net Balance Position",
-          value: `${formatCurrencyForPdf(Math.abs(netPosition))} (${
-            netPosition > 0
-              ? "Due Employee"
-              : netPosition < 0
-              ? "Due Company"
-              : "Balanced"
-          })`,
+          label: "Approved / Sanctioned",
+          value: formatCurrencyForPdf(totalApprovedAmt),
+          subtext: approvedSubtext,
+        },
+        {
+          label: "Claims Variance / Cut",
+          value: totalDisallowedAmt > 0 ? `-${formatCurrencyForPdf(totalDisallowedAmt)}` : "Rs. 0.00",
+          subtext: sanctionRateStr,
+        },
+        {
+          label: "Unapproved Claims",
+          value: formatCurrencyForPdf(unapprovedClaimsAmt),
+          subtext: `Pending Sanction: ${unapprovedClaimsCount} claim(s)`,
         },
       ];
 
       const columns: PdfReportColumn[] = [
         { key: "rowNum", label: "#", width: 0.35, align: "center" },
-        { key: "date", label: "Date", width: 0.85, align: "center" },
+        { key: "date", label: "Date & Time", width: 1.15, align: "center" },
         { key: "ref", label: "Reference", width: 1.1, align: "left" },
         { key: "type", label: "Type / Category", width: 1.3, align: "left" },
         { key: "particulars", label: "Particulars & Description", width: 2.1, align: "left" },
-        { key: "approvedBy", label: "Approved By", width: 1.1, align: "left" },
-        { key: "paymentInfo", label: "Payment Mode / UTR", width: 1.1, align: "left" },
-        { key: "status", label: "Status", width: 0.8, align: "center" },
-        { key: "amount", label: "Amount (INR)", width: 1.0, align: "right" },
+        { key: "approvedBy", label: "Approved By", width: 1.0, align: "left" },
+        { key: "paymentInfo", label: "Payment / UTR", width: 1.0, align: "left" },
+        { key: "status", label: "Status", width: 0.75, align: "center" },
+        { key: "claimedAmt", label: "Claimed (INR)", width: 1.0, align: "right" },
+        { key: "amount", label: "Sanctioned (INR)", width: 1.1, align: "right" },
         { key: "advBal", label: "Adv Bal (INR)", width: 1.0, align: "right" },
-        { key: "claimsRec", label: "Claims Rec (INR)", width: 1.0, align: "right" },
-        { key: "runningNet", label: "Running Net (INR)", width: 1.3, align: "right" },
+        { key: "claimsRec", label: "Claims Rec (INR)", width: 1.05, align: "right" },
+        { key: "runningNet", label: "Net Position (INR)", width: 1.35, align: "right" },
       ];
 
-      const rows: PdfReportRow[] = entries.map((e, idx) => {
-        const eAny = e as any;
-        let typeLabel = "Transaction";
-        let statusLabel = "POSTED";
+      const { rows: prepRows, totals } = buildLedgerExportData();
 
-        if (e.entry_type === "advance_disbursement" || eAny.type === "ADVANCE_DISBURSED") {
-          typeLabel = "Advance Disbursed";
-          statusLabel = "DISBURSED";
-        } else if (e.entry_type === "advance_refund" || eAny.type === "ADVANCE_REFUND") {
-          typeLabel = "Advance Refund";
-          statusLabel = "REFUNDED";
-        } else if (e.entry_type === "expense_draft" || eAny.type === "EXPENSE_DRAFT") {
-          typeLabel = `Draft Claim (${e.category || eAny.category || "General"})`;
-          statusLabel = "DRAFT";
-        } else if (e.entry_type === "expense_submitted" || eAny.type === "EXPENSE_SUBMITTED") {
-          typeLabel = `Submitted Claim (${e.category || eAny.category || "General"})`;
-          statusLabel = "PENDING";
-        } else if (e.entry_type === "expense_approved" || eAny.type === "EXPENSE_APPROVED") {
-          typeLabel = `Approved Claim (${e.category || eAny.category || "General"})`;
-          statusLabel = "APPROVED";
-        } else if (e.entry_type === "expense_rejected" || eAny.type === "EXPENSE_REJECTED") {
-          typeLabel = `Rejected Claim (${e.category || eAny.category || "General"})`;
-          statusLabel = "REJECTED";
-        } else if (e.entry_type === "payment_entry" || eAny.type === "PAYMENT_ENTRY") {
-          typeLabel = "Treasury Payment";
-          statusLabel = "PAID";
-        } else if (e.entry_type === "settlement_voucher" || (typeof eAny.type === "string" && eAny.type.startsWith("SETTLEMENT"))) {
-          typeLabel = "Settlement Voucher";
-          statusLabel = "SETTLED";
-        }
-
-        const particulars = [
-          e.title || eAny.description,
-          e.details && e.details !== e.title ? e.details : "",
-          e.vendor_name || eAny.vendor ? `Vendor: ${e.vendor_name || eAny.vendor}` : "",
-        ]
-          .filter(Boolean)
-          .join(" • ");
-
-        const paymentInfo = [
-          e.payment_method ? String(e.payment_method).toUpperCase() : "",
-          e.transaction_reference ? `UTR: ${e.transaction_reference}` : "",
-        ]
-          .filter(Boolean)
-          .join(" / ");
-
-        // Extract Approved By
-        const approver =
-          e.approved_by ||
-          eAny.approved_by ||
-          eAny.settled_by ||
-          eAny.disbursed_by ||
-          eAny.refunded_by ||
-          (e.actor_name && !["Self", "Executive", "—", "-"].includes(e.actor_name) ? e.actor_name : null);
-
-        let approvedByName = "—";
-        if (approver) {
-          if (typeof approver === "object") {
-            approvedByName = approver.name || approver.email || "—";
-          } else if (typeof approver === "string") {
-            if (/^[0-9a-fA-F]{24}$/.test(approver)) {
-              approvedByName = e.actor_name && !["Self", "Executive", "—", "-"].includes(e.actor_name) ? e.actor_name : "—";
-            } else {
-              approvedByName = approver;
-            }
-          }
-        }
-        if (
-          approvedByName === "—" &&
-          (e.entry_type === "expense_approved" || eAny.type === "EXPENSE_APPROVED" || e.entry_type === "advance_approved")
-        ) {
-          approvedByName = e.actor_name || "Manager";
-        }
-
-        const netPos = Number(e.running_net_position || 0);
-        let netPosStr = "0.00";
-        if (netPos < 0) {
-          netPosStr = `${formatAmountForPdf(Math.abs(netPos))} (Due Co)`;
-        } else if (netPos > 0) {
-          netPosStr = `${formatAmountForPdf(netPos)} (Due Empl)`;
-        }
-
-        const rawAmt = e.amount ?? (eAny.debit > 0 ? eAny.debit : eAny.credit) ?? 0;
-
-        return {
-          rowNum: idx + 1,
-          date: formatPlanDate(e.date),
-          ref: e.reference || eAny.reference_number || "—",
-          type: typeLabel,
-          particulars: particulars || "—",
-          approvedBy: approvedByName,
-          paymentInfo: paymentInfo || "—",
-          status: statusLabel,
-          amount: formatAmountForPdf(rawAmt),
-          advBal: formatAmountForPdf(e.running_advance_balance || 0),
-          claimsRec: formatAmountForPdf(e.running_claim_receivable || 0),
-          runningNet: netPosStr,
-        };
-      });
+      const rows: PdfReportRow[] = prepRows.map((r) => ({
+        rowNum: r.rowNum,
+        date: r.date,
+        ref: r.ref,
+        type: r.type,
+        particulars: r.particulars,
+        approvedBy: r.approvedBy,
+        paymentInfo: r.paymentInfo,
+        status: r.status,
+        claimedAmt: r.claimedAmt != null ? formatAmountForPdf(r.claimedAmt) : "—",
+        amount: formatAmountForPdf(r.sanctionedAmt),
+        advBal: formatAmountForPdf(r.advBal),
+        claimsRec: formatAmountForPdf(r.claimsRec),
+        runningNet: r.runningNetStr,
+      }));
 
       // Closing totals row
-      const totalAmount = entries.reduce((s, e: any) => s + (Number(e.amount ?? (e.debit > 0 ? e.debit : e.credit)) || 0), 0);
-      const latestAdvBal = entries.length > 0 ? (entries[0].running_advance_balance || 0) : 0;
-      const latestClaimsRec = entries.length > 0 ? (entries[0].running_claim_receivable || 0) : 0;
-      const latestNetPos = entries.length > 0 ? (entries[0].running_net_position || 0) : 0;
-      let finalNetStr = "0.00";
-      if (latestNetPos < 0) {
-        finalNetStr = `${formatAmountForPdf(Math.abs(latestNetPos))} (Due Co)`;
-      } else if (latestNetPos > 0) {
-        finalNetStr = `${formatAmountForPdf(latestNetPos)} (Due Empl)`;
-      }
-
       rows.push({
         _rowType: "SUBTOTAL",
         rowNum: "",
@@ -356,10 +680,11 @@ export function ExecutiveLedgerDrawer({
         approvedBy: "",
         paymentInfo: "",
         status: "",
-        amount: formatAmountForPdf(totalAmount),
-        advBal: formatAmountForPdf(latestAdvBal),
-        claimsRec: formatAmountForPdf(latestClaimsRec),
-        runningNet: finalNetStr,
+        claimedAmt: formatAmountForPdf(totals.totalClaimed),
+        amount: formatAmountForPdf(totals.totalSanctioned),
+        advBal: formatAmountForPdf(totals.latestAdvBal),
+        claimsRec: formatAmountForPdf(totals.latestClaimsRec),
+        runningNet: totals.finalNetStr,
       });
 
       const safeName = (currentUserName || "Executive").toLowerCase().replace(/[^a-z0-9]+/g, "_");
@@ -391,6 +716,170 @@ export function ExecutiveLedgerDrawer({
       toast.error(msg);
     } finally {
       setDownloadingPdf(false);
+    }
+  }
+
+  function handleDownloadExcel() {
+    if (!hasFiltered) {
+      toast.info("Please apply a date filter to query transactions before exporting.");
+      return;
+    }
+    try {
+      setDownloadingExcel(true);
+      const safeName = (currentUserName || "Executive").toLowerCase().replace(/[^a-z0-9]+/g, "_");
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const { rows: prepRows, totals } = buildLedgerExportData();
+
+      const columns = [
+        { key: "rowNum", label: "#" },
+        { key: "date", label: "Date" },
+        { key: "ref", label: "Reference #" },
+        { key: "type", label: "Type / Category" },
+        { key: "particulars", label: "Particulars & Description" },
+        { key: "approvedBy", label: "Approved By" },
+        { key: "paymentInfo", label: "Payment Mode / UTR" },
+        { key: "status", label: "Status" },
+        { key: "claimedAmt", label: "Claimed / Requested (₹)" },
+        { key: "sanctionedAmt", label: "Sanctioned / Approved (₹)" },
+        { key: "advBal", label: "Advance Balance (₹)" },
+        { key: "claimsRec", label: "Claims Receivable (₹)" },
+        { key: "runningNet", label: "Running Net Position (₹)" },
+      ];
+
+      const excelRows: any[] = prepRows.map((r: any) => ({
+        rowNum: r.rowNum,
+        date: hasTimeComponent(r.rawDate || r.date)
+          ? `${formatPlanDate(r.rawDate || r.date)} ${formatTimeWithSeconds(r.rawDate || r.date)}`
+          : formatPlanDate(r.rawDate || r.date),
+        ref: r.ref,
+        type: r.type,
+        particulars: r.particulars,
+        approvedBy: r.approvedBy,
+        paymentInfo: r.paymentInfo,
+        status: r.status,
+        claimedAmt: r.claimedAmt != null ? r.claimedAmt : "—",
+        sanctionedAmt: r.sanctionedAmt,
+        advBal: r.advBal,
+        claimsRec: r.claimsRec,
+        runningNet: r.runningNet,
+      }));
+
+      excelRows.push({
+        rowNum: "",
+        date: "",
+        ref: "",
+        type: "CLOSING TOTALS",
+        particulars: `Total entries: ${entries.length}`,
+        approvedBy: "",
+        paymentInfo: "",
+        status: "",
+        claimedAmt: totals.totalClaimed,
+        sanctionedAmt: totals.totalSanctioned,
+        advBal: totals.latestAdvBal,
+        claimsRec: totals.latestClaimsRec,
+        runningNet: totals.latestNetPos,
+      });
+
+      downloadExcelReport({
+        filename: `passbook_ledger_${safeName}_${dateStr}.xlsx`,
+        sheetName: "Passbook Ledger",
+        title: `Financial Passbook & Statement of Account — ${currentUserName}`,
+        columns,
+        rows: excelRows,
+      });
+
+      toast.success("Passbook statement exported to Excel (.xlsx)");
+    } catch (err: any) {
+      console.error("Export Excel error:", err);
+      toast.error(err?.message || "Failed to export Excel report");
+    } finally {
+      setDownloadingExcel(false);
+    }
+  }
+
+  function handleDownloadCsv() {
+    if (!hasFiltered) {
+      toast.info("Please apply a date filter to query transactions before exporting.");
+      return;
+    }
+    try {
+      setDownloadingCsv(true);
+      const safeName = (currentUserName || "Executive").toLowerCase().replace(/[^a-z0-9]+/g, "_");
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const { rows: prepRows, totals } = buildLedgerExportData();
+
+      const headers = [
+        "Row #",
+        "Date",
+        "Reference #",
+        "Type / Category",
+        "Particulars & Description",
+        "Approved By",
+        "Payment Mode / UTR",
+        "Status",
+        "Claimed / Requested (₹)",
+        "Sanctioned / Approved (₹)",
+        "Advance Balance (₹)",
+        "Claims Receivable (₹)",
+        "Running Net Position (₹)",
+      ];
+
+      const csvRows: (string | number)[][] = [headers];
+
+      for (const r of prepRows as any[]) {
+        const dateDisplay = hasTimeComponent(r.rawDate || r.date)
+          ? `${formatPlanDate(r.rawDate || r.date)} ${formatTimeWithSeconds(r.rawDate || r.date)}`
+          : formatPlanDate(r.rawDate || r.date);
+        csvRows.push([
+          r.rowNum,
+          `"${dateDisplay.replace(/"/g, '""')}"`,
+          `"${r.ref.replace(/"/g, '""')}"`,
+          `"${r.type.replace(/"/g, '""')}"`,
+          `"${r.particulars.replace(/"/g, '""')}"`,
+          r.approvedBy ? `"${r.approvedBy.replace(/"/g, '""')}"` : "",
+          `"${r.paymentInfo.replace(/"/g, '""')}"`,
+          r.status,
+          r.claimedAmt != null ? r.claimedAmt : "—",
+          r.sanctionedAmt,
+          r.advBal,
+          r.claimsRec,
+          r.runningNet,
+        ]);
+      }
+
+      csvRows.push([
+        "",
+        "",
+        "",
+        `"CLOSING TOTALS (${entries.length} entries)"`,
+        "",
+        "",
+        "",
+        "",
+        totals.totalClaimed,
+        totals.totalSanctioned,
+        totals.latestAdvBal,
+        totals.latestClaimsRec,
+        totals.latestNetPos,
+      ]);
+
+      const csvContent = "\uFEFF" + csvRows.map((row) => row.join(",")).join("\r\n");
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `passbook_ledger_${safeName}_${dateStr}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      toast.success("Passbook statement exported to CSV");
+    } catch (err: any) {
+      console.error("Export CSV error:", err);
+      toast.error(err?.message || "Failed to export CSV report");
+    } finally {
+      setDownloadingCsv(false);
     }
   }
 
@@ -442,6 +931,32 @@ export function ExecutiveLedgerDrawer({
               </button>
               <button
                 type="button"
+                onClick={handleDownloadExcel}
+                disabled={downloadingExcel || isLoading}
+                className="rounded-lg p-2 text-muted hover:bg-surface-muted hover:text-foreground transition cursor-pointer disabled:opacity-50"
+                title="Export Ledger to Excel (.xlsx)"
+              >
+                {downloadingExcel ? (
+                  <RefreshCw className="h-4 w-4 animate-spin text-emerald-600" />
+                ) : (
+                  <FileSpreadsheet className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadCsv}
+                disabled={downloadingCsv || isLoading}
+                className="rounded-lg p-2 text-muted hover:bg-surface-muted hover:text-foreground transition cursor-pointer disabled:opacity-50"
+                title="Export Ledger to CSV"
+              >
+                {downloadingCsv ? (
+                  <RefreshCw className="h-4 w-4 animate-spin text-muted" />
+                ) : (
+                  <FileText className="h-4 w-4" />
+                )}
+              </button>
+              <button
+                type="button"
                 onClick={handlePrint}
                 className="rounded-lg p-2 text-muted hover:bg-surface-muted hover:text-foreground transition cursor-pointer"
                 title="Print Ledger"
@@ -458,52 +973,53 @@ export function ExecutiveLedgerDrawer({
             </div>
           </div>
 
-          {/* Balance Status Cards */}
+          {/* Balance Status Cards (Always Showing All-Time Data) */}
           <div className="grid grid-cols-3 gap-3 p-4 bg-surface-muted/30 border-b border-border text-center">
             <div className="p-2.5 rounded-xl bg-card border border-border">
               <span className="text-[10px] uppercase font-bold text-purple-600 dark:text-purple-400">
                 Advance in Hand
               </span>
               <div className="text-sm font-extrabold text-foreground mt-0.5">
-                {isLoading ? "…" : formatCurrency(advanceBal)}
+                {isAllTimeLoading ? "…" : formatCurrency(advanceBal)}
               </div>
             </div>
             <div className="p-2.5 rounded-xl bg-card border border-border">
-              <span className="text-[10px] uppercase font-bold text-sky-600 dark:text-sky-400">
-                Unsettled Claims
+              <span className="text-[10px] uppercase font-bold text-amber-600 dark:text-amber-400">
+                Unapproved Claims
               </span>
               <div className="text-sm font-extrabold text-foreground mt-0.5">
-                {isLoading ? "…" : formatCurrency(claimReceivable)}
+                {isAllTimeLoading ? "…" : formatCurrency(unapprovedClaimsAmt)}
               </div>
+              <span className="text-[9px] text-muted block">
+                {`(${unapprovedClaimsCount} pending)`}
+              </span>
             </div>
             <div className="p-2.5 rounded-xl bg-card border border-border">
               <span className="text-[10px] uppercase font-bold text-muted">
                 Net Balance Position
               </span>
               <div
-                className={`text-sm font-extrabold mt-0.5 ${
-                  netPosition < 0
-                    ? "text-rose-600 dark:text-rose-400"
-                    : netPosition > 0
+                className={`text-sm font-extrabold mt-0.5 ${netPosition < 0
+                  ? "text-rose-600 dark:text-rose-400"
+                  : netPosition > 0
                     ? "text-emerald-600 dark:text-emerald-400"
                     : "text-foreground"
-                }`}
+                  }`}
               >
-                {isLoading
+                {isAllTimeLoading
                   ? "…"
-                  : `${formatCurrency(Math.abs(netPosition))} ${
-                      netPosition < 0
-                        ? "(Due Co.)"
-                        : netPosition > 0
-                        ? "(Due Empl)"
-                        : ""
-                    }`}
+                  : `${formatCurrency(Math.abs(netPosition))} ${netPosition < 0
+                    ? "(Due Co.)"
+                    : netPosition > 0
+                      ? "(Due Empl)"
+                      : ""
+                  }`}
               </div>
             </div>
           </div>
 
           {/* Quick Action: Record Refund when employee has advance balance */}
-          {isFinanceMode && advanceBal > 0 && (
+          {isFinanceMode && advanceBal > 0 && hasFiltered && (
             <div className="px-4 py-2 bg-purple-500/5 border-b border-border flex items-center justify-between text-xs">
               <span className="text-muted">
                 Executive has advance balance of <span className="font-bold text-foreground">{formatCurrency(advanceBal)}</span>
@@ -520,63 +1036,109 @@ export function ExecutiveLedgerDrawer({
           )}
 
           {/* Filter Controls: Date & Type */}
-          <div className="flex flex-wrap items-center justify-between gap-2 px-6 py-2.5 bg-surface-muted/10 border-b border-border text-xs">
-            {/* Type Filter Tabs */}
-            <div className="flex items-center gap-1 rounded-lg border border-border bg-card p-0.5">
-              <button
-                type="button"
-                onClick={() => setTypeFilter("all")}
-                className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
-                  typeFilter === "all"
-                    ? "bg-primary text-primary-foreground"
+          <div className="flex flex-col gap-2 px-6 py-2.5 bg-surface-muted/10 border-b border-border text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              {/* Type Filter Tabs */}
+              <div className="flex items-center gap-1 rounded-lg border border-border bg-card p-0.5 overflow-x-auto scrollbar-none">
+                <button
+                  type="button"
+                  onClick={() => setTypeFilter("all")}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer whitespace-nowrap ${typeFilter === "all"
+                    ? "bg-primary text-primary-foreground font-bold"
                     : "text-muted hover:text-foreground"
-                }`}
-              >
-                All ({rawEntries.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setTypeFilter("advance")}
-                className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
-                  typeFilter === "advance"
-                    ? "bg-purple-600 text-white"
+                    }`}
+                >
+                  All ({hasFiltered ? rawEntries.length : 0})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTypeFilter("advance")}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer whitespace-nowrap ${typeFilter === "advance"
+                    ? "bg-purple-600 text-white font-bold"
                     : "text-muted hover:text-foreground"
-                }`}
-              >
-                Advances
-              </button>
-              <button
-                type="button"
-                onClick={() => setTypeFilter("expense")}
-                className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
-                  typeFilter === "expense"
-                    ? "bg-sky-600 text-white"
+                    }`}
+                >
+                  Advances
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTypeFilter("expense")}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer whitespace-nowrap ${typeFilter === "expense"
+                    ? "bg-sky-600 text-white font-bold"
                     : "text-muted hover:text-foreground"
-                }`}
-              >
-                Claims
-              </button>
-              <button
-                type="button"
-                onClick={() => setTypeFilter("settlement")}
-                className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
-                  typeFilter === "settlement"
-                    ? "bg-emerald-600 text-white"
+                    }`}
+                >
+                  Claims
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTypeFilter("settlement")}
+                  className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer whitespace-nowrap ${typeFilter === "settlement"
+                    ? "bg-emerald-600 text-white font-bold"
                     : "text-muted hover:text-foreground"
-                }`}
-              >
-                Settlements
-              </button>
+                    }`}
+                >
+                  Settlements
+                </button>
+              </div>
+
+              {/* Quick Export Shortcuts on Tabs Panel */}
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleDownloadPdf}
+                  disabled={downloadingPdf || isLoading || !hasFiltered}
+                  className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 text-[11px] font-bold text-foreground hover:bg-surface-muted active:scale-95 transition cursor-pointer disabled:opacity-50"
+                  title="Download Statement PDF with Letterhead"
+                >
+                  {downloadingPdf ? (
+                    <RefreshCw className="h-3 w-3 animate-spin text-primary" />
+                  ) : (
+                    <Download className="h-3 w-3 text-primary" />
+                  )}
+                  <span>PDF</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadExcel}
+                  disabled={downloadingExcel || isLoading || !hasFiltered}
+                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 active:scale-95 transition cursor-pointer disabled:opacity-50"
+                  title="Export to Excel (.xlsx)"
+                >
+                  {downloadingExcel ? (
+                    <RefreshCw className="h-3 w-3 animate-spin text-emerald-600" />
+                  ) : (
+                    <FileSpreadsheet className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                  )}
+                  <span>Excel</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadCsv}
+                  disabled={downloadingCsv || isLoading || !hasFiltered}
+                  className="inline-flex items-center gap-1 rounded-lg border border-border bg-card px-2 py-1 text-[11px] font-bold text-foreground hover:bg-surface-muted active:scale-95 transition cursor-pointer disabled:opacity-50"
+                  title="Export to CSV"
+                >
+                  {downloadingCsv ? (
+                    <RefreshCw className="h-3 w-3 animate-spin text-muted" />
+                  ) : (
+                    <FileText className="h-3 w-3 text-muted" />
+                  )}
+                  <span>CSV</span>
+                </button>
+              </div>
             </div>
 
-            {/* Date Filter */}
-            <div className="flex items-center gap-1.5">
+            {/* Date Filter Bar */}
+            <div className="flex items-center gap-1.5 flex-wrap">
               <Calendar className="h-3.5 w-3.5 text-muted shrink-0" />
               <input
                 type="date"
                 value={fromDate}
                 onChange={(e) => setFromDate(e.target.value)}
                 className="rounded-lg border border-border bg-surface-muted px-2 py-1 text-xs text-foreground outline-none focus:border-primary"
+                title="From Date (dd/mm/yyyy)"
+                placeholder="dd/mm/yyyy"
               />
               <span className="text-muted text-[11px]">to</span>
               <input
@@ -584,15 +1146,33 @@ export function ExecutiveLedgerDrawer({
                 value={toDate}
                 onChange={(e) => setToDate(e.target.value)}
                 className="rounded-lg border border-border bg-surface-muted px-2 py-1 text-xs text-foreground outline-none focus:border-primary"
+                title="To Date (dd/mm/yyyy)"
+                placeholder="dd/mm/yyyy"
               />
-              {(fromDate || toDate) && (
+              <button
+                type="button"
+                onClick={handleApplyThisMonth}
+                className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer whitespace-nowrap ${isCurrentMonthActive
+                  ? "border-primary/40 bg-primary/10 text-primary font-bold"
+                  : "border-border bg-surface-muted text-muted hover:text-foreground hover:bg-card"
+                  }`}
+                title="Filter to current month"
+              >
+                This Month
+              </button>
+              <button
+                type="button"
+                onClick={handleApplyDateFilter}
+                className="rounded-lg bg-primary px-3 py-1 text-[11px] font-bold text-primary-foreground hover:bg-primary-hover active:scale-95 transition cursor-pointer whitespace-nowrap shadow-2xs"
+                title="Apply Date Filter and Query Ledger"
+              >
+                Filter
+              </button>
+              {(hasFiltered || fromDate || toDate || typeFilter !== "all") && (
                 <button
                   type="button"
-                  onClick={() => {
-                    setFromDate("");
-                    setToDate("");
-                  }}
-                  className="text-[11px] text-muted hover:text-foreground underline cursor-pointer"
+                  onClick={handleResetFilters}
+                  className="rounded-lg px-2 py-1 text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer"
                 >
                   Clear
                 </button>
@@ -602,7 +1182,81 @@ export function ExecutiveLedgerDrawer({
 
           {/* Ledger Entries List */}
           <div className="flex-1 overflow-y-auto p-4 space-y-3">
-            {isLoading ? (
+            {hasFiltered && entries.length > 0 && (
+              /* Table-level Toolbar with Downloads */
+              <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl border border-border bg-card">
+                <span className="text-xs font-bold text-foreground">
+                  Ledger Statement ({entries.length} {entries.length === 1 ? "entry" : "entries"})
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={handleDownloadPdf}
+                    disabled={downloadingPdf || isLoading}
+                    className="inline-flex items-center gap-1 rounded-lg border border-primary/30 bg-primary/10 px-2 py-1 text-[11px] font-bold text-primary hover:bg-primary/20 active:scale-95 transition cursor-pointer disabled:opacity-50"
+                    title="Download Statement PDF with Letterhead"
+                  >
+                    {downloadingPdf ? (
+                      <RefreshCw className="h-3 w-3 animate-spin text-primary" />
+                    ) : (
+                      <Download className="h-3 w-3 text-primary" />
+                    )}
+                    <span>PDF</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadExcel}
+                    disabled={downloadingExcel || isLoading}
+                    className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 active:scale-95 transition cursor-pointer disabled:opacity-50"
+                    title="Export to Excel (.xlsx)"
+                  >
+                    {downloadingExcel ? (
+                      <RefreshCw className="h-3 w-3 animate-spin text-emerald-600" />
+                    ) : (
+                      <FileSpreadsheet className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                    )}
+                    <span>Excel</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleDownloadCsv}
+                    disabled={downloadingCsv || isLoading}
+                    className="inline-flex items-center gap-1 rounded-lg border border-border bg-surface-muted px-2 py-1 text-[11px] font-bold text-foreground hover:bg-card active:scale-95 transition cursor-pointer disabled:opacity-50"
+                    title="Export to CSV"
+                  >
+                    {downloadingCsv ? (
+                      <RefreshCw className="h-3 w-3 animate-spin text-muted" />
+                    ) : (
+                      <FileText className="h-3 w-3 text-muted" />
+                    )}
+                    <span>CSV</span>
+                  </button>
+                </div>
+              </div>
+            )}
+            {!hasFiltered ? (
+              <div className="p-8 text-center space-y-3 bg-surface-muted/20 rounded-2xl border border-dashed border-border m-2">
+                <div className="mx-auto w-12 h-12 rounded-2xl bg-primary/10 flex items-center justify-center text-primary">
+                  <Calendar className="h-6 w-6" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-foreground">Select Date Filter to View Passbook</h3>
+                  <p className="text-xs text-muted mt-1 max-w-sm mx-auto">
+                    No data is queried yet for {currentUserName}. Select a date range (click <span className="font-semibold text-foreground">"This Month"</span> or choose dates) and click <span className="font-semibold text-foreground">"Filter"</span> to load transactions.
+                  </p>
+                </div>
+                <div className="pt-2 flex items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleApplyThisMonth}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary-hover active:scale-95 transition shadow-2xs cursor-pointer"
+                  >
+                    <Calendar className="h-3.5 w-3.5" />
+                    <span>View This Month</span>
+                  </button>
+                </div>
+              </div>
+            ) : isLoading ? (
               <div className="p-8 text-center text-xs text-muted">Loading ledger transactions…</div>
             ) : rawEntries.length === 0 ? (
               <div className="p-8 text-center space-y-3 bg-surface-muted/20 rounded-2xl border border-dashed border-border m-2">
@@ -612,7 +1266,7 @@ export function ExecutiveLedgerDrawer({
                 <div>
                   <h3 className="text-sm font-bold text-foreground">No Passbook Transactions Found</h3>
                   <p className="text-xs text-muted mt-1 max-w-sm mx-auto">
-                    {currentUserName} has no disbursed tour advances, approved expense claims, or settlement vouchers recorded yet.
+                    {currentUserName} has no disbursed tour advances, approved expense claims, or settlement vouchers recorded for the selected period.
                   </p>
                 </div>
 
@@ -648,6 +1302,7 @@ export function ExecutiveLedgerDrawer({
               entries.map((entry) => {
                 const eAny = entry as any;
                 const isAdvanceDisburse = entry.entry_type === "advance_disbursement" || eAny.type === "ADVANCE_DISBURSED";
+                const isAdvanceApproved = entry.entry_type === "advance_approved" || eAny.type === "ADVANCE_APPROVED";
                 const isAdvanceRefund = entry.entry_type === "advance_refund" || eAny.type === "ADVANCE_REFUND";
                 const isExpenseApproved = entry.entry_type === "expense_approved" || eAny.type === "EXPENSE_APPROVED";
                 const isExpenseSubmitted = entry.entry_type === "expense_submitted" || eAny.type === "EXPENSE_SUBMITTED";
@@ -658,7 +1313,32 @@ export function ExecutiveLedgerDrawer({
                 const itemTitle = entry.title || eAny.description || eAny.category || (isAdvanceRefund ? "Tour Advance Refund" : isAdvanceDisburse ? "Tour Advance Disbursed" : isExpenseDraft ? "Draft Claim" : isExpenseSubmitted ? "Submitted Claim" : isExpenseRejected ? "Rejected Claim" : "Ledger Entry");
                 const itemRef = entry.reference || eAny.reference_number || "—";
                 const itemAmount = entry.amount ?? (eAny.debit > 0 ? eAny.debit : eAny.credit) ?? 0;
-                const itemActor = entry.actor_name || (typeof eAny.approved_by === "object" ? eAny.approved_by?.name : undefined) || (typeof eAny.refunded_by === "object" ? eAny.refunded_by?.name : undefined) || (typeof eAny.disbursed_by === "object" ? eAny.disbursed_by?.name : undefined) || (typeof eAny.settled_by === "object" ? eAny.settled_by?.name : undefined);
+                const isItemExp =
+                  entry.entry_type?.startsWith("expense_") ||
+                  eAny.type?.startsWith("EXPENSE_") ||
+                  entry.claim_status != null;
+                const isItemAdv =
+                  entry.entry_type?.startsWith("advance_") ||
+                  eAny.type?.startsWith("ADVANCE_") ||
+                  entry.advance_status != null;
+
+                const isItemApproved =
+                  isExpenseApproved ||
+                  isAdvanceApproved ||
+                  isAdvanceDisburse ||
+                  entry.claim_status === "approved" ||
+                  entry.advance_status === "approved" ||
+                  entry.advance_status === "disbursed" ||
+                  (!isItemExp && !isItemAdv && isSettlement);
+
+                const itemActor = isItemApproved
+                  ? (typeof eAny.approved_by === "object" ? eAny.approved_by?.name : undefined) ||
+                  (typeof eAny.disbursed_by === "object" ? eAny.disbursed_by?.name : undefined) ||
+                  (typeof eAny.settled_by === "object" ? eAny.settled_by?.name : undefined) ||
+                  (typeof eAny.refunded_by === "object" ? eAny.refunded_by?.name : undefined) ||
+                  (entry.actor_name && !["Self", "Executive", "—", "-"].includes(entry.actor_name) ? entry.actor_name : undefined) ||
+                  (isExpenseApproved || isAdvanceApproved ? "Manager" : undefined)
+                  : undefined;
 
                 return (
                   <div
@@ -668,21 +1348,20 @@ export function ExecutiveLedgerDrawer({
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <div
-                          className={`rounded-lg p-2 ${
-                            isAdvanceDisburse
-                              ? "bg-purple-500/10 text-purple-600 dark:text-purple-400"
-                              : isAdvanceRefund
+                          className={`rounded-lg p-2 ${isAdvanceDisburse
+                            ? "bg-purple-500/10 text-purple-600 dark:text-purple-400"
+                            : isAdvanceRefund
                               ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
                               : isExpenseApproved
-                              ? "bg-sky-500/10 text-sky-600 dark:text-sky-400"
-                              : isExpenseSubmitted
-                              ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
-                              : isExpenseDraft
-                              ? "bg-slate-500/10 text-slate-600 dark:text-slate-400"
-                              : isExpenseRejected
-                              ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
-                              : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                          }`}
+                                ? "bg-sky-500/10 text-sky-600 dark:text-sky-400"
+                                : isExpenseSubmitted
+                                  ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                                  : isExpenseDraft
+                                    ? "bg-slate-500/10 text-slate-600 dark:text-slate-400"
+                                    : isExpenseRejected
+                                      ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                                      : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                            }`}
                         >
                           {isAdvanceDisburse ? (
                             <Wallet className="h-4 w-4" />
@@ -704,6 +1383,11 @@ export function ExecutiveLedgerDrawer({
                           <div className="text-xs font-bold text-foreground">{itemTitle}</div>
                           <div className="text-[11px] text-muted flex items-center gap-1.5 mt-0.5">
                             <span>{formatPlanDate(entry.date)}</span>
+                            {hasTimeComponent(entry.date) && (
+                              <span className="font-mono text-[10px]">
+                                {formatTimeWithSeconds(entry.date)}
+                              </span>
+                            )}
                             <span>•</span>
                             <span className="font-mono text-foreground">{itemRef}</span>
                           </div>
@@ -714,6 +1398,31 @@ export function ExecutiveLedgerDrawer({
                         <div className="text-xs font-extrabold text-foreground">
                           {formatCurrency(itemAmount)}
                         </div>
+                        {eAny.authorized_amount != null && (
+                          <div className="text-[10px] text-indigo-600 dark:text-indigo-400 font-medium">
+                            Auth: {formatCurrency(eAny.authorized_amount)}
+                            {eAny.authorized_by && typeof eAny.authorized_by === "object" && eAny.authorized_by.name ? (
+                              <span className="text-muted ml-1">by {eAny.authorized_by.name}</span>
+                            ) : null}
+                          </div>
+                        )}
+                        {eAny.claimed_amount != null && eAny.approved_amount != null && eAny.claimed_amount > eAny.approved_amount && (
+                          <div className="text-[10px] text-muted">
+                            Claimed: <s>{formatCurrency(eAny.claimed_amount)}</s>{" "}
+                            <span className="text-rose-500 font-semibold">(-{formatCurrency(eAny.claimed_amount - eAny.approved_amount)})</span>
+                          </div>
+                        )}
+                        {isAdvanceDisburse && eAny.requested_amount != null && eAny.approved_amount != null && eAny.requested_amount !== eAny.approved_amount && (
+                          <div className="text-[10px] text-muted">
+                            Req: <s>{formatCurrency(eAny.requested_amount)}</s>{" "}
+                            <span className="text-emerald-600 dark:text-emerald-400 font-semibold">Appr: {formatCurrency(eAny.approved_amount)}</span>
+                          </div>
+                        )}
+                        {eAny.is_amended && (
+                          <span className="inline-block px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-500/10 text-amber-600 border border-amber-500/20">
+                            Amended
+                          </span>
+                        )}
                         {itemActor && (
                           <div className="text-[10px] text-muted">by {itemActor}</div>
                         )}
@@ -733,15 +1442,15 @@ export function ExecutiveLedgerDrawer({
                       {/* Attachments if available */}
                       {((entry.attachment_details && entry.attachment_details.length > 0) ||
                         (entry.attachments && entry.attachments.length > 0)) && (
-                        <div className="pt-1.5 border-t border-border/40">
-                          <ExpenseAttachmentList
-                            attachments={entry.attachment_details || []}
-                            attachmentIds={entry.attachments || []}
-                            onPreview={openPreview}
-                            onDownload={downloadFile}
-                          />
-                        </div>
-                      )}
+                          <div className="pt-1.5 border-t border-border/40">
+                            <ExpenseAttachmentList
+                              attachments={entry.attachment_details || []}
+                              attachmentIds={entry.attachments || []}
+                              onPreview={openPreview}
+                              onDownload={downloadFile}
+                            />
+                          </div>
+                        )}
 
                       <div className="flex items-center justify-between pt-1 border-t border-border/50 text-[10px]">
                         <span className="text-muted">

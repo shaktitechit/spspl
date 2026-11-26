@@ -62,6 +62,26 @@ const tourAdvanceSchema = new mongoose.Schema(
       default: 'pending',
       index: true,
     },
+    approved_amount: {
+      type: Number,
+      min: 0,
+      default: null,
+    },
+    is_amended: { type: Boolean, default: false, index: true },
+    amendment_history: [
+      {
+        action: {
+          type: String,
+          enum: ['amount_amended', 'approval_revoked', 'status_reverted'],
+          default: 'amount_amended',
+        },
+        previous_approved_amount: { type: Number, default: null },
+        new_approved_amount: { type: Number, default: null },
+        amended_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        amended_at: { type: Date, default: Date.now },
+        reason: { type: String, trim: true },
+      },
+    ],
     approved_by: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',

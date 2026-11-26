@@ -5,7 +5,6 @@ import { CreditCard, Plus, Receipt, FileText, CheckCircle2, Banknote, RotateCcw 
 import { useExpensePageShell } from "@/components/expensePortal/shared/useExpensePageShell";
 import { ExpenseSettlementsTab } from "./ExpenseSettlementsTab";
 import { SettlementVoucherModal } from "@/components/expensePortal/finance/settlements/SettlementVoucherModal";
-import { SettleExpenseModal } from "@/components/expensePortal/finance/settlements/SettleExpenseModal";
 import { PaymentEntryModal } from "@/components/expensePortal/finance/settlements/PaymentEntryModal";
 import { AdvanceRefundModal } from "@/components/expensePortal/finance/disbursements/AdvanceRefundModal";
 
@@ -13,7 +12,6 @@ export function SettlementsPageView() {
   const shell = useExpensePageShell();
   const { isCurrentFinanceMode } = shell.roleCtx;
 
-  const [settleModalOpen, setSettleModalOpen] = useState<boolean>(false);
   const [paymentEntryModalOpen, setPaymentEntryModalOpen] = useState<boolean>(false);
   const [refundModalOpen, setRefundModalOpen] = useState<boolean>(false);
   const [selectedUserForModal, setSelectedUserForModal] = useState<{ _id: string; name: string; email?: string } | null>(null);
@@ -28,11 +26,10 @@ export function SettlementsPageView() {
               Payments &amp; Expense Settlements
             </h1>
             <span
-              className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${
-                isCurrentFinanceMode
+              className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${isCurrentFinanceMode
                   ? "bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-400 dark:border-indigo-800"
                   : "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-400 dark:border-emerald-800"
-              }`}
+                }`}
             >
               {isCurrentFinanceMode ? "Finance Execution Authority" : "Admin Settlement Audit"}
             </span>
@@ -76,22 +73,6 @@ export function SettlementsPageView() {
               <span>+ Record Refund</span>
             </button>
           )}
-
-          {/* Finance Action 3: Process Settlement */}
-          {shell.perms.canSettleClaims && (
-            <button
-              type="button"
-              onClick={() => {
-                const exec = shell.executiveOptions.find((e) => e.id === shell.selectedExecutive);
-                setSelectedUserForModal(exec ? { _id: exec.id, name: exec.name } : null);
-                setSettleModalOpen(true);
-              }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground hover:bg-primary-hover active:scale-95 transition shadow-xs cursor-pointer"
-            >
-              <Plus className="h-4 w-4" />
-              <span>+ Process Settlement</span>
-            </button>
-          )}
         </div>
       </div>
 
@@ -114,26 +95,6 @@ export function SettlementsPageView() {
           open={!!shell.selectedVoucherId}
           settlementId={shell.selectedVoucherId}
           onClose={() => shell.setSelectedVoucherId(null)}
-        />
-      )}
-
-      {/* Settle Expense Modal with user selection */}
-      {settleModalOpen && (
-        <SettleExpenseModal
-          open={settleModalOpen}
-          salesUser={selectedUserForModal}
-          userOptions={shell.executiveOptions}
-          sessionToken={shell.sessionToken}
-          onClose={() => {
-            setSettleModalOpen(false);
-            setSelectedUserForModal(null);
-            shell.refetchKpis();
-          }}
-          onSuccess={() => {
-            setSettleModalOpen(false);
-            setSelectedUserForModal(null);
-            shell.refetchKpis();
-          }}
         />
       )}
 

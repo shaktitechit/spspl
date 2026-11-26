@@ -284,20 +284,10 @@ function registerModels() {
         day_end: {
           completed_at: Date,
           from_email: { type: String, trim: true },
-          from_name: { type: String, trim: true },
           to_email: { type: String, trim: true },
           cc_emails: [{ type: String, trim: true }],
           subject: { type: String, trim: true },
           body_html: { type: String },
-          attachments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Attachment' }],
-        },
-        attachments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Attachment' }],
-        creation_mail: {
-          from_email: { type: String, trim: true },
-          from_name: { type: String, trim: true },
-          to_email: { type: String, trim: true },
-          cc_emails: [{ type: String, trim: true }],
-          subject: { type: String, trim: true },
           attachments: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Attachment' }],
         },
         deletedAt: { type: Date, default: null, index: true },
@@ -539,15 +529,6 @@ function registerModels() {
         in_progress_remarks: { type: String, trim: true },
         manager_remarks: { type: String, trim: true },
         rescheduled_date: Date,
-        is_from_previous_plan: { type: Boolean, default: false, index: true },
-        previous_work_plan: {
-          type: mongoose.Schema.Types.ObjectId,
-          ref: 'WorkPlan',
-          default: null,
-          index: true,
-        },
-        previous_plan_date: Date,
-        previous_sequence: Number,
         authority_remarks: [
           {
             remark: { type: String, required: true, trim: true },
@@ -635,7 +616,7 @@ function registerModels() {
   }
 
   // WorkPlanExpense schema
-  const WORK_PLAN_EXPENSE_STATUSES = ['draft', 'submitted', 'approved', 'rejected'];
+  const WORK_PLAN_EXPENSE_STATUSES = ['draft', 'submitted', 'authorized', 'approved', 'rejected'];
   const WORK_PLAN_EXPENSE_CATEGORIES = [
     'Travel',
     'Accommodation',
@@ -724,6 +705,43 @@ function registerModels() {
           default: 'draft',
           index: true,
         },
+        authorized_amount: { type: Number, min: 0, default: null },
+        authorized_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+        authorized_at: Date,
+        is_authorization_amended: { type: Boolean, default: false },
+        authorization_amendment_history: [
+          {
+            action: {
+              type: String,
+              enum: ['amount_amended', 'authorization_revoked', 'status_reverted', 'approval_revoked'],
+              default: 'amount_amended',
+            },
+            previous_status: { type: String, default: null },
+            previous_approved_amount: { type: Number, default: null },
+            previous_authorized_amount: { type: Number, default: null },
+            new_authorized_amount: { type: Number, default: null },
+            revoked_admin_approval: { type: Boolean, default: false },
+            amended_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+            amended_at: { type: Date, default: Date.now },
+            reason: { type: String, trim: true },
+          },
+        ],
+        approved_amount: { type: Number, min: 0, default: null },
+        is_amended: { type: Boolean, default: false, index: true },
+        amendment_history: [
+          {
+            action: {
+              type: String,
+              enum: ['amount_amended', 'approval_revoked', 'status_reverted'],
+              default: 'amount_amended',
+            },
+            previous_approved_amount: { type: Number, default: null },
+            new_approved_amount: { type: Number, default: null },
+            amended_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+            amended_at: { type: Date, default: Date.now },
+            reason: { type: String, trim: true },
+          },
+        ],
         approved_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
         approved_at: Date,
         rejection_reason: { type: String, trim: true },
@@ -1179,12 +1197,6 @@ function registerModels() {
     mongoose.model('UserVisitTemplate', userVisitTemplateSchema);
   }
 
-  // WorkPlannerPortalSettings schema (global policies, rules, cutoff times, allowances)
-  if (!mongoose.models.WorkPlannerPortalSettings) {
-    const workPlannerPortalSettingsSchema = require('../models/WorkPlannerPortalSettings');
-    mongoose.model('WorkPlannerPortalSettings', workPlannerPortalSettingsSchema);
-  }
-
   // WorkPlannerReportingEdge — who reports to whom (executive→manager, manager→admin)
   if (!mongoose.models.WorkPlannerReportingEdge) {
     const reportingEdgeSchema = new mongoose.Schema(
@@ -1334,7 +1346,6 @@ function registerModels() {
     UserWorkPlannerSettings: mongoose.model('UserWorkPlannerSettings'),
     UserTaskCatalog: mongoose.model('UserTaskCatalog'),
     UserVisitTemplate: mongoose.model('UserVisitTemplate'),
-    WorkPlannerPortalSettings: mongoose.model('WorkPlannerPortalSettings'),
     UserEmailPreference: mongoose.model('UserEmailPreference'),
     WorkPlannerReportingEdge: mongoose.model('WorkPlannerReportingEdge'),
     WorkPlanAnalyticsCache: mongoose.model('WorkPlanAnalyticsCache'),

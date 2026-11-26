@@ -68,6 +68,8 @@ import {
   formatDiscussionMethod,
   formatPlanDate,
   formatTime,
+  hasTimeComponent,
+  formatTimeWithSeconds,
   planActivityLabel,
   planIdOf,
   renderPlanStatusBadge,
@@ -1344,7 +1346,12 @@ export function UserSpecificDetailsPage({
                     passbookData.entries.map((e: any, idx: number) => (
                       <tr key={e._id || e.id || idx} className="hover:bg-surface-muted/50 transition">
                         <td className="px-4 py-3 whitespace-nowrap font-medium text-foreground">
-                          {formatPlanDate(e.date || e.createdAt)}
+                          <div>{formatPlanDate(e.date || e.createdAt)}</div>
+                          {hasTimeComponent(e.date || e.createdAt) && (
+                            <div className="text-[10px] text-muted font-mono font-normal">
+                              {formatTimeWithSeconds(e.date || e.createdAt)}
+                            </div>
+                          )}
                         </td>
                         <td className="px-4 py-3 whitespace-nowrap">
                           <span

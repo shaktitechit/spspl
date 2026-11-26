@@ -430,10 +430,14 @@ export const workPlannerApiSlice = baseApi.injectEndpoints({
       }),
       invalidatesTags: (_result, _error, { planId }) => [{ type: "WorkPlan", id: planId }, "Expense", "WorkPlannerStats"],
     }),
-    approveExpense: builder.mutation<WorkPlanRecord, { planId: string; expenseId: string }>({
-      query: ({ planId, expenseId }) => ({
+    approveExpense: builder.mutation<
+      WorkPlanRecord,
+      { planId: string; expenseId: string; approved_amount?: number; remarks?: string }
+    >({
+      query: ({ planId, expenseId, approved_amount, remarks }) => ({
         url: `${WORK_PLANNER_SERVICE_URL}/api/work-planner/${planId}/expenses/${expenseId}/approve`,
         method: "POST",
+        body: { approved_amount, remarks },
       }),
       invalidatesTags: (_result, _error, { planId }) => [{ type: "WorkPlan", id: planId }, "Expense", "WorkPlannerStats"],
     }),
@@ -555,10 +559,14 @@ export const workPlannerApiSlice = baseApi.injectEndpoints({
       }),
       invalidatesTags: ["TourAdvance", "ExecutiveBalance", "ExecutivePassbook", "WorkPlannerStats"],
     }),
-    approveTourAdvance: builder.mutation<WorkPlanTourAdvanceRecord, { advanceId: string }>({
-      query: ({ advanceId }) => ({
+    approveTourAdvance: builder.mutation<
+      WorkPlanTourAdvanceRecord,
+      { advanceId: string; approved_amount?: number; remarks?: string }
+    >({
+      query: ({ advanceId, approved_amount, remarks }) => ({
         url: `${WORK_PLANNER_SERVICE_URL}/api/work-planner/expenses/advances/${advanceId}/approve`,
         method: "POST",
+        body: { approved_amount, remarks },
       }),
       invalidatesTags: (_result, _error, { advanceId }) => [
         { type: "TourAdvance", id: advanceId },
@@ -867,9 +875,8 @@ export const workPlannerApiSlice = baseApi.injectEndpoints({
         const subordinateId = typeof arg === "string" ? arg : arg.subordinateId;
         const managerId = typeof arg === "object" ? arg.managerId : undefined;
         return {
-          url: `${WORK_PLANNER_SERVICE_URL}/api/work-planner/team/edges/${subordinateId}${
-            managerId ? `?manager=${encodeURIComponent(managerId)}` : ""
-          }`,
+          url: `${WORK_PLANNER_SERVICE_URL}/api/work-planner/team/edges/${subordinateId}${managerId ? `?manager=${encodeURIComponent(managerId)}` : ""
+            }`,
           method: "DELETE",
         };
       },
@@ -1069,9 +1076,9 @@ export const workPlannerApiSlice = baseApi.injectEndpoints({
       providesTags: (result) =>
         result
           ? [
-              ...result.map(({ _id, id }) => ({ type: "UserNotes" as const, id: _id || id })),
-              { type: "UserNotes", id: "LIST" },
-            ]
+            ...result.map(({ _id, id }) => ({ type: "UserNotes" as const, id: _id || id })),
+            { type: "UserNotes", id: "LIST" },
+          ]
           : [{ type: "UserNotes", id: "LIST" }],
     }),
     getNotesKpis: builder.query<UserNoteKpis, void>({

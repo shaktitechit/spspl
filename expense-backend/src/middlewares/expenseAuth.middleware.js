@@ -19,6 +19,8 @@ const EXPENSE_PORTAL_CODES = Object.freeze([
 const VALID_EXPENSE_ROLES = Object.freeze([
   'admin',
   'finance',
+  'manager',
+  'coordinator',
   'super_admin',
   'superadmin',
 ]);
@@ -73,7 +75,8 @@ function isGlobalSuperAdmin(user) {
 
 /**
  * Extracts normalized access roles assigned to the user for the Expense Portal.
- * Returns empty array if user is not assigned to the Expense Portal.
+ * Considers ONLY the roles that are explicitly inside the expense portal entry array.
+ * Global roles, global departments, and other portals are NOT considered.
  */
 function getExpensePortalRoles(user) {
   if (!user) return [];
@@ -90,28 +93,29 @@ function getExpensePortalRoles(user) {
 
   const normalized = rawRoles
     .map(normalize)
-    .filter((r) => VALID_EXPENSE_ROLES.includes(r));
+    .filter(Boolean);
 
-  // If super admin is assigned to expense portal, grant full admin & finance permissions
-  if (
-    isGlobalSuperAdmin(user) ||
-    normalized.includes('super_admin') ||
-    normalized.includes('superadmin')
-  ) {
-    return Array.from(new Set([...normalized, 'admin', 'finance']));
-  }
+  const matched = new Set();
+  normalized.forEach((r) => {
+    if (r === 'super_admin' || r === 'superadmin') {
+      matched.add('admin');
+      matched.add('finance');
+      matched.add('manager');
+      matched.add('coordinator');
+    } else if (VALID_EXPENSE_ROLES.includes(r)) {
+      matched.add(r);
+    }
+  });
 
-  return normalized;
+  return Array.from(matched);
 }
 
 /**
  * Checks if user has explicit access to the expense portal.
- * Only users assigned to the expense portal with valid roles can access.
+ * Only users assigned to the expense portal (or elevated in work_planner) with valid roles can access.
  */
 function hasExpensePortalAccess(user) {
   if (!user) return false;
-  const entry = getExpensePortalEntry(user);
-  if (!entry) return false;
   return getExpensePortalRoles(user).length > 0;
 }
 
@@ -123,6 +127,37 @@ function isExpenseAdmin(user) {
   if (!hasExpensePortalAccess(user)) return false;
   const roles = getExpensePortalRoles(user);
   return roles.includes('admin') || roles.includes('super_admin') || roles.includes('superadmin');
+}
+
+/**
+ * Checks if user has manager role on the expense portal.
+ */
+function isExpenseManager(user) {
+  if (!user) return false;
+  if (!hasExpensePortalAccess(user)) return false;
+  if (isExpenseAdmin(user)) return true;
+  const roles = getExpensePortalRoles(user);
+  return roles.includes('manager');
+}
+
+/**
+ * Checks if user has coordinator role on the expense portal.
+ */
+function isExpenseCoordinator(user) {
+  if (!user) return false;
+  if (!hasExpensePortalAccess(user)) return false;
+  if (isExpenseManager(user)) return true;
+  const roles = getExpensePortalRoles(user);
+  return roles.includes('coordinator');
+}
+
+/**
+ * Checks if user has elevated role (admin, manager, or coordinator).
+ */
+function isExpenseElevated(user) {
+  if (!user) return false;
+  if (!hasExpensePortalAccess(user)) return false;
+  return isExpenseAdmin(user) || isExpenseManager(user) || isExpenseCoordinator(user);
 }
 
 /**
@@ -141,10 +176,16 @@ function isExpenseFinance(user) {
  */
 function isSuperAdminBypass(user) {
   if (!user) return false;
-  if (!hasExpensePortalAccess(user)) return false;
-  if (isGlobalSuperAdmin(user)) return true;
-  const roles = getExpensePortalRoles(user);
-  return roles.includes('super_admin') || roles.includes('superadmin');
+  const entry = getExpensePortalEntry(user);
+  if (!entry) return false;
+  const rawRoles = Array.isArray(entry.access_roles)
+    ? entry.access_roles
+    : entry.access_role
+    ? [entry.access_role]
+    : Array.isArray(entry.roles)
+    ? entry.roles
+    : [];
+  return rawRoles.some((r) => ['super_admin', 'superadmin'].includes(normalize(r)));
 }
 
 /**
@@ -233,15 +274,60 @@ function requireExpenseRole(...allowedRoles) {
   };
 }
 
+/**
+ * Middleware: Requires elevated role (Admin, Manager, Coordinator) in Expense Portal.
+ */
+function requireExpenseElevated(req, res, next) {
+  if (!req.user) {
+    return next(new ApiError(401, 'Authentication required'));
+  }
+  if (!isExpenseElevated(req.user)) {
+    return next(new ApiError(403, 'Access denied: Elevated role (Admin, Manager, or Coordinator) required'));
+  }
+  next();
+}
+
+/**
+ * Middleware: Requires Manager or Admin role in Expense Portal.
+ */
+function requireExpenseManager(req, res, next) {
+  if (!req.user) {
+    return next(new ApiError(401, 'Authentication required'));
+  }
+  if (!isExpenseManager(req.user)) {
+    return next(new ApiError(403, 'Access denied: Manager or Admin role required'));
+  }
+  next();
+}
+
+/**
+ * Middleware: Requires Coordinator, Manager, or Admin role in Expense Portal.
+ */
+function requireExpenseCoordinator(req, res, next) {
+  if (!req.user) {
+    return next(new ApiError(401, 'Authentication required'));
+  }
+  if (!isExpenseCoordinator(req.user)) {
+    return next(new ApiError(403, 'Access denied: Coordinator role required'));
+  }
+  next();
+}
+
 module.exports = {
   isSuperAdminBypass,
   getExpensePortalEntry,
   getExpensePortalRoles,
   isExpenseAdmin,
+  isExpenseManager,
+  isExpenseCoordinator,
+  isExpenseElevated,
   isExpenseFinance,
   hasExpensePortalAccess,
   requireExpensePortalAccess,
   requireExpenseAdmin,
+  requireExpenseManager,
+  requireExpenseCoordinator,
+  requireExpenseElevated,
   requireExpenseFinance,
   requireExpenseRole,
 };

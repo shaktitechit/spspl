@@ -228,7 +228,7 @@ exports.submitExpense = asyncHandler(async (req, res) => {
 exports.approveExpense = asyncHandler(async (req, res) => {
   res.json({
     success: true,
-    data: await service.approveExpense(req.params.id, req.params.expenseId, req.user),
+    data: await service.approveExpense(req.params.id, req.params.expenseId, req.body, req.user),
   });
 });
 
@@ -255,7 +255,7 @@ exports.submitAllExpenses = asyncHandler(async (req, res) => {
 exports.approveAllExpenses = asyncHandler(async (req, res) => {
   res.json({
     success: true,
-    data: await service.approveAllExpenses(req.params.id, req.user),
+    data: await service.approveAllExpenses(req.params.id, req.body, req.user),
   });
 });
 

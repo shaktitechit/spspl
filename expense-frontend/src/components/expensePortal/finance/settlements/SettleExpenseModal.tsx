@@ -157,9 +157,9 @@ export function SettleExpenseModal({
     return availableClaims
       .filter((c) => selectedClaimIds.includes(c._id || c.id || ""))
       .reduce((sum, c) => {
-        const amt = c.amount || 0;
+        const effectiveAmt = c.approved_amount != null ? c.approved_amount : (c.amount || 0);
         const settledAmt = c.settled_amount || 0;
-        return sum + Math.max(0, amt - settledAmt);
+        return sum + Math.max(0, effectiveAmt - settledAmt);
       }, 0);
   }, [availableClaims, selectedClaimIds]);
 
@@ -402,7 +402,8 @@ export function SettleExpenseModal({
                   {availableClaims.map((claim) => {
                     const claimId = claim._id || claim.id || "";
                     const isChecked = selectedClaimIds.includes(claimId);
-                    const netClaimAmt = (claim.amount || 0) - (claim.settled_amount || 0);
+                    const effectiveAmt = claim.approved_amount != null ? claim.approved_amount : (claim.amount || 0);
+                    const netClaimAmt = effectiveAmt - (claim.settled_amount || 0);
 
                     return (
                       <label
@@ -423,6 +424,11 @@ export function SettleExpenseModal({
                             </div>
                             <div className="text-[11px] text-muted">
                               {formatPlanDate(claim.expense_date)} • {claim.description || "Field visit expense"}
+                              {claim.approved_amount != null && claim.approved_amount !== claim.amount && (
+                                <span className="text-amber-600 dark:text-amber-400 font-medium ml-1">
+                                  (Claimed: {formatCurrency(claim.amount)})
+                                </span>
+                              )}
                             </div>
                           </div>
                         </div>

@@ -40,7 +40,8 @@ export function AdvanceDisburseModal({ advance, open, onClose, onSuccess, sessio
 
   useEffect(() => {
     if (open && !prevOpenRef.current && advance) {
-      setDisbursedAmount(String(advance.amount || ""));
+      const initialAmount = advance.approved_amount != null ? advance.approved_amount : advance.amount;
+      setDisbursedAmount(String(initialAmount || ""));
       setPaymentMethod("bank_transfer");
       setTransactionRef("");
       setBankName("");
@@ -48,7 +49,7 @@ export function AdvanceDisburseModal({ advance, open, onClose, onSuccess, sessio
       setAttachments([]);
     }
     prevOpenRef.current = open;
-  }, [open, advId]);
+  }, [open, advId, advance]);
 
   if (!open || !advance) return null;
 
@@ -118,8 +119,14 @@ export function AdvanceDisburseModal({ advance, open, onClose, onSuccess, sessio
           {/* Info Banner */}
           <div className="bg-surface-muted/60 px-5 py-3 border-b border-border flex items-center justify-between text-xs">
             <div>
-              <span className="text-muted">Requested Amount:</span>{" "}
-              <span className="font-bold text-foreground">{formatCurrency(advance.amount)}</span>
+              <span className="text-muted">Requested:</span>{" "}
+              <span className="font-semibold text-foreground">{formatCurrency(advance.amount)}</span>
+            </div>
+            <div>
+              <span className="text-muted">Sanctioned:</span>{" "}
+              <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                {formatCurrency(advance.approved_amount != null ? advance.approved_amount : advance.amount)}
+              </span>
             </div>
             <div>
               <span className="text-muted">Request Date:</span>{" "}

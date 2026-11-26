@@ -12,6 +12,7 @@ import type {
   ExecutivePassbookData,
   ExpenseKpiSummaryData,
   WorkPlannerUserFinancialItem,
+  MonthlyExpenseAnalyticsData,
 } from "@/types/expense";
 
 export function getExpenseApiBase(): string {
@@ -112,15 +113,38 @@ export const expenseApiSlice = baseApi.injectEndpoints({
       providesTags: ["WorkPlannerTeam"],
     }),
 
-    // 2. High-level KPI Summary
-    getExpenseKpis: builder.query<ExpenseKpiSummaryData, { from_date?: string; to_date?: string; sales_user?: string } | void>({
+    // 2. High-level KPI Summary & Analytics
+    getExpenseKpis: builder.query<
+      ExpenseKpiSummaryData,
+      { from_date?: string; to_date?: string; sales_user?: string; year?: string | number; month?: string | number; scope?: string } | void
+    >({
       query: (params) => {
         const q = new URLSearchParams();
         if (params?.from_date) q.set("from_date", params.from_date);
         if (params?.to_date) q.set("to_date", params.to_date);
         if (params?.sales_user && params.sales_user !== "all") q.set("sales_user", params.sales_user);
+        if (params?.year && params.year !== "all") q.set("year", String(params.year));
+        if (params?.month && params.month !== "all") q.set("month", String(params.month));
+        if (params?.scope) q.set("scope", params.scope);
         return {
           url: `${API_BASE}/api/expenses/kpi-summary?${q.toString()}`,
+        };
+      },
+      transformResponse: (res: any) => res?.data || res,
+      providesTags: ["WorkPlanExpense", "TourAdvance", "ExpenseSettlement"],
+    }),
+
+    getMonthlyExpenseAnalytics: builder.query<
+      MonthlyExpenseAnalyticsData,
+      { year?: number | string; scope?: string; sales_user?: string } | void
+    >({
+      query: (params) => {
+        const q = new URLSearchParams();
+        if (params?.year && params.year !== "all") q.set("year", String(params.year));
+        if (params?.scope) q.set("scope", params.scope);
+        if (params?.sales_user && params.sales_user !== "all") q.set("sales_user", params.sales_user);
+        return {
+          url: `${API_BASE}/api/expenses/analytics/monthly?${q.toString()}`,
         };
       },
       transformResponse: (res: any) => res?.data || res,
@@ -186,11 +210,60 @@ export const expenseApiSlice = baseApi.injectEndpoints({
       invalidatesTags: ["WorkPlanExpense"],
     }),
 
-    approveExpense: builder.mutation<ExpenseRecord, { planId?: string; expenseId: string; remarks?: string }>({
-      query: ({ expenseId, remarks }) => ({
+    authorizeExpense: builder.mutation<
+      ExpenseRecord,
+      { expenseId: string; authorized_amount?: number; remarks?: string }
+    >({
+      query: ({ expenseId, authorized_amount, remarks }) => ({
+        url: `${API_BASE}/api/expenses/claims/${expenseId}/authorize`,
+        method: "POST",
+        body: { authorized_amount, remarks },
+      }),
+      invalidatesTags: ["WorkPlanExpense", "WorkPlannerTeam"],
+    }),
+
+    amendExpenseAuthorization: builder.mutation<
+      ExpenseRecord,
+      {
+        expenseId: string;
+        authorized_amount?: number;
+        remarks?: string;
+        reason?: string;
+        revert_to_submitted?: boolean;
+      }
+    >({
+      query: ({ expenseId, ...body }) => ({
+        url: `${API_BASE}/api/expenses/claims/${expenseId}/amend-authorization`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["WorkPlanExpense", "WorkPlannerTeam"],
+    }),
+
+    approveExpense: builder.mutation<ExpenseRecord, { planId?: string; expenseId: string; approved_amount?: number; remarks?: string }>({
+      query: ({ expenseId, approved_amount, remarks }) => ({
         url: `${API_BASE}/api/expenses/claims/${expenseId}/approve`,
         method: "POST",
-        body: { remarks },
+        body: { approved_amount, remarks },
+      }),
+      invalidatesTags: ["WorkPlanExpense", "TourAdvance", "ExpenseSettlement", "WorkPlannerTeam"],
+    }),
+
+    amendExpenseApproval: builder.mutation<
+      ExpenseRecord,
+      {
+        expenseId: string;
+        approved_amount?: number;
+        remarks?: string;
+        reason?: string;
+        revert_to_authorized?: boolean;
+        revert_to_submitted?: boolean;
+      }
+    >({
+      query: ({ expenseId, ...body }) => ({
+        url: `${API_BASE}/api/expenses/claims/${expenseId}/amend-approval`,
+        method: "POST",
+        body,
       }),
       invalidatesTags: ["WorkPlanExpense", "TourAdvance", "ExpenseSettlement", "WorkPlannerTeam"],
     }),
@@ -308,10 +381,11 @@ export const expenseApiSlice = baseApi.injectEndpoints({
       invalidatesTags: ["TourAdvance", "WorkPlannerTeam"],
     }),
 
-    approveTourAdvance: builder.mutation<TourAdvanceRecord, { advanceId: string }>({
-      query: ({ advanceId }) => ({
+    approveTourAdvance: builder.mutation<TourAdvanceRecord, { advanceId: string; approved_amount?: number; remarks?: string; notes?: string }>({
+      query: ({ advanceId, approved_amount, remarks, notes }) => ({
         url: `${API_BASE}/api/expenses/advances/${advanceId}/approve`,
         method: "POST",
+        body: { approved_amount, remarks, notes },
       }),
       invalidatesTags: ["TourAdvance", "WorkPlannerTeam"],
     }),
@@ -382,10 +456,37 @@ export const expenseApiSlice = baseApi.injectEndpoints({
     }),
 
     // 5. Balances & Ledgers
-    getExecutiveBalances: builder.query<{ total: number; data: ExecutiveBalanceItem[] }, { sales_user?: string } | void>({
+    getExecutiveBalances: builder.query<
+      { total: number; data: ExecutiveBalanceItem[] },
+      {
+        sales_user?: string;
+        user_id?: string;
+        elevated?: boolean | string;
+        page?: number;
+        limit?: number;
+        from_date?: string;
+        to_date?: string;
+        year?: string | number;
+        month?: string | number;
+        search?: string;
+        q?: string;
+        scope?: string;
+      } | void
+    >({
       query: (params) => {
         const q = new URLSearchParams();
         if (params?.sales_user && params.sales_user !== "all") q.set("sales_user", params.sales_user);
+        if (params?.user_id && params.user_id !== "all") q.set("user_id", params.user_id);
+        if (params?.elevated !== undefined) q.set("elevated", String(params.elevated));
+        if (params?.page) q.set("page", String(params.page));
+        if (params?.limit) q.set("limit", String(params.limit));
+        if (params?.from_date) q.set("from_date", params.from_date);
+        if (params?.to_date) q.set("to_date", params.to_date);
+        if (params?.year && params.year !== "all") q.set("year", String(params.year));
+        if (params?.month && params.month !== "all") q.set("month", String(params.month));
+        const search = params?.search || params?.q;
+        if (search) q.set("search", search);
+        if (params?.scope) q.set("scope", params.scope);
         return {
           url: `${API_BASE}/api/expenses/balances?${q.toString()}`,
         };
@@ -521,6 +622,66 @@ export const expenseApiSlice = baseApi.injectEndpoints({
       }),
       transformResponse: (res: any) => res?.data || res,
     }),
+
+    // 8. Team Hierarchy & Reporting Edges (shared with Work Planner)
+    getTeamTree: builder.query<any, void>({
+      query: () => ({
+        url: `${API_BASE}/api/expenses/team/tree`,
+      }),
+      transformResponse: (res: any) => res?.data || res,
+      providesTags: ["WorkPlannerTeam"],
+    }),
+
+    getMyTeam: builder.query<any, void>({
+      query: () => ({
+        url: `${API_BASE}/api/expenses/team/my-team`,
+      }),
+      transformResponse: (res: any) => res?.data || res,
+      providesTags: ["WorkPlannerTeam"],
+    }),
+
+    getTeamMembers: builder.query<any, void>({
+      query: () => ({
+        url: `${API_BASE}/api/expenses/team/members`,
+      }),
+      transformResponse: (res: any) => res?.data || res,
+      providesTags: ["WorkPlannerTeam"],
+    }),
+
+    getTeamEdges: builder.query<any, void>({
+      query: () => ({
+        url: `${API_BASE}/api/expenses/team/edges`,
+      }),
+      transformResponse: (res: any) => res?.data || res,
+      providesTags: ["WorkPlannerTeam"],
+    }),
+
+    upsertTeamEdge: builder.mutation<
+      any,
+      { subordinate?: string; manager?: string; subordinateId?: string; managerId?: string }
+    >({
+      query: (body) => ({
+        url: `${API_BASE}/api/expenses/team/edges`,
+        method: "PUT",
+        body: {
+          subordinate: body.subordinate || body.subordinateId,
+          manager: body.manager || body.managerId,
+          subordinateId: body.subordinateId || body.subordinate,
+          managerId: body.managerId || body.manager,
+        },
+      }),
+      invalidatesTags: ["WorkPlannerTeam", "WorkPlanExpense"],
+    }),
+
+    removeTeamEdge: builder.mutation<any, { subordinateId: string; managerId?: string }>({
+      query: ({ subordinateId, managerId }) => ({
+        url: managerId
+          ? `${API_BASE}/api/expenses/team/edges/${subordinateId}/${managerId}`
+          : `${API_BASE}/api/expenses/team/edges/${subordinateId}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: ["WorkPlannerTeam", "WorkPlanExpense"],
+    }),
   }),
 });
 
@@ -529,11 +690,16 @@ export const {
   useLazyGetWorkPlannerUsersQuery,
   useGetExpenseKpisQuery,
   useLazyGetExpenseKpisQuery,
+  useGetMonthlyExpenseAnalyticsQuery,
+  useLazyGetMonthlyExpenseAnalyticsQuery,
   useGetExpensesQuery,
   useLazyGetExpensesQuery,
   useGetExpenseByIdQuery,
   useCreateExpenseMutation,
+  useAuthorizeExpenseMutation,
+  useAmendExpenseAuthorizationMutation,
   useApproveExpenseMutation,
+  useAmendExpenseApprovalMutation,
   useBulkApproveExpensesMutation,
   useRejectExpenseMutation,
   useAddExpenseAuthorityRemarkMutation,
@@ -556,13 +722,20 @@ export const {
   useRecordPaymentEntryMutation,
   useGetActivePaymentEntriesQuery,
   useUploadExpenseFileMutation,
+  useGetTeamTreeQuery,
+  useLazyGetTeamTreeQuery,
+  useGetMyTeamQuery,
+  useLazyGetMyTeamQuery,
+  useGetTeamMembersQuery,
+  useLazyGetTeamMembersQuery,
+  useGetTeamEdgesQuery,
+  useLazyGetTeamEdgesQuery,
+  useUpsertTeamEdgeMutation,
+  useRemoveTeamEdgeMutation,
 } = expenseApiSlice;
 
 // Compatibility aliases
-export const useGetMyTeamQuery = useGetWorkPlannerUsersQuery;
-export const useLazyGetMyTeamQuery = useLazyGetWorkPlannerUsersQuery;
-export const useGetTeamTreeQuery = useGetWorkPlannerUsersQuery;
-export const useGetMyTeamTreeQuery = useGetWorkPlannerUsersQuery;
+export const useGetMyTeamTreeQuery = useGetTeamTreeQuery;
 export const useIssueDirectTourAdvanceMutation = useCreateTourAdvanceMutation;
 export const useUploadExpenseReceiptMutation = useUploadExpenseFileMutation;
 export const useUploadExpenseAttachmentMutation = useUploadExpenseFileMutation;

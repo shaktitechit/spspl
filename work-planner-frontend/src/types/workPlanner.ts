@@ -28,6 +28,7 @@ export type WorkPlanVisitPartyType =
 export type WorkPlanExpenseStatus =
   | "draft"
   | "submitted"
+  | "authorized"
   | "approved"
   | "rejected";
 
@@ -107,13 +108,25 @@ export interface WorkPlanDaySummary {
   status?: WorkPlanStatus | string;
   remarks?: string;
   sales_user?:
-    | string
-    | {
-        _id?: string;
-        name?: string;
-        email?: string;
-        department?: string;
-      };
+  | string
+  | {
+    _id?: string;
+    name?: string;
+    email?: string;
+    department?: string;
+  };
+}
+
+export type ExpenseAmendmentAction = "amount_amended" | "approval_revoked" | "status_reverted";
+
+export interface ExpenseAmendmentRecord {
+  _id?: string;
+  action: ExpenseAmendmentAction;
+  previous_approved_amount?: number | null;
+  new_approved_amount?: number | null;
+  amended_by?: { _id?: string; name?: string; email?: string } | string;
+  amended_at?: string;
+  reason: string;
 }
 
 export type WorkPlanExpenseRecord = {
@@ -121,16 +134,16 @@ export type WorkPlanExpenseRecord = {
   id?: string;
   work_plan?: string | WorkPlanDaySummary;
   work_plan_visit?:
-    | string
-    | {
-        _id?: string;
-        id?: string;
-        sequence?: number;
-        party_type?: string;
-        party_name?: string;
-        contact_person?: string;
-        party?: { _id?: string; party_name?: string };
-      };
+  | string
+  | {
+    _id?: string;
+    id?: string;
+    sequence?: number;
+    party_type?: string;
+    party_name?: string;
+    contact_person?: string;
+    party?: { _id?: string; party_name?: string };
+  };
   work_plan_id?: string;
   sales_user?: string | { _id?: string; name?: string; email?: string };
   expense_date: string;
@@ -152,6 +165,13 @@ export type WorkPlanExpenseRecord = {
   start_reading_image?: WorkPlanExpenseAttachment | string | null;
   end_reading_image?: WorkPlanExpenseAttachment | string | null;
   status: WorkPlanExpenseStatus;
+  authorized_amount?: number | null;
+  authorized_by?: { _id?: string; name?: string; email?: string } | string;
+  authorized_at?: string;
+  is_authorization_amended?: boolean;
+  approved_amount?: number | null;
+  is_amended?: boolean;
+  amendment_history?: ExpenseAmendmentRecord[];
   settled_amount?: number;
   settlement_status?: "unsettled" | "partially_settled" | "settled";
   settlement_id?: string;
@@ -209,6 +229,9 @@ export type WorkPlanTourAdvanceRecord = {
   purpose: string;
   notes?: string;
   status: TourAdvanceStatus;
+  approved_amount?: number | null;
+  is_amended?: boolean;
+  amendment_history?: ExpenseAmendmentRecord[];
   approved_by?: { _id: string; name: string; email?: string } | string;
   approved_at?: string;
   rejection_reason?: string;
@@ -301,17 +324,18 @@ export type PassbookLedgerEntry = {
   expense_id?: string;
   advance_id?: string;
   entry_type:
-    | "advance_requested"
-    | "advance_approved"
-    | "advance_disbursement"
-    | "advance_refund"
-    | "advance_rejected"
-    | "expense_approved"
-    | "expense_submitted"
-    | "expense_rejected"
-    | "expense_draft"
-    | "settlement_voucher"
-    | "payment_entry";
+  | "advance_requested"
+  | "advance_approved"
+  | "advance_disbursement"
+  | "advance_refund"
+  | "advance_rejected"
+  | "expense_authorized"
+  | "expense_approved"
+  | "expense_submitted"
+  | "expense_rejected"
+  | "expense_draft"
+  | "settlement_voucher"
+  | "payment_entry";
   claim_status?: string;
   advance_status?: string;
   category?: string;
@@ -322,6 +346,15 @@ export type PassbookLedgerEntry = {
   reference: string;
   title: string;
   amount: number;
+  requested_amount?: number;
+  authorized_amount?: number | null;
+  authorized_at?: string;
+  is_authorization_amended?: boolean;
+  approved_amount?: number;
+  claimed_amount?: number;
+  disallowed_amount?: number;
+  disbursed_amount?: number;
+  is_amended?: boolean;
   advance_deduction_amount?: number;
   payment_entry_deduction_amount?: number;
   direct_payment_amount?: number;
@@ -335,6 +368,11 @@ export type PassbookLedgerEntry = {
   payment_method?: string;
   transaction_reference?: string;
   actor_name?: string;
+  approved_by?: string | { _id: string; name: string; email?: string } | any;
+  authorized_by?: string | { _id: string; name: string; email?: string } | any;
+  settled_by?: string | { _id: string; name: string; email?: string } | any;
+  disbursed_by?: string | { _id: string; name: string; email?: string } | any;
+  refunded_by?: string | { _id: string; name: string; email?: string } | any;
   details?: string;
   rejection_reason?: string;
   remarks?: string;
@@ -471,33 +509,33 @@ export type WorkPlanVisitRecord = {
   id?: string;
   work_plan?: string;
   sales_user?:
-    | string
-    | {
-        _id?: string;
-        id?: string;
-        name?: string;
-        email?: string;
-        department?: string;
-      };
+  | string
+  | {
+    _id?: string;
+    id?: string;
+    name?: string;
+    email?: string;
+    department?: string;
+  };
   plan_date?: string;
   sequence: number;
   party_type?: WorkPlanVisitPartyType;
   party?:
-    | string
-    | {
-        _id?: string;
-        party_name?: string;
-        mobile?: string;
-        email?: string;
-        contact_person?: string;
-        contacts?: Array<{
-          contact_person?: string;
-          contact_number?: string;
-          contact_email?: string;
-        }>;
-        billing_address?: unknown;
-        shipping_address?: unknown;
-      };
+  | string
+  | {
+    _id?: string;
+    party_name?: string;
+    mobile?: string;
+    email?: string;
+    contact_person?: string;
+    contacts?: Array<{
+      contact_person?: string;
+      contact_number?: string;
+      contact_email?: string;
+    }>;
+    billing_address?: unknown;
+    shipping_address?: unknown;
+  };
   party_name?: string;
   contact_person?: string;
   contact_number?: string;
@@ -560,14 +598,14 @@ export type WorkPlanWorkRecord = {
   id?: string;
   work_plan?: string;
   sales_user?:
-    | string
-    | {
-        _id?: string;
-        id?: string;
-        name?: string;
-        email?: string;
-        department?: string;
-      };
+  | string
+  | {
+    _id?: string;
+    id?: string;
+    name?: string;
+    email?: string;
+    department?: string;
+  };
   plan_date?: string;
   sequence: number;
   title: string;
@@ -605,14 +643,14 @@ export type WorkPlanRecord = {
   company_id?: string;
   plan_date: string;
   sales_user?:
-    | string
-    | {
-        _id?: string;
-        id?: string;
-        name?: string;
-        email?: string;
-        department?: string;
-      };
+  | string
+  | {
+    _id?: string;
+    id?: string;
+    name?: string;
+    email?: string;
+    department?: string;
+  };
   status: WorkPlanStatus;
   plan_type?: "Visits" | "Tasks & Visits" | "Leave" | "Work From Home" | "Work From Office";
   remarks?: string;

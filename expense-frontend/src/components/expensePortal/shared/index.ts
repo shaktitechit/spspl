@@ -7,3 +7,4 @@ export * from "@/components/expensePortal/shared/ExpenseAttachmentUploader";
 export { ExpenseAttachmentList } from "@/components/expensePortal/shared/ExpenseAttachmentList";
 export * from "@/components/expensePortal/shared/expensePermissions";
 export * from "@/components/expensePortal/shared/useExpensePageShell";
+export * from "@/components/expensePortal/shared/AmendApprovalModal";

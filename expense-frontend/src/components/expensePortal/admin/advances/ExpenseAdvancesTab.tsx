@@ -48,6 +48,7 @@ interface ExpenseAdvancesTabProps {
   onIssueDirectAdvance?: () => void;
   isElevated?: boolean;
   onApproveAdvance: (advance: WorkPlanTourAdvanceRecord) => void;
+  onAmendAdvance?: (advance: WorkPlanTourAdvanceRecord) => void;
   onRejectAdvance: (advance: WorkPlanTourAdvanceRecord) => void;
   onDisburseAdvance: (advance: WorkPlanTourAdvanceRecord) => void;
   onRefundAdvance?: (advance: WorkPlanTourAdvanceRecord) => void;
@@ -69,6 +70,7 @@ export function ExpenseAdvancesTab({
   onIssueDirectAdvance,
   isElevated = false,
   onApproveAdvance,
+  onAmendAdvance,
   onRejectAdvance,
   onDisburseAdvance,
   onRefundAdvance,
@@ -78,6 +80,7 @@ export function ExpenseAdvancesTab({
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [currentPage, setCurrentPage] = useState<number>(1);
+  const perms = useMemo(() => getExpensePermissions(currentUser), [currentUser]);
 
   const {
     previewDoc,
@@ -145,59 +148,81 @@ export function ExpenseAdvancesTab({
     });
   }, [advances, searchQuery, executiveOptions]);
 
-  function renderStatusBadge(status: TourAdvanceStatus) {
+  function renderStatusBadge(status: TourAdvanceStatus, isAmended?: boolean) {
+    let badge: React.ReactNode = null;
     switch (status) {
       case "pending":
-        return (
+        badge = (
           <span className="rounded-md bg-amber-500/10 px-2 py-0.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400">
             Pending Approval
           </span>
         );
+        break;
       case "approved":
-        return (
+        badge = (
           <span className="rounded-md bg-sky-500/10 px-2 py-0.5 text-[11px] font-semibold text-sky-600 dark:text-sky-400">
             Approved (To Disburse)
           </span>
         );
+        break;
       case "disbursed":
-        return (
+        badge = (
           <span className="rounded-md bg-purple-500/10 px-2 py-0.5 text-[11px] font-semibold text-purple-600 dark:text-purple-400">
             Disbursed / In Hand
           </span>
         );
+        break;
       case "settled":
-        return (
+        badge = (
           <span className="rounded-md bg-emerald-500/10 px-2 py-0.5 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
             Fully Settled
           </span>
         );
+        break;
       case "refunded":
-        return (
+        badge = (
           <span className="rounded-md bg-zinc-500/10 px-2 py-0.5 text-[11px] font-semibold text-zinc-600 dark:text-zinc-400">
             Refunded / Closed
           </span>
         );
+        break;
       case "rejected":
-        return (
+        badge = (
           <span className="rounded-md bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">
             Rejected
           </span>
         );
+        break;
       default:
-        return (
+        badge = (
           <span className="rounded-md bg-surface-muted px-2 py-0.5 text-[11px] font-semibold text-muted">
             {status}
           </span>
         );
+        break;
     }
+
+    return (
+      <div className="inline-flex items-center gap-1 flex-wrap">
+        {badge}
+        {isAmended ? (
+          <span
+            className="rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-extrabold uppercase text-amber-700 dark:text-amber-400 border border-amber-500/30"
+            title="Advance approval has been amended"
+          >
+            Amended
+          </span>
+        ) : null}
+      </div>
+    );
   }
 
   const hasActiveFilters = Boolean(
     statusFilter !== "all" ||
-      (selectedExecutive && selectedExecutive !== "all") ||
-      dateFrom ||
-      dateTo ||
-      searchQuery
+    (selectedExecutive && selectedExecutive !== "all") ||
+    dateFrom ||
+    dateTo ||
+    searchQuery
   );
 
   function resetFilters() {
@@ -222,11 +247,10 @@ export function ExpenseAdvancesTab({
                 setStatusFilter(st);
                 setCurrentPage(1);
               }}
-              className={`rounded-lg px-3 py-1.5 text-xs font-semibold capitalize whitespace-nowrap active:scale-95 transition shrink-0 cursor-pointer ${
-                statusFilter === st
+              className={`rounded-lg px-3 py-1.5 text-xs font-semibold capitalize whitespace-nowrap active:scale-95 transition shrink-0 cursor-pointer ${statusFilter === st
                   ? "bg-primary text-primary-foreground shadow-xs"
                   : "text-muted hover:bg-surface-muted hover:text-foreground"
-              }`}
+                }`}
             >
               {st}
             </button>
@@ -367,7 +391,12 @@ export function ExpenseAdvancesTab({
                       <div className="text-xs font-extrabold text-foreground">
                         {formatCurrency(adv.amount)}
                       </div>
-                      <div className="mt-1">{renderStatusBadge(adv.status)}</div>
+                      {adv.status !== "pending" && adv.status !== "rejected" && (
+                        <div className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                          Appr: {formatCurrency(adv.approved_amount != null ? adv.approved_amount : adv.amount)}
+                        </div>
+                      )}
+                      <div className="mt-1">{renderStatusBadge(adv.status, adv.is_amended)}</div>
                     </div>
                   </div>
 
@@ -386,21 +415,21 @@ export function ExpenseAdvancesTab({
                   {((adv.attachment_details && adv.attachment_details.length > 0) ||
                     (adv.disbursement_attachment_details && adv.disbursement_attachment_details.length > 0) ||
                     (adv.attachments && adv.attachments.length > 0)) && (
-                    <div className="pt-1">
-                      <ExpenseAttachmentList
-                        attachments={[
-                          ...(adv.attachment_details || []),
-                          ...(adv.disbursement_attachment_details || []),
-                        ]}
-                        attachmentIds={[
-                          ...(adv.attachments || []),
-                          ...(adv.disbursement_attachments || []),
-                        ]}
-                        onPreview={handlePreview}
-                        onDownload={downloadFile}
-                      />
-                    </div>
-                  )}
+                      <div className="pt-1">
+                        <ExpenseAttachmentList
+                          attachments={[
+                            ...(adv.attachment_details || []),
+                            ...(adv.disbursement_attachment_details || []),
+                          ]}
+                          attachmentIds={[
+                            ...(adv.attachments || []),
+                            ...(adv.disbursement_attachments || []),
+                          ]}
+                          onPreview={handlePreview}
+                          onDownload={downloadFile}
+                        />
+                      </div>
+                    )}
 
                   {/* Actions */}
                   <div className="flex items-center justify-end gap-1.5 pt-1 border-t border-border/50">
@@ -411,6 +440,15 @@ export function ExpenseAdvancesTab({
                         className="rounded bg-emerald-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 transition cursor-pointer"
                       >
                         Approve
+                      </button>
+                    )}
+                    {(adv.status === "approved" || adv.status === "disbursed") && perms.isAdmin && onAmendAdvance && (
+                      <button
+                        type="button"
+                        onClick={() => onAmendAdvance(adv)}
+                        className="rounded border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-400 hover:bg-amber-500/20 transition cursor-pointer"
+                      >
+                        Amend Approval
                       </button>
                     )}
                     {canReject && (
@@ -457,6 +495,7 @@ export function ExpenseAdvancesTab({
                 <th className="px-4 py-3">Executive</th>
                 <th className="px-4 py-3">Purpose / Notes</th>
                 <th className="px-4 py-3">Req Amount</th>
+                <th className="px-4 py-3">Approved Amount</th>
                 <th className="px-4 py-3">Disbursed / Balance</th>
                 <th className="px-4 py-3">Attachments</th>
                 <th className="px-4 py-3">Status</th>
@@ -467,13 +506,13 @@ export function ExpenseAdvancesTab({
             <tbody className="divide-y divide-border">
               {isLoading ? (
                 <tr>
-                  <td colSpan={10} className="p-8 text-center text-xs text-muted">
+                  <td colSpan={11} className="p-8 text-center text-xs text-muted">
                     Loading tour advances…
                   </td>
                 </tr>
               ) : filteredAdvances.length === 0 ? (
                 <tr>
-                  <td colSpan={10} className="p-8 text-center text-xs text-muted">
+                  <td colSpan={11} className="p-8 text-center text-xs text-muted">
                     No tour advances found.
                   </td>
                 </tr>
@@ -512,8 +551,29 @@ export function ExpenseAdvancesTab({
                         <p className="text-xs text-foreground font-medium line-clamp-1">{adv.purpose}</p>
                         {adv.notes && <p className="text-[11px] text-muted line-clamp-1">{adv.notes}</p>}
                       </td>
-                      <td className="px-4 py-3 font-bold text-foreground whitespace-nowrap">
+                      <td className="px-4 py-3 font-medium text-foreground whitespace-nowrap">
                         {formatCurrency(adv.amount)}
+                      </td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        {adv.status === "pending" ? (
+                          <span className="text-[11px] text-muted italic">Pending</span>
+                        ) : adv.status === "rejected" ? (
+                          <span className="text-[11px] font-semibold text-rose-500">Rejected</span>
+                        ) : (
+                          <div>
+                            <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                              {formatCurrency(adv.approved_amount != null ? adv.approved_amount : adv.amount)}
+                            </span>
+                            {adv.approved_amount != null && adv.approved_amount !== adv.amount && (
+                              <span className={`block text-[10px] font-semibold ${adv.approved_amount < adv.amount ? "text-amber-600 dark:text-amber-400" : "text-sky-600 dark:text-sky-400"
+                                }`}>
+                                {adv.approved_amount < adv.amount
+                                  ? `-${formatCurrency(adv.amount - adv.approved_amount)}`
+                                  : `+${formatCurrency(adv.approved_amount - adv.amount)}`}
+                              </span>
+                            )}
+                          </div>
+                        )}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         {adv.disbursed_amount != null ? (
@@ -541,7 +601,7 @@ export function ExpenseAdvancesTab({
                           <span className="text-muted text-[11px]">—</span>
                         )}
                       </td>
-                      <td className="px-4 py-3 whitespace-nowrap">{renderStatusBadge(adv.status)}</td>
+                      <td className="px-4 py-3 whitespace-nowrap">{renderStatusBadge(adv.status, adv.is_amended)}</td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         {adv.approved_by ? (
                           <div>
@@ -571,6 +631,16 @@ export function ExpenseAdvancesTab({
                               className="rounded bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-emerald-700 transition cursor-pointer"
                             >
                               Approve
+                            </button>
+                          )}
+                          {(adv.status === "approved" || adv.status === "disbursed") && perms.isAdmin && onAmendAdvance && (
+                            <button
+                              type="button"
+                              onClick={() => onAmendAdvance(adv)}
+                              className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-400 hover:bg-amber-500/20 transition cursor-pointer"
+                              title="Amend Sanctioned Amount or Revoke Approval"
+                            >
+                              Amend Approval
                             </button>
                           )}
                           {canReject && (

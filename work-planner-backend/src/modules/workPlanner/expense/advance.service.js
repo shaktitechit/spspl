@@ -84,6 +84,7 @@ async function listAdvances(query = {}, actor) {
       .populate('approved_by', 'name email')
       .populate('disbursed_by', 'name email')
       .populate('refunds.accepted_by', 'name email')
+      .populate('amendment_history.amended_by', 'name email')
       .sort({ request_date: -1, createdAt: -1 })
       .skip(skip)
       .limit(limit)
@@ -152,8 +153,15 @@ async function requestAdvance(body, actor) {
   return plainAdvance;
 }
 
-async function approveAdvance(advanceId, actor) {
-  if (!isWpManager(actor) && !isWpAdmin(actor)) {
+async function approveAdvance(advanceId, body = {}, actor) {
+  let payload = body;
+  let actorUser = actor;
+  if (!actorUser && payload && (payload._id || payload.id || payload.role)) {
+    actorUser = payload;
+    payload = {};
+  }
+
+  if (!isWpManager(actorUser) && !isWpAdmin(actorUser)) {
     throw new ApiError(403, 'Only managers or administrators can approve advances.');
   }
 
@@ -165,13 +173,22 @@ async function approveAdvance(advanceId, actor) {
     throw new ApiError(400, `Cannot approve an advance in status "${advance.status}".`);
   }
 
-  assertMakerChecker(advance.sales_user, actor, 'approve the advance');
-  await assertAuthorityOverSalesUser(advance.sales_user, actor, 'approve advances for');
+  assertMakerChecker(advance.sales_user, actorUser, 'approve the advance');
+  await assertAuthorityOverSalesUser(advance.sales_user, actorUser, 'approve advances for');
 
+  const approvedAmt = payload?.approved_amount !== undefined && payload?.approved_amount !== null && payload?.approved_amount !== ''
+    ? Number(payload.approved_amount)
+    : advance.amount;
+
+  if (isNaN(approvedAmt) || approvedAmt <= 0) {
+    throw new ApiError(400, 'Approved advance amount must be greater than zero.');
+  }
+
+  advance.approved_amount = approvedAmt;
   advance.status = 'approved';
-  advance.approved_by = userId(actor);
+  advance.approved_by = userId(actorUser);
   advance.approved_at = new Date();
-  advance.updated_by = userId(actor);
+  advance.updated_by = userId(actorUser);
   await advance.save();
 
   const plainAdvance = toPlain(
@@ -186,6 +203,98 @@ async function approveAdvance(advanceId, actor) {
   }).catch((err) => {
     logger.warn(`[AdvanceService] Tour advance approved notification failed: ${err.message}`);
   });
+
+  return plainAdvance;
+}
+
+async function amendAdvanceApproval(advanceId, body = {}, actor) {
+  let payload = body;
+  let actorUser = actor;
+  if (!actorUser && payload && (payload._id || payload.id || payload.role)) {
+    actorUser = payload;
+    payload = {};
+  }
+
+  if (!isWpManager(actorUser) && !isWpAdmin(actorUser)) {
+    throw new ApiError(403, 'Only managers or administrators can amend advance approvals.');
+  }
+
+  const { WorkPlanTourAdvance } = getModels();
+  const advance = await WorkPlanTourAdvance.findOne({ _id: advanceId, deletedAt: null });
+  if (!advance) throw new ApiError(404, 'Tour advance record not found.');
+
+  if (advance.status !== 'approved' && advance.status !== 'disbursed') {
+    throw new ApiError(400, `Cannot amend an advance in status "${advance.status}". Advance must be approved or disbursed.`);
+  }
+
+  assertMakerChecker(advance.sales_user, actorUser, 'amend the advance approval');
+  await assertAuthorityOverSalesUser(advance.sales_user, actorUser, 'amend advance approvals for');
+
+  const reason = String(payload?.reason || payload?.remarks || '').trim();
+  if (!reason) {
+    throw new ApiError(400, 'Amendment reason is required.');
+  }
+
+  const previousApprovedAmount = advance.approved_amount !== undefined && advance.approved_amount !== null
+    ? advance.approved_amount
+    : advance.amount;
+
+  if (!advance.amendment_history) {
+    advance.amendment_history = [];
+  }
+
+  if (payload.revert_to_pending === true || payload.revert_to_submitted === true) {
+    if (advance.status === 'disbursed' || (advance.disbursed_amount && advance.disbursed_amount > 0)) {
+      throw new ApiError(400, 'Cannot revert an advance that has already been disbursed.');
+    }
+    advance.status = 'pending';
+    advance.approved_amount = null;
+    advance.approved_by = undefined;
+    advance.approved_at = undefined;
+    advance.is_amended = true;
+    advance.amendment_history.push({
+      action: 'status_reverted',
+      previous_approved_amount: previousApprovedAmount,
+      new_approved_amount: null,
+      amended_by: userId(actorUser),
+      amended_at: new Date(),
+      reason,
+    });
+  } else {
+    const approvedAmt = payload.approved_amount !== undefined && payload.approved_amount !== null && payload.approved_amount !== ''
+      ? Number(payload.approved_amount)
+      : advance.amount;
+
+    if (isNaN(approvedAmt) || approvedAmt <= 0) {
+      throw new ApiError(400, 'Approved advance amount must be greater than zero.');
+    }
+
+    if (advance.status === 'disbursed' && advance.disbursed_amount && approvedAmt < advance.disbursed_amount) {
+      throw new ApiError(400, `Amended approved amount cannot be less than the already disbursed amount (₹${advance.disbursed_amount}).`);
+    }
+
+    advance.approved_amount = approvedAmt;
+    advance.is_amended = true;
+    advance.amendment_history.push({
+      action: 'amount_amended',
+      previous_approved_amount: previousApprovedAmount,
+      new_approved_amount: approvedAmt,
+      amended_by: userId(actorUser),
+      amended_at: new Date(),
+      reason,
+    });
+  }
+
+  advance.updated_by = userId(actorUser);
+  await advance.save();
+
+  const plainAdvance = toPlain(
+    await WorkPlanTourAdvance.findById(advance._id)
+      .populate('sales_user', 'name email department')
+      .populate('approved_by', 'name email')
+      .populate('disbursed_by', 'name email')
+      .populate('amendment_history.amended_by', 'name email')
+  );
 
   return plainAdvance;
 }
@@ -245,7 +354,9 @@ async function disburseAdvance(advanceId, body, actor) {
   assertMakerChecker(advance.sales_user, actor, 'disburse the advance');
   await assertAuthorityOverSalesUser(advance.sales_user, actor, 'disburse advances for');
 
-  const disbursedAmount = Number(body.disbursed_amount || body.amount || advance.amount);
+  const disbursedAmount = Number(
+    body.disbursed_amount || body.amount || advance.approved_amount || advance.amount
+  );
   if (!disbursedAmount || disbursedAmount <= 0) {
     throw new ApiError(400, 'Disbursed amount must be greater than zero.');
   }
@@ -417,14 +528,14 @@ async function issueDirectAdvance(body, actor) {
   const disbursementAttachments = Array.isArray(body.disbursement_attachments)
     ? body.disbursement_attachments
     : Array.isArray(body.attachments)
-    ? body.attachments
-    : [];
+      ? body.attachments
+      : [];
 
   const disbursementAttachmentDetails = Array.isArray(body.disbursement_attachment_details)
     ? body.disbursement_attachment_details
     : Array.isArray(body.attachment_details)
-    ? body.attachment_details
-    : [];
+      ? body.attachment_details
+      : [];
 
   const advance = await WorkPlanTourAdvance.create({
     advance_number: advanceNumber,
@@ -477,6 +588,7 @@ module.exports = {
   requestAdvance,
   issueDirectAdvance,
   approveAdvance,
+  amendAdvanceApproval,
   rejectAdvance,
   disburseAdvance,
   refundAdvance,

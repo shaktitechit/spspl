@@ -30,7 +30,7 @@ function handleError(res, err, defaultMsg = 'Expense operation failed') {
 // 1. Work Planner Users Directory
 async function listWorkPlannerUsers(req, res) {
   try {
-    const result = await userDirectoryService.listWorkPlannerUsersWithFinancials(req.query);
+    const result = await userDirectoryService.listWorkPlannerUsersWithFinancials(req.query, getActor(req));
     return res.json({ success: true, ...result });
   } catch (err) {
     return handleError(res, err, 'Failed to fetch Work Planner users');
@@ -40,10 +40,19 @@ async function listWorkPlannerUsers(req, res) {
 // 2. KPI Summary
 async function getExpenseKpiSummary(req, res) {
   try {
-    const data = await passbookService.getExpenseKpiSummary(req.query);
+    const data = await passbookService.getExpenseKpiSummary(req.query, getActor(req));
     return res.json({ success: true, data });
   } catch (err) {
     return handleError(res, err, 'Failed to fetch expense KPIs');
+  }
+}
+
+async function getMonthlyExpenseAnalytics(req, res) {
+  try {
+    const data = await passbookService.getMonthlyExpenseAnalytics(req.query, getActor(req));
+    return res.json({ success: true, data });
+  } catch (err) {
+    return handleError(res, err, 'Failed to fetch monthly expense analytics');
   }
 }
 
@@ -75,12 +84,39 @@ async function createExpense(req, res) {
   }
 }
 
+async function authorizeExpense(req, res) {
+  try {
+    const data = await claimService.authorizeExpenseClaim(req.params.id, req.body, getActor(req));
+    return handleSuccess(res, { data, message: 'Expense claim authorized successfully.' });
+  } catch (err) {
+    return handleError(res, err, 'Failed to authorize expense claim');
+  }
+}
+
+async function amendExpenseAuthorization(req, res) {
+  try {
+    const data = await claimService.amendExpenseAuthorization(req.params.id, req.body, getActor(req));
+    return handleSuccess(res, { data, message: 'Expense authorization amended successfully.' });
+  } catch (err) {
+    return handleError(res, err, 'Failed to amend expense authorization');
+  }
+}
+
 async function approveExpense(req, res) {
   try {
     const data = await claimService.approveExpense(req.params.id, req.body, getActor(req));
     return handleSuccess(res, { data, message: 'Expense claim approved.' });
   } catch (err) {
     return handleError(res, err, 'Failed to approve expense claim');
+  }
+}
+
+async function amendExpenseApproval(req, res) {
+  try {
+    const data = await claimService.amendExpenseApproval(req.params.id, req.body, getActor(req));
+    return handleSuccess(res, { data, message: 'Expense approval amended successfully.' });
+  } catch (err) {
+    return handleError(res, err, 'Failed to amend expense approval');
   }
 }
 
@@ -142,7 +178,7 @@ async function createAdvance(req, res) {
 
 async function approveAdvance(req, res) {
   try {
-    const data = await advanceService.approveAdvance(req.params.id, getActor(req));
+    const data = await advanceService.approveAdvance(req.params.id, req.body, getActor(req));
     return handleSuccess(res, { data, message: 'Tour advance approved.' });
   } catch (err) {
     return handleError(res, err, 'Failed to approve tour advance');
@@ -236,7 +272,7 @@ async function getActivePaymentEntries(req, res) {
 // 6. Balances & Passbook
 async function getExecutiveBalances(req, res) {
   try {
-    const result = await passbookService.getExecutiveBalances(req.query);
+    const result = await passbookService.getExecutiveBalances(req.query, getActor(req));
     return res.json({ success: true, ...result });
   } catch (err) {
     return handleError(res, err, 'Failed to fetch executive balances');
@@ -250,7 +286,7 @@ async function getExecutivePassbook(req, res) {
       !candidateId || candidateId === 'me' || candidateId === 'null' || candidateId === 'undefined'
         ? req.user?._id
         : candidateId;
-    const data = await passbookService.getExecutivePassbook(requestedUserId, req.query);
+    const data = await passbookService.getExecutivePassbook(requestedUserId, req.query, getActor(req));
     return res.json({ success: true, data });
   } catch (err) {
     return handleError(res, err, 'Failed to fetch executive passbook');
@@ -291,10 +327,14 @@ async function uploadExpenseFile(req, res) {
 module.exports = {
   listWorkPlannerUsers,
   getExpenseKpiSummary,
+  getMonthlyExpenseAnalytics,
   listExpenses,
   getExpenseById,
   createExpense,
   approveExpense,
+  amendExpenseApproval,
+  authorizeExpense,
+  amendExpenseAuthorization,
   bulkApproveExpenses,
   rejectExpense,
   addExpenseAuthorityRemark,

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Pencil, Plus, Trash2, CheckCircle, XCircle, Paperclip, Eye, AlertCircle } from "lucide-react";
+import { Pencil, Plus, Trash2, Paperclip, Eye, AlertCircle } from "lucide-react";
 import { resolvePublicAssetUrl, withFileAccessToken } from "@/lib/env";
 import { toast } from "sonner";
 import {
@@ -9,16 +9,11 @@ import {
   useUpdateExpenseMutation,
   useRemoveExpenseMutation,
   useSubmitExpenseMutation,
-  useApproveExpenseMutation,
-  useRejectExpenseMutation,
   useSubmitAllExpensesMutation,
-  useApproveAllExpensesMutation,
-  useRejectAllExpensesMutation,
 } from "@/store/api/workPlannerApiSlice";
 import { isWpElevated, readSessionFromStorage } from "@/utils/authStorage";
 import type { WorkPlanExpenseRecord, WorkPlanRecord, WorkPlanExpenseAttachment } from "@/types/workPlanner";
 import { ExpenseFormModal, type ExpenseFormPayload } from "./ExpenseFormModal";
-import { RejectExpenseModal } from "./RejectExpenseModal";
 import { ConfirmDeleteModal } from "../shared/ConfirmDeleteModal";
 import { FilePreviewModal, useFilePreview } from "../shared/FilePreviewModal";
 import { canAddExpenseForPlanDate, expenseAddWindowHint, formatPlanDate } from "../shared/workPlanUtils";
@@ -37,7 +32,7 @@ function formatMoney(n?: number) {
   });
 }
 
-function statusBadge(status?: string) {
+function statusBadge(status?: string, isAmended?: boolean) {
   const s = status || "draft";
   const styles: Record<string, string> = {
     draft: "bg-surface-muted text-muted",
@@ -46,11 +41,21 @@ function statusBadge(status?: string) {
     rejected: "bg-rose-500/10 text-rose-500",
   };
   return (
-    <span
-      className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${styles[s] || styles.draft}`}
-    >
-      {s === "submitted" ? "Pending Approval" : s}
-    </span>
+    <div className="inline-flex items-center gap-1">
+      <span
+        className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${styles[s] || styles.draft}`}
+      >
+        {s === "submitted" ? "Pending Approval" : s}
+      </span>
+      {isAmended ? (
+        <span
+          className="inline-flex rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-extrabold text-amber-600 dark:text-amber-400 border border-amber-500/30"
+          title="This expense claim approval has been amended"
+        >
+          Amended
+        </span>
+      ) : null}
+    </div>
   );
 }
 
@@ -73,20 +78,14 @@ export function ExpenseListSection({
     useFilePreview(sessionToken);
   const [formOpen, setFormOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<WorkPlanExpenseRecord | null>(null);
-  const [rejectingExpense, setRejectingExpense] = useState<WorkPlanExpenseRecord | null>(null);
   const [deleteTargetExpense, setDeleteTargetExpense] = useState<WorkPlanExpenseRecord | null>(null);
-  const [rejectAllOpen, setRejectAllOpen] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const [addExpenseMut] = useAddExpenseMutation();
   const [updateExpenseMut] = useUpdateExpenseMutation();
   const [removeExpenseMut] = useRemoveExpenseMutation();
   const [submitExpenseMut] = useSubmitExpenseMutation();
-  const [approveExpenseMut] = useApproveExpenseMutation();
-  const [rejectExpenseMut] = useRejectExpenseMutation();
   const [submitAllExpensesMut] = useSubmitAllExpensesMutation();
-  const [approveAllExpensesMut] = useApproveAllExpensesMutation();
-  const [rejectAllExpensesMut] = useRejectAllExpensesMutation();
 
   const expenses = plan.expenses || [];
   const planId = plan._id || plan.id || "";
@@ -186,71 +185,6 @@ export function ExpenseListSection({
     }
   }
 
-  async function handleApproveSingle(exp: WorkPlanExpenseRecord) {
-    const id = exp._id || exp.id;
-    if (!id) return;
-
-    setLoading(true);
-    try {
-      await approveExpenseMut({ planId, expenseId: id }).unwrap();
-      toast.success("Expense approved");
-      await onRefresh?.();
-    } catch (err: unknown) {
-      const msg = extractErrorMsg(err, "Failed to approve expense");
-      toast.error(msg);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleRejectSingle(reason: string) {
-    if (!rejectingExpense) return;
-    const id = rejectingExpense._id || rejectingExpense.id;
-    if (!id) return;
-
-    setLoading(true);
-    try {
-      await rejectExpenseMut({ planId, expenseId: id, rejection_reason: reason }).unwrap();
-      toast.success("Expense rejected");
-      setRejectingExpense(null);
-      await onRefresh?.();
-    } catch (err: unknown) {
-      const msg = extractErrorMsg(err, "Failed to reject expense");
-      toast.error(msg);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleApproveAll() {
-    setLoading(true);
-    try {
-      await approveAllExpensesMut({ planId }).unwrap();
-      toast.success("All submitted expenses approved");
-      await onRefresh?.();
-    } catch (err: unknown) {
-      const msg = extractErrorMsg(err, "Failed to approve expenses");
-      toast.error(msg);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function handleRejectAll(reason: string) {
-    setLoading(true);
-    try {
-      await rejectAllExpensesMut({ planId, rejection_reason: reason }).unwrap();
-      toast.success("All submitted expenses rejected");
-      setRejectAllOpen(false);
-      await onRefresh?.();
-    } catch (err: unknown) {
-      const msg = extractErrorMsg(err, "Failed to reject expenses");
-      toast.error(msg);
-    } finally {
-      setLoading(false);
-    }
-  }
-
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -272,33 +206,10 @@ export function ExpenseListSection({
               type="button"
               disabled={loading}
               onClick={handleSubmitAll}
-              className="rounded-lg border border-primary/20 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary/20 transition"
+              className="rounded-lg border border-primary/20 bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-primary/20 transition cursor-pointer"
             >
               Submit All Claims ({draftCount})
             </button>
-          ) : null}
-
-          {isManager && submittedCount > 0 ? (
-            <>
-              <button
-                type="button"
-                disabled={loading}
-                onClick={handleApproveAll}
-                className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 transition"
-              >
-                <CheckCircle className="h-3.5 w-3.5" />
-                Approve All ({submittedCount})
-              </button>
-              <button
-                type="button"
-                disabled={loading}
-                onClick={() => setRejectAllOpen(true)}
-                className="inline-flex items-center gap-1 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-rose-700 transition"
-              >
-                <XCircle className="h-3.5 w-3.5" />
-                Reject All ({submittedCount})
-              </button>
-            </>
           ) : null}
 
           <button
@@ -310,11 +221,10 @@ export function ExpenseListSection({
               setEditingExpense(null);
               setFormOpen(true);
             }}
-            className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-              canAddExpense
+            className={`inline-flex items-center gap-1 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${canAddExpense
                 ? "bg-primary text-primary-foreground hover:bg-primary-hover cursor-pointer"
                 : "bg-surface-muted border border-border text-muted cursor-not-allowed opacity-60"
-            }`}
+              }`}
           >
             <Plus className="h-4 w-4" />
             Add Expense Claim
@@ -383,9 +293,20 @@ export function ExpenseListSection({
                     </div>
                     <div className="text-right">
                       <div className="text-sm font-extrabold tabular-nums text-foreground">
-                        ₹{formatMoney(exp.amount)}
+                        {exp.status === "approved" ? (
+                          <>
+                            <div>₹{formatMoney(exp.approved_amount ?? exp.amount)}</div>
+                            {exp.approved_amount != null && exp.approved_amount !== exp.amount ? (
+                              <div className="text-[10px] text-muted line-through font-normal">
+                                Claimed: ₹{formatMoney(exp.amount)}
+                              </div>
+                            ) : null}
+                          </>
+                        ) : (
+                          <div>₹{formatMoney(exp.amount)}</div>
+                        )}
                       </div>
-                      <div className="mt-0.5">{statusBadge(exp.status)}</div>
+                      <div className="mt-0.5">{statusBadge(exp.status, exp.is_amended)}</div>
                     </div>
                   </div>
 
@@ -427,8 +348,8 @@ export function ExpenseListSection({
                           attObj
                             ? attObj.url || (attObj._id ? `/api/work-planner/attachments/${attObj._id}/view` : "") || (attObj.id ? `/api/work-planner/attachments/${attObj.id}/view` : "") || (attObj.storage_path || "")
                             : typeof att === "string"
-                            ? att
-                            : "";
+                              ? att
+                              : "";
                         const docName =
                           attObj
                             ? attObj.original_name || attObj.file_name || `Receipt #${attIdx + 1}`
@@ -468,30 +389,11 @@ export function ExpenseListSection({
 
                   {/* Mobile Actions Toolbar */}
                   <div className="flex flex-wrap items-center justify-end gap-1.5 pt-2 border-t border-border">
-                    {isManager && isSubmitted ? (
-                      <>
-                        <button
-                          type="button"
-                          onClick={() => handleApproveSingle(exp)}
-                          className="rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 transition"
-                        >
-                          Approve
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setRejectingExpense(exp)}
-                          className="rounded-lg bg-rose-500/10 px-3 py-1.5 text-xs font-semibold text-rose-500 hover:bg-rose-500/20 transition"
-                        >
-                          Reject
-                        </button>
-                      </>
-                    ) : null}
-
                     {isDraft && (windowOpen || isManager) ? (
                       <button
                         type="button"
                         onClick={() => handleSubmitSingle(exp)}
-                        className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary-hover transition"
+                        className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary-hover transition cursor-pointer"
                       >
                         Submit Claim
                       </button>
@@ -534,7 +436,9 @@ export function ExpenseListSection({
                   <th className="px-4 py-3">Date</th>
                   <th className="px-4 py-3">Category</th>
                   <th className="px-4 py-3">Sub-Category</th>
-                  <th className="px-4 py-3">Amount</th>
+                  <th className="px-4 py-3">Claimed</th>
+                  <th className="px-4 py-3">Authorized</th>
+                  <th className="px-4 py-3">Approved</th>
                   <th className="px-4 py-3">Payment Mode</th>
                   <th className="px-4 py-3">Vendor / Bill</th>
                   <th className="px-4 py-3">Status</th>
@@ -566,8 +470,47 @@ export function ExpenseListSection({
                           </div>
                         ) : null}
                       </td>
-                      <td className="px-4 py-3 font-bold tabular-nums text-foreground">
+                      <td className="px-4 py-3 font-medium tabular-nums text-foreground">
                         ₹{formatMoney(exp.amount)}
+                      </td>
+                      <td className="px-4 py-3 font-bold tabular-nums">
+                        {(exp as any).authorized_amount != null || exp.status === "authorized" || exp.status === "approved" ? (
+                          <div className="flex flex-col">
+                            <span className="text-indigo-600 dark:text-indigo-400">
+                              ₹{formatMoney((exp as any).authorized_amount ?? exp.amount)}
+                            </span>
+                            {(exp as any).authorized_by && (
+                              <span className="text-[10px] text-muted">
+                                by {typeof (exp as any).authorized_by === "object" ? (exp as any).authorized_by.name || (exp as any).authorized_by.email : (exp as any).authorized_by}
+                              </span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-muted">—</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3 font-bold tabular-nums">
+                        {exp.status === "approved" ? (
+                          <div className="flex flex-col">
+                            <span className="text-emerald-600 dark:text-emerald-400">
+                              ₹{formatMoney(exp.approved_amount ?? exp.amount)}
+                            </span>
+                            {exp.approved_amount != null && exp.approved_amount !== exp.amount ? (
+                              <span
+                                className={`text-[10px] font-semibold ${exp.approved_amount < exp.amount
+                                    ? "text-rose-500"
+                                    : "text-blue-500"
+                                  }`}
+                              >
+                                {exp.approved_amount < exp.amount
+                                  ? `-₹${formatMoney(exp.amount - exp.approved_amount)}`
+                                  : `+₹${formatMoney(exp.approved_amount - exp.amount)}`}
+                              </span>
+                            ) : null}
+                          </div>
+                        ) : (
+                          <span className="text-muted">—</span>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-muted">{exp.payment_mode}</td>
                       <td className="px-4 py-3">
@@ -593,8 +536,8 @@ export function ExpenseListSection({
                                   attObj
                                     ? attObj.url || (attObj._id ? `/api/work-planner/attachments/${attObj._id}/view` : "") || (attObj.id ? `/api/work-planner/attachments/${attObj.id}/view` : "") || (attObj.storage_path || "")
                                     : typeof att === "string"
-                                    ? att
-                                    : "";
+                                      ? att
+                                      : "";
                                 const docName =
                                   attObj
                                     ? attObj.original_name || attObj.file_name || `Receipt #${attIdx + 1}`
@@ -636,7 +579,7 @@ export function ExpenseListSection({
                         })()}
                       </td>
                       <td className="px-4 py-3">
-                        {statusBadge(exp.status)}
+                        {statusBadge(exp.status, exp.is_amended)}
                         {exp.rejection_reason ? (
                           <div className="mt-0.5 text-[10px] text-rose-500">
                             Reason: {exp.rejection_reason}
@@ -645,32 +588,11 @@ export function ExpenseListSection({
                       </td>
                       <td className="px-4 py-3 text-right whitespace-nowrap">
                         <div className="flex items-center justify-end gap-1">
-                          {isManager && isSubmitted ? (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => handleApproveSingle(exp)}
-                                className="rounded px-2 py-1 text-xs font-semibold text-emerald-500 hover:bg-emerald-500/10 transition"
-                                title="Approve expense"
-                              >
-                                Approve
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setRejectingExpense(exp)}
-                                className="rounded px-2 py-1 text-xs font-semibold text-rose-500 hover:bg-rose-500/10 transition"
-                                title="Reject expense"
-                              >
-                                Reject
-                              </button>
-                            </>
-                          ) : null}
-
                           {isDraft && (windowOpen || isManager) ? (
                             <button
                               type="button"
                               onClick={() => handleSubmitSingle(exp)}
-                              className="rounded px-2 py-1 text-xs font-semibold text-primary hover:bg-primary/10 transition"
+                              className="rounded px-2 py-1 text-xs font-semibold text-primary hover:bg-primary/10 transition cursor-pointer"
                               title="Submit expense for approval"
                             >
                               Submit
@@ -685,7 +607,7 @@ export function ExpenseListSection({
                                   setEditingExpense(exp);
                                   setFormOpen(true);
                                 }}
-                                className="rounded p-1 text-muted hover:bg-surface-muted hover:text-foreground transition"
+                                className="rounded p-1 text-muted hover:bg-surface-muted hover:text-foreground transition cursor-pointer"
                                 title="Edit expense"
                               >
                                 <Pencil className="h-3.5 w-3.5" />
@@ -693,7 +615,7 @@ export function ExpenseListSection({
                               <button
                                 type="button"
                                 onClick={() => handleDelete(exp)}
-                                className="rounded p-1 text-muted hover:bg-rose-500/10 hover:text-rose-500 transition"
+                                className="rounded p-1 text-muted hover:bg-rose-500/10 hover:text-rose-500 transition cursor-pointer"
                                 title="Delete expense"
                               >
                                 <Trash2 className="h-3.5 w-3.5" />
@@ -724,26 +646,6 @@ export function ExpenseListSection({
             setEditingExpense(null);
           }}
           onConfirm={handleAddOrUpdate}
-        />
-      ) : null}
-
-      {rejectingExpense ? (
-        <RejectExpenseModal
-          open={Boolean(rejectingExpense)}
-          isRejecting={loading}
-          onClose={() => setRejectingExpense(null)}
-          onConfirm={handleRejectSingle}
-        />
-      ) : null}
-
-      {rejectAllOpen ? (
-        <RejectExpenseModal
-          open={rejectAllOpen}
-          isRejecting={loading}
-          title="Reject all submitted expenses"
-          subtitle="All pending expense claims for this work plan will be rejected."
-          onClose={() => setRejectAllOpen(false)}
-          onConfirm={handleRejectAll}
         />
       ) : null}
 

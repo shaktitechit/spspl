@@ -65,6 +65,7 @@ export type DownloadExpensesModalProps = {
   open: boolean;
   expenses?: WorkPlanExpenseRecord[];
   onClose: () => void;
+  initialTab?: ReportTab;
 };
 
 type ReportDatePreset = "all" | DateFilterPreset;
@@ -261,6 +262,7 @@ export function DownloadExpensesModal({
   open,
   expenses: initialExpenses = [],
   onClose,
+  initialTab = "claims",
 }: DownloadExpensesModalProps) {
   const letterhead = usePdfCompanyLetterhead();
   const sessionUser = useMemo(() => readSessionFromStorage()?.user, []);
@@ -268,7 +270,7 @@ export function DownloadExpensesModal({
   const adminRole = isExpenseAdmin(sessionUser);
   const elevatedRole = isExpenseAdmin(sessionUser) || isExpenseFinance(sessionUser) || isSuperAdmin(sessionUser);
 
-  const [activeTab, setActiveTab] = useState<ReportTab>("claims");
+  const [activeTab, setActiveTab] = useState<ReportTab>(initialTab);
 
   const [downloadingCsv, setDownloadingCsv] = useState(false);
   const [downloadingExcel, setDownloadingExcel] = useState(false);
@@ -528,10 +530,16 @@ export function DownloadExpensesModal({
             workPlanId?: string;
             expenses: WorkPlanExpenseRecord[];
             totalAmount: number;
+            totalClaimedAmount: number;
+            totalAuthorizedAmount: number;
+            totalApprovedAmount: number;
             workPlan?: any;
           }
         >;
         totalAmount: number;
+        totalClaimedAmount: number;
+        totalAuthorizedAmount: number;
+        totalApprovedAmount: number;
         totalExpensesCount: number;
       }
     >();
@@ -551,13 +559,28 @@ export function DownloadExpensesModal({
           isYesterday: headerInfo.isYesterday,
           userMap: new Map(),
           totalAmount: 0,
+          totalClaimedAmount: 0,
+          totalAuthorizedAmount: 0,
+          totalApprovedAmount: 0,
           totalExpensesCount: 0,
         });
       }
 
       const dateEntry = dateMap.get(ymd)!;
-      const amount = Number(e.amount) || 0;
-      dateEntry.totalAmount += amount;
+      const claimedAmt = Number(e.amount) || 0;
+      const isAuth = e.status === "authorized" || e.status === "approved";
+      const authorizedAmt = isAuth
+        ? (e.authorized_amount != null
+            ? Number(e.authorized_amount)
+            : (e.status === "approved" && e.approved_amount != null
+                ? Number(e.approved_amount)
+                : Number(e.amount) || 0))
+        : 0;
+      const approvedAmt = e.status === "approved" ? (Number(e.approved_amount != null ? e.approved_amount : e.amount) || 0) : 0;
+      dateEntry.totalAmount += claimedAmt;
+      dateEntry.totalClaimedAmount += claimedAmt;
+      dateEntry.totalAuthorizedAmount += authorizedAmt;
+      dateEntry.totalApprovedAmount += approvedAmt;
       dateEntry.totalExpensesCount += 1;
 
       const userName = resolveExpenseSalesUser(e) || "Unassigned";
@@ -572,13 +595,19 @@ export function DownloadExpensesModal({
           workPlanId: wpId,
           expenses: [],
           totalAmount: 0,
+          totalClaimedAmount: 0,
+          totalAuthorizedAmount: 0,
+          totalApprovedAmount: 0,
           workPlan: wp,
         });
       }
 
       const userEntry = dateEntry.userMap.get(userGroupKey)!;
       userEntry.expenses.push(e);
-      userEntry.totalAmount += amount;
+      userEntry.totalAmount += claimedAmt;
+      userEntry.totalClaimedAmount += claimedAmt;
+      userEntry.totalAuthorizedAmount += authorizedAmt;
+      userEntry.totalApprovedAmount += approvedAmt;
       if (!userEntry.workPlan && wp) {
         userEntry.workPlan = wp;
       }
@@ -605,6 +634,9 @@ export function DownloadExpensesModal({
         isYesterday: d.isYesterday,
         userGroups,
         totalAmount: d.totalAmount,
+        totalClaimedAmount: d.totalClaimedAmount,
+        totalAuthorizedAmount: d.totalAuthorizedAmount,
+        totalApprovedAmount: d.totalApprovedAmount,
         totalExpensesCount: d.totalExpensesCount,
         totalUsersCount: userGroups.length,
       };
@@ -737,11 +769,22 @@ export function DownloadExpensesModal({
     if (activeTab === "claims") {
       const totalCount = filteredClaims.length;
       const totalAmount = filteredClaims.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+      const authorizedAmount = filteredClaims
+        .filter((e) => e.status === "authorized" || e.status === "approved")
+        .reduce((sum, e) => {
+          const val =
+            e.authorized_amount != null
+              ? Number(e.authorized_amount)
+              : e.status === "approved" && e.approved_amount != null
+                ? Number(e.approved_amount)
+                : Number(e.amount) || 0;
+          return sum + (Number.isFinite(val) ? val : 0);
+        }, 0);
       const approvedAmount = filteredClaims
         .filter((e) => e.status === "approved")
-        .reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
+        .reduce((sum, e) => sum + (Number(e.approved_amount != null ? e.approved_amount : e.amount) || 0), 0);
       const pendingCount = filteredClaims.filter((e) => e.status === "submitted").length;
-      return { label1: "Claims", totalCount, totalAmount, approvedAmount, pendingCount };
+      return { label1: "Claims", totalCount, totalAmount, authorizedAmount, approvedAmount, pendingCount };
     }
     if (activeTab === "advances") {
       const totalCount = filteredAdvances.length;
@@ -791,7 +834,9 @@ export function DownloadExpensesModal({
             "Row #",
             "Category",
             "Sub Category",
-            "Amount (₹)",
+            "Claimed (₹)",
+            "Authorized (₹)",
+            "Approved (₹)",
             "Payment Mode",
             "Vendor",
             "Bill No",
@@ -801,29 +846,52 @@ export function DownloadExpensesModal({
             "Total KM",
             "Attachments Count",
             "Status",
+            "Authorized By",
+            "Approved By",
             "Description",
           ];
           let globalIdx = 0;
           for (const dateGroup of groupedDateClaims) {
             const weekdayStr = dateGroup.weekday ? ` (${dateGroup.weekday.toUpperCase()})` : "";
             rows.push([
-              `"--- DATE: ${dateGroup.mainDate.toUpperCase()}${weekdayStr} | ${dateGroup.totalUsersCount} Executives | ${dateGroup.totalExpensesCount} Claims | Daily Total: Rs. ${formatMoney(dateGroup.totalAmount)} ---"`,
+              `"--- DATE: ${dateGroup.mainDate.toUpperCase()}${weekdayStr} | ${dateGroup.totalUsersCount} Executives | ${dateGroup.totalExpensesCount} Claims | Daily Claimed: Rs. ${formatMoney(dateGroup.totalClaimedAmount)} | Daily Authorized: Rs. ${formatMoney(dateGroup.totalAuthorizedAmount)} | Daily Approved: Rs. ${formatMoney(dateGroup.totalApprovedAmount)} ---"`,
             ]);
             for (const userGroup of dateGroup.userGroups) {
               const wp = userGroup.workPlan;
               const wpSummary = wp ? formatWorkPlanSummaryText(wp) : "";
               const planSnippet = wpSummary && wpSummary !== "—" ? ` | Plan: ${wpSummary}` : " | Direct Claims (No Work Plan)";
               rows.push([
-                `"--- Executive: ${userGroup.userName}${planSnippet} | ${userGroup.expenses.length} Claims | Subtotal: Rs. ${formatMoney(userGroup.totalAmount)} ---"`,
+                `"--- Executive: ${userGroup.userName}${planSnippet} | ${userGroup.expenses.length} Claims | Claimed: Rs. ${formatMoney(userGroup.totalClaimedAmount)} | Authorized: Rs. ${formatMoney(userGroup.totalAuthorizedAmount)} | Approved: Rs. ${formatMoney(userGroup.totalApprovedAmount)} ---"`,
               ]);
               for (const e of userGroup.expenses) {
                 globalIdx++;
                 const attCount = extractExpenseAttachments(e).length;
+                const isAuth = e.status === "authorized" || e.status === "approved";
+                const authAmt = isAuth
+                  ? e.authorized_amount != null
+                    ? e.authorized_amount
+                    : e.status === "approved" && e.approved_amount != null
+                      ? e.approved_amount
+                      : e.amount
+                  : "—";
+                const authBy = (e as any).authorized_by
+                  ? typeof (e as any).authorized_by === "object"
+                    ? (e as any).authorized_by.name || (e as any).authorized_by.email || "—"
+                    : String((e as any).authorized_by)
+                  : "—";
+                const approvedBy = e.approved_by
+                  ? typeof e.approved_by === "object"
+                    ? (e.approved_by as any).name || (e.approved_by as any).email || "—"
+                    : String(e.approved_by)
+                  : "—";
+
                 rows.push([
                   globalIdx,
                   `"${(e.category || "Other").replace(/"/g, '""')}"`,
                   `"${(e.sub_category || "—").replace(/"/g, '""')}"`,
                   e.amount || 0,
+                  authAmt,
+                  e.status === "approved" ? (e.approved_amount != null ? e.approved_amount : e.amount) : "—",
                   e.payment_mode || "Cash",
                   `"${(e.vendor_name || "—").replace(/"/g, '""')}"`,
                   `"${(e.bill_number || "—").replace(/"/g, '""')}"`,
@@ -833,6 +901,8 @@ export function DownloadExpensesModal({
                   e.total_km ?? "—",
                   attCount,
                   e.status,
+                  `"${authBy.replace(/"/g, '""')}"`,
+                  `"${approvedBy.replace(/"/g, '""')}"`,
                   `"${(e.description || "—").replace(/"/g, '""')}"`,
                 ]);
               }
@@ -841,7 +911,9 @@ export function DownloadExpensesModal({
                   "",
                   `"Subtotal — ${userGroup.userName}"`,
                   "",
-                  userGroup.totalAmount,
+                  userGroup.totalClaimedAmount,
+                  userGroup.totalAuthorizedAmount,
+                  userGroup.totalApprovedAmount,
                 ]);
               }
             }
@@ -850,7 +922,9 @@ export function DownloadExpensesModal({
                 "",
                 `"Daily Total — ${dateGroup.mainDate}"`,
                 "",
-                dateGroup.totalAmount,
+                dateGroup.totalClaimedAmount,
+                dateGroup.totalAuthorizedAmount,
+                dateGroup.totalApprovedAmount,
               ]);
             }
           }
@@ -864,7 +938,9 @@ export function DownloadExpensesModal({
             "Plan Location",
             "Category",
             "Sub Category",
-            "Amount (₹)",
+            "Claimed (₹)",
+            "Authorized (₹)",
+            "Approved (₹)",
             "Payment Mode",
             "Vendor",
             "Bill No",
@@ -874,6 +950,8 @@ export function DownloadExpensesModal({
             "Total KM",
             "Attachments Count",
             "Status",
+            "Authorized By",
+            "Approved By",
             "Description",
           ];
           rows = filteredClaims.map((e, idx) => {
@@ -883,6 +961,25 @@ export function DownloadExpensesModal({
             const planType = wp?.plan_type || "—";
             const tasksVisits = formatWorkPlanTasksVisits(wp) || "—";
             const planLocation = formatWorkPlanLocation(wp);
+            const isAuth = e.status === "authorized" || e.status === "approved";
+            const authAmt = isAuth
+              ? e.authorized_amount != null
+                ? e.authorized_amount
+                : e.status === "approved" && e.approved_amount != null
+                  ? e.approved_amount
+                  : e.amount
+              : "—";
+            const authBy = (e as any).authorized_by
+              ? typeof (e as any).authorized_by === "object"
+                ? (e as any).authorized_by.name || (e as any).authorized_by.email || "—"
+                : String((e as any).authorized_by)
+              : "—";
+            const approvedBy = e.approved_by
+              ? typeof e.approved_by === "object"
+                ? (e.approved_by as any).name || (e.approved_by as any).email || "—"
+                : String(e.approved_by)
+              : "—";
+
             return [
               idx + 1,
               formatPlanDate(e.expense_date),
@@ -893,6 +990,8 @@ export function DownloadExpensesModal({
               e.category || "Other",
               e.sub_category || "—",
               e.amount || 0,
+              authAmt,
+              e.status === "approved" ? (e.approved_amount != null ? e.approved_amount : e.amount) : "—",
               e.payment_mode || "Cash",
               `"${(e.vendor_name || "").replace(/"/g, '""')}"`,
               `"${(e.bill_number || "").replace(/"/g, '""')}"`,
@@ -902,6 +1001,8 @@ export function DownloadExpensesModal({
               e.total_km ?? "—",
               attCount,
               e.status,
+              `"${authBy.replace(/"/g, '""')}"`,
+              `"${approvedBy.replace(/"/g, '""')}"`,
               `"${(e.description || "").replace(/"/g, '""')}"`,
             ];
           });
@@ -913,6 +1014,7 @@ export function DownloadExpensesModal({
           "Date",
           "Sales Executive",
           "Requested (₹)",
+          "Approved (₹)",
           "Disbursed (₹)",
           "Settled (₹)",
           "Remaining Balance (₹)",
@@ -929,6 +1031,7 @@ export function DownloadExpensesModal({
             formatPlanDate(adv.request_date || adv.createdAt),
             `"${user.replace(/"/g, '""')}"`,
             adv.amount || 0,
+            adv.status !== "pending" && adv.status !== "rejected" ? (adv.approved_amount != null ? adv.approved_amount : adv.amount) : "—",
             adv.disbursed_amount || 0,
             adv.settled_amount || 0,
             adv.remaining_balance || 0,
@@ -1004,7 +1107,9 @@ export function DownloadExpensesModal({
             { key: "rowNum", label: "#" },
             { key: "category", label: "Category" },
             { key: "sub_category", label: "Sub Category" },
-            { key: "amount", label: "Amount (₹)" },
+            { key: "amount", label: "Claimed (₹)" },
+            { key: "authorized_amount", label: "Authorized (₹)" },
+            { key: "approved_amount", label: "Approved (₹)" },
             { key: "payment_mode", label: "Payment Mode" },
             { key: "vendor_name", label: "Vendor" },
             { key: "bill_number", label: "Bill #" },
@@ -1014,6 +1119,8 @@ export function DownloadExpensesModal({
             { key: "total_km", label: "Total Distance" },
             { key: "attachments_count", label: "Attachments" },
             { key: "status", label: "Status" },
+            { key: "authorized_by", label: "Authorized By" },
+            { key: "approved_by", label: "Approved By" },
             { key: "description", label: "Description" },
           ];
           const rows: any[] = [];
@@ -1024,7 +1131,9 @@ export function DownloadExpensesModal({
               rowNum: "",
               category: `DATE: ${dateGroup.mainDate.toUpperCase()}${weekdayStr} — ${dateGroup.totalUsersCount} Executives | ${dateGroup.totalExpensesCount} Claims`,
               sub_category: "Daily Total",
-              amount: dateGroup.totalAmount,
+              amount: dateGroup.totalClaimedAmount,
+              authorized_amount: dateGroup.totalAuthorizedAmount,
+              approved_amount: dateGroup.totalApprovedAmount,
             });
             for (const userGroup of dateGroup.userGroups) {
               const wp = userGroup.workPlan;
@@ -1034,16 +1143,39 @@ export function DownloadExpensesModal({
                 rowNum: "",
                 category: `Executive: ${userGroup.userName}${planSnippet} — ${userGroup.expenses.length} Claims`,
                 sub_category: "User Subtotal",
-                amount: userGroup.totalAmount,
+                amount: userGroup.totalClaimedAmount,
+                authorized_amount: userGroup.totalAuthorizedAmount,
+                approved_amount: userGroup.totalApprovedAmount,
               });
               for (const r of userGroup.expenses) {
                 globalIdx++;
                 const attCount = extractExpenseAttachments(r).length;
+                const isAuth = r.status === "authorized" || r.status === "approved";
+                const authAmt = isAuth
+                  ? r.authorized_amount != null
+                    ? Number(r.authorized_amount)
+                    : r.status === "approved" && r.approved_amount != null
+                      ? Number(r.approved_amount)
+                      : Number(r.amount) || 0
+                  : "—";
+                const authBy = (r as any).authorized_by
+                  ? typeof (r as any).authorized_by === "object"
+                    ? (r as any).authorized_by.name || (r as any).authorized_by.email || "—"
+                    : String((r as any).authorized_by)
+                  : "—";
+                const approvedBy = r.approved_by
+                  ? typeof r.approved_by === "object"
+                    ? (r.approved_by as any).name || (r.approved_by as any).email || "—"
+                    : String(r.approved_by)
+                  : "—";
+
                 rows.push({
                   rowNum: globalIdx,
                   category: r.category || "Other",
                   sub_category: r.sub_category || "—",
                   amount: Number(r.amount) || 0,
+                  authorized_amount: authAmt,
+                  approved_amount: r.status === "approved" ? (r.approved_amount != null ? r.approved_amount : (Number(r.amount) || 0)) : "—",
                   payment_mode: r.payment_mode || "Cash",
                   vendor_name: r.vendor_name || "—",
                   bill_number: r.bill_number || "—",
@@ -1053,6 +1185,8 @@ export function DownloadExpensesModal({
                   total_km: r.total_km ?? "—",
                   attachments_count: attCount > 0 ? `${attCount} file(s)` : "None",
                   status: (r.status || "draft").toUpperCase(),
+                  authorized_by: authBy,
+                  approved_by: approvedBy,
                   description: r.description || "—",
                 });
               }
@@ -1061,7 +1195,9 @@ export function DownloadExpensesModal({
                   rowNum: "",
                   category: `Subtotal — ${userGroup.userName}`,
                   sub_category: "",
-                  amount: userGroup.totalAmount,
+                  amount: userGroup.totalClaimedAmount,
+                  authorized_amount: userGroup.totalAuthorizedAmount,
+                  approved_amount: userGroup.totalApprovedAmount,
                 });
               }
             }
@@ -1070,7 +1206,9 @@ export function DownloadExpensesModal({
                 rowNum: "",
                 category: `Daily Total — ${dateGroup.mainDate}`,
                 sub_category: "",
-                amount: dateGroup.totalAmount,
+                amount: dateGroup.totalClaimedAmount,
+                authorized_amount: dateGroup.totalAuthorizedAmount,
+                approved_amount: dateGroup.totalApprovedAmount,
               });
             }
           }
@@ -1080,6 +1218,8 @@ export function DownloadExpensesModal({
             category: "GRAND TOTAL",
             sub_category: "",
             amount: summaryMetrics.totalAmount,
+            authorized_amount: summaryMetrics.authorizedAmount,
+            approved_amount: summaryMetrics.approvedAmount,
           });
 
           downloadExcelReport({
@@ -1099,7 +1239,9 @@ export function DownloadExpensesModal({
             { key: "plan_location", label: "Plan Location" },
             { key: "category", label: "Category" },
             { key: "sub_category", label: "Sub Category" },
-            { key: "amount", label: "Amount (₹)" },
+            { key: "amount", label: "Claimed (₹)" },
+            { key: "authorized_amount", label: "Authorized (₹)" },
+            { key: "approved_amount", label: "Approved (₹)" },
             { key: "payment_mode", label: "Payment Mode" },
             { key: "vendor_name", label: "Vendor" },
             { key: "bill_number", label: "Bill #" },
@@ -1109,11 +1251,32 @@ export function DownloadExpensesModal({
             { key: "total_km", label: "Total Distance" },
             { key: "attachments_count", label: "Attachments" },
             { key: "status", label: "Status" },
+            { key: "authorized_by", label: "Authorized By" },
+            { key: "approved_by", label: "Approved By" },
             { key: "description", label: "Description" },
           ];
           const rows = filteredClaims.map((r, i) => {
             const attCount = extractExpenseAttachments(r).length;
             const wp = r.work_plan && typeof r.work_plan === "object" ? r.work_plan : null;
+            const isAuth = r.status === "authorized" || r.status === "approved";
+            const authAmt = isAuth
+              ? r.authorized_amount != null
+                ? Number(r.authorized_amount)
+                : r.status === "approved" && r.approved_amount != null
+                  ? Number(r.approved_amount)
+                  : Number(r.amount) || 0
+              : "—";
+            const authBy = (r as any).authorized_by
+              ? typeof (r as any).authorized_by === "object"
+                ? (r as any).authorized_by.name || (r as any).authorized_by.email || "—"
+                : String((r as any).authorized_by)
+              : "—";
+            const approvedBy = r.approved_by
+              ? typeof r.approved_by === "object"
+                ? (r.approved_by as any).name || (r.approved_by as any).email || "—"
+                : String(r.approved_by)
+              : "—";
+
             return {
               rowNum: i + 1,
               expense_date: formatPlanDate(r.expense_date),
@@ -1124,6 +1287,8 @@ export function DownloadExpensesModal({
               category: r.category || "Other",
               sub_category: r.sub_category || "—",
               amount: Number(r.amount) || 0,
+              authorized_amount: authAmt,
+              approved_amount: r.status === "approved" ? (r.approved_amount != null ? r.approved_amount : (Number(r.amount) || 0)) : "—",
               payment_mode: r.payment_mode || "Cash",
               vendor_name: r.vendor_name || "—",
               bill_number: r.bill_number || "—",
@@ -1133,6 +1298,8 @@ export function DownloadExpensesModal({
               total_km: r.total_km ?? "—",
               attachments_count: attCount > 0 ? `${attCount} file(s)` : "None",
               status: (r.status || "draft").toUpperCase(),
+              authorized_by: authBy,
+              approved_by: approvedBy,
               description: r.description || "—",
             };
           });
@@ -1152,6 +1319,7 @@ export function DownloadExpensesModal({
           { key: "date", label: "Date" },
           { key: "sales_user", label: "Executive" },
           { key: "amount", label: "Requested (₹)" },
+          { key: "approved_amount", label: "Approved (₹)" },
           { key: "disbursed_amount", label: "Disbursed (₹)" },
           { key: "settled_amount", label: "Settled (₹)" },
           { key: "remaining_balance", label: "Balance (₹)" },
@@ -1166,6 +1334,7 @@ export function DownloadExpensesModal({
           date: formatPlanDate(a.request_date || a.createdAt),
           sales_user: salesUserLabel(a.sales_user),
           amount: Number(a.amount) || 0,
+          approved_amount: a.status !== "pending" && a.status !== "rejected" ? (a.approved_amount != null ? a.approved_amount : (Number(a.amount) || 0)) : "—",
           disbursed_amount: Number(a.disbursed_amount) || 0,
           settled_amount: Number(a.settled_amount) || 0,
           remaining_balance: Number(a.remaining_balance) || 0,
@@ -1275,15 +1444,15 @@ export function DownloadExpensesModal({
         },
         ...(activeTab === "claims"
           ? [
-              {
-                label: "Category",
-                value: categoryFilter === "all" ? "All Categories" : categoryFilter,
-              },
-              {
-                label: "Sub-Category",
-                value: subCategoryFilter === "all" ? "All" : subCategoryFilter,
-              },
-            ]
+            {
+              label: "Category",
+              value: categoryFilter === "all" ? "All Categories" : categoryFilter,
+            },
+            {
+              label: "Sub-Category",
+              value: subCategoryFilter === "all" ? "All" : subCategoryFilter,
+            },
+          ]
           : []),
         {
           label: "Payment Mode",
@@ -1302,7 +1471,7 @@ export function DownloadExpensesModal({
             const weekdayStr = dateGroup.weekday ? ` (${dateGroup.weekday.toUpperCase()})` : "";
             const dateTitle = `DATE: ${dateGroup.mainDate.toUpperCase()}${weekdayStr}`;
             const dateSummary = `${dateGroup.totalUsersCount} Executive${dateGroup.totalUsersCount !== 1 ? "s" : ""}  |  ${dateGroup.totalExpensesCount} Claim${dateGroup.totalExpensesCount !== 1 ? "s" : ""}`;
-            const dateTotal = `Daily Total: Rs. ${formatMoney(dateGroup.totalAmount)}`;
+            const dateTotal = `Daily Claimed: Rs. ${formatMoney(dateGroup.totalClaimedAmount)} | Daily Authorized: Rs. ${formatMoney(dateGroup.totalAuthorizedAmount)} | Daily Approved: Rs. ${formatMoney(dateGroup.totalApprovedAmount)}`;
 
             rows.push({
               _rowType: "DATE_HEADER",
@@ -1317,7 +1486,7 @@ export function DownloadExpensesModal({
               const planSnippet = wpSummary && wpSummary !== "—" ? `  |  Plan: ${wpSummary}` : "  |  Direct Claims (No Work Plan)";
               const userTitle = `Executive: ${userGroup.userName}${planSnippet}`;
               const userSummary = `${userGroup.expenses.length} Claim${userGroup.expenses.length !== 1 ? "s" : ""}`;
-              const userTotal = `Subtotal: Rs. ${formatMoney(userGroup.totalAmount)}`;
+              const userTotal = `Claimed: Rs. ${formatMoney(userGroup.totalClaimedAmount)} | Authorized: Rs. ${formatMoney(userGroup.totalAuthorizedAmount)} | Approved: Rs. ${formatMoney(userGroup.totalApprovedAmount)}`;
 
               rows.push({
                 _rowType: "USER_HEADER",
@@ -1335,8 +1504,8 @@ export function DownloadExpensesModal({
                   startKm != null && closeKm != null
                     ? `${startKm} → ${closeKm} (${(closeKm - startKm)} KM)`
                     : e.total_km != null
-                    ? `${e.total_km} KM`
-                    : "—";
+                      ? `${e.total_km} KM`
+                      : "—";
 
                 const billDateStr = e.bill_date ? formatPlanDate(e.bill_date) : "";
                 const billInfo = e.bill_number
@@ -1345,17 +1514,40 @@ export function DownloadExpensesModal({
                     : e.bill_number
                   : billDateStr || "—";
 
+                const isAuth = e.status === "authorized" || e.status === "approved";
+                const authAmt = isAuth
+                  ? e.authorized_amount != null
+                    ? Number(e.authorized_amount)
+                    : e.status === "approved" && e.approved_amount != null
+                      ? Number(e.approved_amount)
+                      : Number(e.amount) || 0
+                  : null;
+                const authBy = (e as any).authorized_by
+                  ? typeof (e as any).authorized_by === "object"
+                    ? (e as any).authorized_by.name || (e as any).authorized_by.email || "—"
+                    : String((e as any).authorized_by)
+                  : "—";
+                const approvedBy = e.approved_by
+                  ? typeof e.approved_by === "object"
+                    ? (e.approved_by as any).name || (e.approved_by as any).email || "—"
+                    : String(e.approved_by)
+                  : "—";
+
                 rows.push({
                   rowNum: globalIndex,
                   category: (e.category || "").toUpperCase(),
                   subCategory: e.sub_category || "—",
-                  amount: `Rs. ${formatMoney(e.amount)}`,
+                  claimed: `Rs. ${formatMoney(e.amount)}`,
+                  authorized: authAmt != null ? `Rs. ${formatMoney(authAmt)}` : "—",
+                  approved: e.status === "approved" ? `Rs. ${formatMoney(e.approved_amount != null ? e.approved_amount : e.amount)}` : "—",
                   paymentMode: (e.payment_mode || "cash").toUpperCase(),
                   vendor: e.vendor_name || "—",
                   billInfo,
                   distance: odoText,
                   attachments: attCount > 0 ? `${attCount} doc(s)` : "—",
                   status: (e.status || "").toUpperCase(),
+                  authorizedBy: authBy,
+                  approvedBy: approvedBy,
                   description: e.description || "—",
                 });
               }
@@ -1365,7 +1557,9 @@ export function DownloadExpensesModal({
                 rows.push({
                   _rowType: "USER_SUBTOTAL",
                   title: `Subtotal — ${userGroup.userName} (${userGroup.expenses.length} claims)`,
-                  amount: `Rs. ${formatMoney(userGroup.totalAmount)}`,
+                  claimed: `Rs. ${formatMoney(userGroup.totalClaimedAmount)}`,
+                  authorized: `Rs. ${formatMoney(userGroup.totalAuthorizedAmount)}`,
+                  approved: `Rs. ${formatMoney(userGroup.totalApprovedAmount)}`,
                 });
               }
             }
@@ -1375,7 +1569,9 @@ export function DownloadExpensesModal({
               rows.push({
                 _rowType: "DATE_TOTAL",
                 title: `Daily Total — ${dateGroup.mainDate} (${dateGroup.totalExpensesCount} claims across ${dateGroup.totalUsersCount} executives)`,
-                amount: `Rs. ${formatMoney(dateGroup.totalAmount)}`,
+                claimed: `Rs. ${formatMoney(dateGroup.totalClaimedAmount)}`,
+                authorized: `Rs. ${formatMoney(dateGroup.totalAuthorizedAmount)}`,
+                approved: `Rs. ${formatMoney(dateGroup.totalApprovedAmount)}`,
               });
             }
           }
@@ -1384,7 +1580,9 @@ export function DownloadExpensesModal({
           rows.push({
             _rowType: "TOTAL",
             title: "GRAND TOTAL",
-            amount: `Rs. ${formatMoney(summaryMetrics.totalAmount)}`,
+            claimed: `Rs. ${formatMoney(summaryMetrics.totalAmount)}`,
+            authorized: `Rs. ${formatMoney(summaryMetrics.authorizedAmount)}`,
+            approved: `Rs. ${formatMoney(summaryMetrics.approvedAmount)}`,
           });
 
           await downloadPdfReport({
@@ -1399,6 +1597,10 @@ export function DownloadExpensesModal({
               { label: "Total Claims", value: String(summaryMetrics.totalCount) },
               { label: "Total Amount", value: `Rs. ${formatMoney(summaryMetrics.totalAmount)}` },
               {
+                label: "Authorized Amount",
+                value: `Rs. ${formatMoney(summaryMetrics.authorizedAmount)}`,
+              },
+              {
                 label: "Approved Amount",
                 value: `Rs. ${formatMoney(summaryMetrics.approvedAmount)}`,
               },
@@ -1406,16 +1608,20 @@ export function DownloadExpensesModal({
             ],
             columns: [
               { key: "rowNum", label: "#", width: 0.45, align: "center" },
-              { key: "category", label: "Category", width: 1.15, align: "left" },
-              { key: "subCategory", label: "Sub Category", width: 1.15, align: "left" },
-              { key: "amount", label: "Amount", width: 1.25, align: "right" },
-              { key: "paymentMode", label: "Pay Mode", width: 0.85, align: "center" },
-              { key: "vendor", label: "Vendor", width: 1.35, align: "left" },
-              { key: "billInfo", label: "Bill / Date", width: 1.25, align: "left" },
-              { key: "distance", label: "Distance / KM", width: 1.15, align: "left" },
-              { key: "attachments", label: "Docs", width: 0.65, align: "center" },
-              { key: "status", label: "Status", width: 0.85, align: "center" },
-              { key: "description", label: "Description", width: 2.3, align: "left" },
+              { key: "category", label: "Category", width: 1.05, align: "left" },
+              { key: "subCategory", label: "Sub Category", width: 1.05, align: "left" },
+              { key: "claimed", label: "Claimed", width: 1.0, align: "right" },
+              { key: "authorized", label: "Authorized", width: 1.0, align: "right" },
+              { key: "approved", label: "Approved", width: 1.0, align: "right" },
+              { key: "paymentMode", label: "Pay Mode", width: 0.75, align: "center" },
+              { key: "vendor", label: "Vendor", width: 1.2, align: "left" },
+              { key: "billInfo", label: "Bill / Date", width: 1.15, align: "left" },
+              { key: "distance", label: "Distance", width: 1.0, align: "left" },
+              { key: "attachments", label: "Docs", width: 0.55, align: "center" },
+              { key: "status", label: "Status", width: 0.8, align: "center" },
+              { key: "authorizedBy", label: "Authorized By", width: 1.05, align: "left" },
+              { key: "approvedBy", label: "Approved By", width: 1.05, align: "left" },
+              { key: "description", label: "Description", width: 1.8, align: "left" },
             ],
             rows,
           });
@@ -1431,8 +1637,27 @@ export function DownloadExpensesModal({
               startKm != null && closeKm != null
                 ? `${startKm} → ${closeKm} (${(closeKm - startKm)} KM)`
                 : e.total_km != null
-                ? `${e.total_km} KM`
-                : "—";
+                  ? `${e.total_km} KM`
+                  : "—";
+
+            const isAuth = e.status === "authorized" || e.status === "approved";
+            const authAmt = isAuth
+              ? e.authorized_amount != null
+                ? Number(e.authorized_amount)
+                : e.status === "approved" && e.approved_amount != null
+                  ? Number(e.approved_amount)
+                  : Number(e.amount) || 0
+              : null;
+            const authBy = (e as any).authorized_by
+              ? typeof (e as any).authorized_by === "object"
+                ? (e as any).authorized_by.name || (e as any).authorized_by.email || "—"
+                : String((e as any).authorized_by)
+              : "—";
+            const approvedBy = e.approved_by
+              ? typeof e.approved_by === "object"
+                ? (e.approved_by as any).name || (e.approved_by as any).email || "—"
+                : String(e.approved_by)
+              : "—";
 
             rows.push({
               rowNum: globalIndex,
@@ -1442,12 +1667,16 @@ export function DownloadExpensesModal({
               planLocation: formatWorkPlanLocation(wpRow),
               category: (e.category || "").toUpperCase(),
               subCategory: e.sub_category || "—",
-              amount: `Rs. ${formatMoney(e.amount)}`,
+              claimed: `Rs. ${formatMoney(e.amount)}`,
+              authorized: authAmt != null ? `Rs. ${formatMoney(authAmt)}` : "—",
+              approved: e.status === "approved" ? `Rs. ${formatMoney(e.approved_amount != null ? e.approved_amount : e.amount)}` : "—",
               paymentMode: (e.payment_mode || "cash").toUpperCase(),
               vendor: e.vendor_name || "—",
               distance: odoText,
               attachments: attCount > 0 ? `${attCount} doc(s)` : "—",
               status: (e.status || "").toUpperCase(),
+              authorizedBy: authBy,
+              approvedBy: approvedBy,
               description: e.description || "—",
             });
           }
@@ -1455,7 +1684,9 @@ export function DownloadExpensesModal({
           rows.push({
             _rowType: "TOTAL",
             title: "GRAND TOTAL",
-            amount: `Rs. ${formatMoney(summaryMetrics.totalAmount)}`,
+            claimed: `Rs. ${formatMoney(summaryMetrics.totalAmount)}`,
+            authorized: `Rs. ${formatMoney(summaryMetrics.authorizedAmount)}`,
+            approved: `Rs. ${formatMoney(summaryMetrics.approvedAmount)}`,
           });
 
           await downloadPdfReport({
@@ -1470,6 +1701,10 @@ export function DownloadExpensesModal({
               { label: "Total Claims", value: String(summaryMetrics.totalCount) },
               { label: "Total Amount", value: `Rs. ${formatMoney(summaryMetrics.totalAmount)}` },
               {
+                label: "Authorized Amount",
+                value: `Rs. ${formatMoney(summaryMetrics.authorizedAmount)}`,
+              },
+              {
                 label: "Approved Amount",
                 value: `Rs. ${formatMoney(summaryMetrics.approvedAmount)}`,
               },
@@ -1477,19 +1712,23 @@ export function DownloadExpensesModal({
             ],
             columns: [
               { key: "rowNum", label: "#", width: 0.45, align: "center" },
-              { key: "date", label: "Date", width: 0.95, align: "left" },
-              { key: "executive", label: "Executive", width: 1.35, align: "left" },
-              { key: "planType", label: "Plan", width: 0.95, align: "left" },
-              { key: "planLocation", label: "Location", width: 1.05, align: "left" },
-              { key: "category", label: "Category", width: 1.05, align: "left" },
-              { key: "subCategory", label: "Sub Category", width: 1.05, align: "left" },
-              { key: "amount", label: "Amount", width: 1.15, align: "right" },
-              { key: "paymentMode", label: "Pay Mode", width: 0.8, align: "center" },
-              { key: "vendor", label: "Vendor", width: 1.15, align: "left" },
-              { key: "distance", label: "KM", width: 1.0, align: "left" },
-              { key: "attachments", label: "Docs", width: 0.65, align: "center" },
-              { key: "status", label: "Status", width: 0.8, align: "center" },
-              { key: "description", label: "Description", width: 1.8, align: "left" },
+              { key: "date", label: "Date", width: 0.9, align: "left" },
+              { key: "executive", label: "Executive", width: 1.25, align: "left" },
+              { key: "planType", label: "Plan", width: 0.85, align: "left" },
+              { key: "planLocation", label: "Location", width: 0.95, align: "left" },
+              { key: "category", label: "Category", width: 0.95, align: "left" },
+              { key: "subCategory", label: "Sub Category", width: 0.95, align: "left" },
+              { key: "claimed", label: "Claimed", width: 0.95, align: "right" },
+              { key: "authorized", label: "Authorized", width: 0.95, align: "right" },
+              { key: "approved", label: "Approved", width: 0.95, align: "right" },
+              { key: "paymentMode", label: "Pay Mode", width: 0.75, align: "center" },
+              { key: "vendor", label: "Vendor", width: 1.05, align: "left" },
+              { key: "distance", label: "KM", width: 0.9, align: "left" },
+              { key: "attachments", label: "Docs", width: 0.55, align: "center" },
+              { key: "status", label: "Status", width: 0.75, align: "center" },
+              { key: "authorizedBy", label: "Authorized By", width: 1.0, align: "left" },
+              { key: "approvedBy", label: "Approved By", width: 1.0, align: "left" },
+              { key: "description", label: "Description", width: 1.55, align: "left" },
             ],
             rows,
           });
@@ -1501,6 +1740,7 @@ export function DownloadExpensesModal({
           date: formatPlanDate(adv.request_date || adv.createdAt),
           executive: salesUserLabel(adv.sales_user),
           requested: `Rs. ${formatMoney(adv.amount)}`,
+          approved: adv.status !== "pending" && adv.status !== "rejected" ? `Rs. ${formatMoney(adv.approved_amount != null ? adv.approved_amount : adv.amount)}` : "—",
           disbursed: `Rs. ${formatMoney(adv.disbursed_amount)}`,
           settled: `Rs. ${formatMoney(adv.settled_amount)}`,
           balance: `Rs. ${formatMoney(adv.remaining_balance)}`,
@@ -1531,8 +1771,9 @@ export function DownloadExpensesModal({
             { key: "advNo", label: "Adv #", width: 1.2, align: "left" },
             { key: "date", label: "Date", width: 1.1, align: "left" },
             { key: "executive", label: "Executive", width: 1.5, align: "left" },
-            { key: "requested", label: "Requested", width: 1.2, align: "right" },
-            { key: "disbursed", label: "Disbursed", width: 1.2, align: "right" },
+            { key: "requested", label: "Requested", width: 1.1, align: "right" },
+            { key: "approved", label: "Approved", width: 1.1, align: "right" },
+            { key: "disbursed", label: "Disbursed", width: 1.1, align: "right" },
             { key: "settled", label: "Settled", width: 1.1, align: "right" },
             { key: "balance", label: "Balance", width: 1.2, align: "right" },
             { key: "method", label: "Mode", width: 1.1, align: "center" },
@@ -1641,11 +1882,10 @@ export function DownloadExpensesModal({
                   setActiveTab("claims");
                   setStatusFilter("all");
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  activeTab === "claims"
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${activeTab === "claims"
                     ? "bg-card text-foreground shadow-xs"
                     : "text-muted hover:text-foreground"
-                }`}
+                  }`}
               >
                 <FileSpreadsheet className="h-3.5 w-3.5 text-teal-500" />
                 Claims ({filteredClaims.length})
@@ -1656,11 +1896,10 @@ export function DownloadExpensesModal({
                   setActiveTab("advances");
                   setStatusFilter("all");
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  activeTab === "advances"
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${activeTab === "advances"
                     ? "bg-card text-foreground shadow-xs"
                     : "text-muted hover:text-foreground"
-                }`}
+                  }`}
               >
                 <Wallet className="h-3.5 w-3.5 text-indigo-500" />
                 Advances ({filteredAdvances.length})
@@ -1671,11 +1910,10 @@ export function DownloadExpensesModal({
                   setActiveTab("settlements");
                   setStatusFilter("all");
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                  activeTab === "settlements"
+                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${activeTab === "settlements"
                     ? "bg-card text-foreground shadow-xs"
                     : "text-muted hover:text-foreground"
-                }`}
+                  }`}
               >
                 <Receipt className="h-3.5 w-3.5 text-emerald-500" />
                 Settlements ({filteredSettlements.length})
@@ -1690,11 +1928,10 @@ export function DownloadExpensesModal({
                   <button
                     type="button"
                     onClick={() => setClaimsViewMode("grouped")}
-                    className={`rounded px-2 py-1 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer ${
-                      claimsViewMode === "grouped"
+                    className={`rounded px-2 py-1 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer ${claimsViewMode === "grouped"
                         ? "bg-card text-foreground shadow-xs font-bold"
                         : "text-muted hover:text-foreground"
-                    }`}
+                      }`}
                     title="Group by Date & Executive"
                   >
                     <Layers className="h-3 w-3" />
@@ -1703,11 +1940,10 @@ export function DownloadExpensesModal({
                   <button
                     type="button"
                     onClick={() => setClaimsViewMode("flat")}
-                    className={`rounded px-2 py-1 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer ${
-                      claimsViewMode === "flat"
+                    className={`rounded px-2 py-1 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer ${claimsViewMode === "flat"
                         ? "bg-card text-foreground shadow-xs font-bold"
                         : "text-muted hover:text-foreground"
-                    }`}
+                      }`}
                     title="Flat Table"
                   >
                     <Table className="h-3 w-3" />
@@ -1719,11 +1955,10 @@ export function DownloadExpensesModal({
               <button
                 type="button"
                 onClick={() => setShowFilterPanel((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold active:scale-95 transition ${
-                  showFilterPanel
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold active:scale-95 transition ${showFilterPanel
                     ? "border-teal-500 bg-teal-500/10 text-teal-600 dark:text-teal-400"
                     : "border-border bg-card text-foreground hover:bg-surface-muted"
-                }`}
+                  }`}
               >
                 <SlidersHorizontal className="h-3.5 w-3.5" />
                 Filters
@@ -1792,8 +2027,8 @@ export function DownloadExpensesModal({
                     {activeTab === "claims"
                       ? "Expense Claims Filters"
                       : activeTab === "advances"
-                      ? "Tour Advances Filters"
-                      : "Expense Settlement Filters"}
+                        ? "Tour Advances Filters"
+                        : "Expense Settlement Filters"}
                   </h4>
                   {activeFiltersCount > 0 && (
                     <span className="text-[11px] text-muted">
@@ -2033,7 +2268,9 @@ export function DownloadExpensesModal({
                     )}
                     <th className="border-r border-border px-3 py-2 w-32">Category</th>
                     <th className="border-r border-border px-3 py-2 w-36">Sub Category</th>
-                    <th className="border-r border-border px-3 py-2 w-32 text-right">Amount (₹)</th>
+                    <th className="border-r border-border px-3 py-2 w-28 text-right">Claimed (₹)</th>
+                    <th className="border-r border-border px-3 py-2 w-28 text-right">Authorized (₹)</th>
+                    <th className="border-r border-border px-3 py-2 w-28 text-right">Approved (₹)</th>
                     <th className="border-r border-border px-3 py-2 w-32">Payment Mode</th>
                     <th className="border-r border-border px-3 py-2 w-40">Vendor Name</th>
                     <th className="border-r border-border px-3 py-2 w-32">Bill No</th>
@@ -2042,6 +2279,8 @@ export function DownloadExpensesModal({
                     </th>
                     <th className="border-r border-border px-3 py-2 w-28 text-center">Attachments</th>
                     <th className="border-r border-border px-3 py-2 w-32">Status</th>
+                    <th className="border-r border-border px-3 py-2 w-36">Authorized By</th>
+                    <th className="border-r border-border px-3 py-2 w-36">Approved By</th>
                     <th className="px-3 py-2 min-w-[200px]">Description</th>
                   </tr>
                 </thead>
@@ -2051,13 +2290,13 @@ export function DownloadExpensesModal({
                       <Fragment key={dateGroup.dateKey}>
                         {/* Date Header Row */}
                         <tr className="border-y-2 border-border/80 bg-surface-muted/90 text-foreground sticky top-8 z-[5]">
-                          <td colSpan={11} className="px-4 py-2">
+                          <td colSpan={15} className="px-4 py-2">
                             <div className="flex items-center justify-between gap-3 flex-wrap">
                               <div className="flex items-center gap-2 flex-wrap">
                                 <Calendar className="h-4 w-4 text-primary shrink-0" />
                                 <span className="text-xs sm:text-sm font-bold">{dateGroup.mainDate}</span>
                                 {dateGroup.weekday && (
-                                   <span className="text-xs text-muted font-medium">({dateGroup.weekday})</span>
+                                  <span className="text-xs text-muted font-medium">({dateGroup.weekday})</span>
                                 )}
                                 {dateGroup.isToday && (
                                   <span className="text-[10px] uppercase font-extrabold px-1.5 py-0.5 rounded-full bg-primary/10 text-primary border border-primary/20">
@@ -2073,9 +2312,19 @@ export function DownloadExpensesModal({
                                   ({dateGroup.totalUsersCount} {dateGroup.totalUsersCount === 1 ? "executive" : "executives"} · {dateGroup.totalExpensesCount} {dateGroup.totalExpensesCount === 1 ? "claim" : "claims"})
                                 </span>
                               </div>
-                              <div className="text-right text-xs sm:text-sm font-extrabold text-foreground whitespace-nowrap">
-                                <span className="text-[11px] text-muted font-normal mr-1.5">Daily Total:</span>
-                                ₹{formatMoney(dateGroup.totalAmount)}
+                              <div className="text-right text-xs sm:text-sm font-extrabold text-foreground whitespace-nowrap flex items-center gap-3">
+                                <div>
+                                  <span className="text-[11px] text-muted font-normal mr-1.5">Daily Claimed:</span>
+                                  ₹{formatMoney(dateGroup.totalClaimedAmount)}
+                                </div>
+                                <div className="text-teal-600 dark:text-teal-400">
+                                  <span className="text-[11px] text-muted font-normal mr-1.5">Daily Authorized:</span>
+                                  ₹{formatMoney(dateGroup.totalAuthorizedAmount)}
+                                </div>
+                                <div className="text-emerald-600 dark:text-emerald-400">
+                                  <span className="text-[11px] text-muted font-normal mr-1.5">Daily Approved:</span>
+                                  ₹{formatMoney(dateGroup.totalApprovedAmount)}
+                                </div>
                               </div>
                             </div>
                           </td>
@@ -2086,7 +2335,7 @@ export function DownloadExpensesModal({
                           <Fragment key={`${dateGroup.dateKey}__${userGroup.userId}__${userGroup.workPlanId || "direct"}`}>
                             {/* User Sub-Header Row */}
                             <tr className="border-b border-border/70 bg-card hover:bg-surface-muted/20">
-                              <td colSpan={11} className="px-5 py-2">
+                              <td colSpan={15} className="px-5 py-2">
                                 <div className="flex items-center justify-between gap-3 flex-wrap">
                                   <div className="flex items-center gap-2 flex-wrap">
                                     <div className="h-5 w-5 rounded-full bg-primary/10 text-primary text-[10px] font-bold flex items-center justify-center shrink-0">
@@ -2106,9 +2355,19 @@ export function DownloadExpensesModal({
                                       )}
                                     </div>
                                   </div>
-                                  <div className="text-xs font-bold text-foreground whitespace-nowrap">
-                                    <span className="text-[10px] text-muted font-normal mr-1.5">User Total:</span>
-                                    ₹{formatMoney(userGroup.totalAmount)}
+                                  <div className="text-xs font-bold text-foreground whitespace-nowrap flex items-center gap-3">
+                                    <div>
+                                      <span className="text-[10px] text-muted font-normal mr-1.5">Claimed:</span>
+                                      ₹{formatMoney(userGroup.totalClaimedAmount)}
+                                    </div>
+                                    <div className="text-teal-600 dark:text-teal-400">
+                                      <span className="text-[10px] text-muted font-normal mr-1.5">Authorized:</span>
+                                      ₹{formatMoney(userGroup.totalAuthorizedAmount)}
+                                    </div>
+                                    <div className="text-emerald-600 dark:text-emerald-400">
+                                      <span className="text-[10px] text-muted font-normal mr-1.5">Approved:</span>
+                                      ₹{formatMoney(userGroup.totalApprovedAmount)}
+                                    </div>
                                   </div>
                                 </div>
                               </td>
@@ -2123,6 +2382,25 @@ export function DownloadExpensesModal({
                                 startKm != null && closeKm != null
                                   ? `${startKm.toLocaleString()} → ${closeKm.toLocaleString()} (${(closeKm - startKm).toLocaleString()} KM${isBike ? " @ ₹3.5" : ""})`
                                   : "—";
+
+                              const isAuth = e.status === "authorized" || e.status === "approved";
+                              const authAmt = isAuth
+                                ? e.authorized_amount != null
+                                  ? Number(e.authorized_amount)
+                                  : e.status === "approved" && e.approved_amount != null
+                                    ? Number(e.approved_amount)
+                                    : Number(e.amount) || 0
+                                : null;
+                              const authBy = (e as any).authorized_by
+                                ? typeof (e as any).authorized_by === "object"
+                                  ? (e as any).authorized_by.name || (e as any).authorized_by.email || "—"
+                                  : String((e as any).authorized_by)
+                                : "—";
+                              const approvedBy = e.approved_by
+                                ? typeof e.approved_by === "object"
+                                  ? (e.approved_by as any).name || (e.approved_by as any).email || "—"
+                                  : String(e.approved_by)
+                                : "—";
 
                               const attachmentsList = extractExpenseAttachments(e);
 
@@ -2142,8 +2420,26 @@ export function DownloadExpensesModal({
                                   <td className="border-r border-border/60 px-3 py-2 text-muted whitespace-nowrap">
                                     {e.sub_category || "—"}
                                   </td>
-                                  <td className="border-r border-border/60 px-3 py-2 text-right font-bold text-foreground tabular-nums">
+                                  <td className="border-r border-border/60 px-3 py-2 text-right font-semibold text-foreground tabular-nums">
                                     ₹{formatMoney(e.amount)}
+                                  </td>
+                                  <td className="border-r border-border/60 px-3 py-2 text-right font-bold tabular-nums">
+                                    {authAmt != null ? (
+                                      <span className="text-teal-600 dark:text-teal-400">
+                                        ₹{formatMoney(authAmt)}
+                                      </span>
+                                    ) : (
+                                      <span className="text-muted">—</span>
+                                    )}
+                                  </td>
+                                  <td className="border-r border-border/60 px-3 py-2 text-right font-bold tabular-nums">
+                                    {e.status === "approved" ? (
+                                      <span className="text-emerald-600 dark:text-emerald-400">
+                                        ₹{formatMoney(e.approved_amount != null ? e.approved_amount : e.amount)}
+                                      </span>
+                                    ) : (
+                                      <span className="text-muted">—</span>
+                                    )}
                                   </td>
                                   <td className="border-r border-border/60 px-3 py-2 text-muted whitespace-nowrap">
                                     {e.payment_mode || "Cash"}
@@ -2182,6 +2478,12 @@ export function DownloadExpensesModal({
                                   <td className="border-r border-border/60 px-3 py-2 whitespace-nowrap">
                                     {renderExpenseStatusBadge(e.status)}
                                   </td>
+                                  <td className="border-r border-border/60 px-3 py-2 text-muted whitespace-nowrap">
+                                    {authBy}
+                                  </td>
+                                  <td className="border-r border-border/60 px-3 py-2 text-muted whitespace-nowrap">
+                                    {approvedBy}
+                                  </td>
                                   <td className="px-3 py-2 text-muted truncate max-w-[250px]">
                                     {e.description || "—"}
                                   </td>
@@ -2195,10 +2497,16 @@ export function DownloadExpensesModal({
                                 <td colSpan={3} className="px-3 py-1.5 text-right font-semibold text-muted">
                                   Subtotal — {userGroup.userName}:
                                 </td>
-                                <td className="px-3 py-1.5 text-right font-extrabold text-foreground tabular-nums whitespace-nowrap">
-                                  ₹{formatMoney(userGroup.totalAmount)}
+                                <td className="px-3 py-1.5 text-right font-bold text-foreground tabular-nums whitespace-nowrap">
+                                  ₹{formatMoney(userGroup.totalClaimedAmount)}
                                 </td>
-                                <td colSpan={7} />
+                                <td className="px-3 py-1.5 text-right font-extrabold text-teal-600 dark:text-teal-400 tabular-nums whitespace-nowrap">
+                                  ₹{formatMoney(userGroup.totalAuthorizedAmount)}
+                                </td>
+                                <td className="px-3 py-1.5 text-right font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums whitespace-nowrap">
+                                  ₹{formatMoney(userGroup.totalApprovedAmount)}
+                                </td>
+                                <td colSpan={9} />
                               </tr>
                             )}
                           </Fragment>
@@ -2210,10 +2518,16 @@ export function DownloadExpensesModal({
                             <td colSpan={3} className="px-3 py-2 text-right text-foreground">
                               Daily Total — {dateGroup.mainDate}:
                             </td>
-                            <td className="px-3 py-2 text-right font-extrabold text-foreground tabular-nums whitespace-nowrap">
-                              ₹{formatMoney(dateGroup.totalAmount)}
+                            <td className="px-3 py-2 text-right font-bold text-foreground tabular-nums whitespace-nowrap">
+                              ₹{formatMoney(dateGroup.totalClaimedAmount)}
                             </td>
-                            <td colSpan={7} />
+                            <td className="px-3 py-2 text-right font-extrabold text-teal-600 dark:text-teal-400 tabular-nums whitespace-nowrap">
+                              ₹{formatMoney(dateGroup.totalAuthorizedAmount)}
+                            </td>
+                            <td className="px-3 py-2 text-right font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums whitespace-nowrap">
+                              ₹{formatMoney(dateGroup.totalApprovedAmount)}
+                            </td>
+                            <td colSpan={9} />
                           </tr>
                         )}
                       </Fragment>
@@ -2228,6 +2542,25 @@ export function DownloadExpensesModal({
                         startKm != null && closeKm != null
                           ? `${startKm.toLocaleString()} → ${closeKm.toLocaleString()} (${(closeKm - startKm).toLocaleString()} KM${isBike ? " @ ₹3.5" : ""})`
                           : "—";
+
+                      const isAuth = e.status === "authorized" || e.status === "approved";
+                      const authAmt = isAuth
+                        ? e.authorized_amount != null
+                          ? Number(e.authorized_amount)
+                          : e.status === "approved" && e.approved_amount != null
+                            ? Number(e.approved_amount)
+                            : Number(e.amount) || 0
+                        : null;
+                      const authBy = (e as any).authorized_by
+                        ? typeof (e as any).authorized_by === "object"
+                          ? (e as any).authorized_by.name || (e as any).authorized_by.email || "—"
+                          : String((e as any).authorized_by)
+                        : "—";
+                      const approvedBy = e.approved_by
+                        ? typeof e.approved_by === "object"
+                          ? (e.approved_by as any).name || (e.approved_by as any).email || "—"
+                          : String(e.approved_by)
+                        : "—";
 
                       const attachmentsList = extractExpenseAttachments(e);
 
@@ -2256,8 +2589,26 @@ export function DownloadExpensesModal({
                           <td className="border-r border-border/60 px-3 py-2 text-muted whitespace-nowrap">
                             {e.sub_category || "—"}
                           </td>
-                          <td className="border-r border-border/60 px-3 py-2 text-right font-bold text-foreground tabular-nums">
+                          <td className="border-r border-border/60 px-3 py-2 text-right font-semibold text-foreground tabular-nums">
                             ₹{formatMoney(e.amount)}
+                          </td>
+                          <td className="border-r border-border/60 px-3 py-2 text-right font-bold tabular-nums">
+                            {authAmt != null ? (
+                              <span className="text-teal-600 dark:text-teal-400">
+                                ₹{formatMoney(authAmt)}
+                              </span>
+                            ) : (
+                              <span className="text-muted">—</span>
+                            )}
+                          </td>
+                          <td className="border-r border-border/60 px-3 py-2 text-right font-bold tabular-nums">
+                            {e.status === "approved" ? (
+                              <span className="text-emerald-600 dark:text-emerald-400">
+                                ₹{formatMoney(e.approved_amount != null ? e.approved_amount : e.amount)}
+                              </span>
+                            ) : (
+                              <span className="text-muted">—</span>
+                            )}
                           </td>
                           <td className="border-r border-border/60 px-3 py-2 text-muted whitespace-nowrap">
                             {e.payment_mode || "Cash"}
@@ -2296,6 +2647,12 @@ export function DownloadExpensesModal({
                           <td className="border-r border-border/60 px-3 py-2 whitespace-nowrap">
                             {renderExpenseStatusBadge(e.status)}
                           </td>
+                          <td className="border-r border-border/60 px-3 py-2 text-muted whitespace-nowrap">
+                            {authBy}
+                          </td>
+                          <td className="border-r border-border/60 px-3 py-2 text-muted whitespace-nowrap">
+                            {approvedBy}
+                          </td>
                           <td className="px-3 py-2 text-muted truncate max-w-[250px]">
                             {e.description || "—"}
                           </td>
@@ -2317,6 +2674,7 @@ export function DownloadExpensesModal({
                     <th className="border-r border-border px-3 py-2 w-32">Date</th>
                     <th className="border-r border-border px-3 py-2 w-44">Sales Executive</th>
                     <th className="border-r border-border px-3 py-2 w-32 text-right">Requested (₹)</th>
+                    <th className="border-r border-border px-3 py-2 w-32 text-right">Approved (₹)</th>
                     <th className="border-r border-border px-3 py-2 w-32 text-right">Disbursed (₹)</th>
                     <th className="border-r border-border px-3 py-2 w-32 text-right">Balance (₹)</th>
                     <th className="border-r border-border px-3 py-2 w-36">Payment Mode</th>
@@ -2350,6 +2708,15 @@ export function DownloadExpensesModal({
                         <td className="border-r border-border/60 px-3 py-2 text-right font-medium text-foreground tabular-nums">
                           ₹{formatMoney(adv.amount)}
                         </td>
+                        <td className="border-r border-border/60 px-3 py-2 text-right font-bold tabular-nums">
+                          {adv.status !== "pending" && adv.status !== "rejected" ? (
+                            <span className="text-emerald-600 dark:text-emerald-400">
+                              ₹{formatMoney(adv.approved_amount != null ? adv.approved_amount : adv.amount)}
+                            </span>
+                          ) : (
+                            <span className="text-muted">—</span>
+                          )}
+                        </td>
                         <td className="border-r border-border/60 px-3 py-2 text-right font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">
                           ₹{formatMoney(adv.disbursed_amount)}
                         </td>
@@ -2382,17 +2749,16 @@ export function DownloadExpensesModal({
                         </td>
                         <td className="border-r border-border/60 px-3 py-2 whitespace-nowrap">
                           <span
-                            className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                              adv.status === "disbursed"
+                            className={`rounded px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider ${adv.status === "disbursed"
                                 ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
                                 : adv.status === "settled"
-                                ? "bg-blue-500/10 text-blue-600 dark:text-blue-400"
-                                : adv.status === "approved"
-                                ? "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400"
-                                : adv.status === "rejected"
-                                ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
-                                : "bg-amber-500/10 text-amber-600 dark:text-amber-400"
-                            }`}
+                                  ? "bg-blue-500/10 text-blue-600 dark:text-blue-400"
+                                  : adv.status === "approved"
+                                    ? "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400"
+                                    : adv.status === "rejected"
+                                      ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                                      : "bg-amber-500/10 text-amber-600 dark:text-amber-400"
+                              }`}
                           >
                             {adv.status}
                           </span>

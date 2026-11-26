@@ -31,6 +31,33 @@ export function formatPlanDate(dateInput: string | Date | null | undefined): str
   }
 }
 
+export function hasTimeComponent(dateVal: unknown): boolean {
+  if (!dateVal) return false;
+  const d = new Date(String(dateVal));
+  if (isNaN(d.getTime())) return false;
+  return d.getHours() !== 0 || d.getMinutes() !== 0 || d.getSeconds() !== 0 || d.getMilliseconds() !== 0;
+}
+
+export function formatTimeWithSeconds(dateVal: unknown): string {
+  if (!dateVal) return "";
+  const d = new Date(String(dateVal));
+  if (isNaN(d.getTime())) return "";
+  return d.toLocaleTimeString("en-IN", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: true,
+  });
+}
+
+export function formatDateTimeWithSeconds(dateVal: unknown): string {
+  if (!dateVal) return "—";
+  const d = new Date(String(dateVal));
+  if (isNaN(d.getTime())) return "—";
+  if (!hasTimeComponent(dateVal)) return formatPlanDate(dateVal as any);
+  return `${formatPlanDate(dateVal as any)} ${formatTimeWithSeconds(dateVal)}`;
+}
+
 export function formatDateTime(dateVal: unknown): string {
   if (!dateVal) return "—";
   const d = new Date(String(dateVal));
@@ -121,6 +148,9 @@ export function getStatusBadgeClasses(status: string): string {
   if (s === "approved" || s === "settled" || s === "completed") {
     return "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800";
   }
+  if (s === "authorized") {
+    return "bg-indigo-100 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800";
+  }
   if (s === "submitted" || s === "pending") {
     return "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800";
   }
@@ -133,13 +163,31 @@ export function getStatusBadgeClasses(status: string): string {
   return "bg-surface-muted text-muted-foreground border border-border";
 }
 
-export function renderExpenseStatusBadge(status: string): React.ReactNode {
+export function renderExpenseStatusBadge(status: string, isAmended?: boolean, isAuthorizationAmended?: boolean): React.ReactNode {
   const classes = getStatusBadgeClasses(status);
   const text = String(status || "").charAt(0).toUpperCase() + String(status || "").slice(1);
+  const amended = isAmended || isAuthorizationAmended;
   return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${classes}`}>
-      {text}
-    </span>
+    <div className="inline-flex items-center gap-1 flex-wrap">
+      <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider ${classes}`}>
+        {text}
+      </span>
+      {status === "authorized" && isAmended ? (
+        <span
+          className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase tracking-wide bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/40"
+          title="Line Authority amended this claim after prior approval. Company Admin re-approval is required."
+        >
+          Re-Approval Needed
+        </span>
+      ) : amended ? (
+        <span
+          className="inline-flex items-center px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase tracking-wide bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30"
+          title="Claim amount or status has been amended"
+        >
+          Amended
+        </span>
+      ) : null}
+    </div>
   );
 }
 

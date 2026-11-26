@@ -380,23 +380,23 @@ async function loadPlanOrThrow(id) {
     const [visitCount, workCount] = await Promise.all([
       parsed.salesUserId
         ? WorkPlanVisit.countDocuments({
-            sales_user: parsed.salesUserId,
-            work_plan: null,
-            deletedAt: null,
-            ...(parsed.dateStr && parsed.dateStr !== 'nodate'
-              ? { plan_date: { $gte: startOfDay(parsed.dateStr), $lte: endOfDay(parsed.dateStr) } }
-              : {}),
-          })
+          sales_user: parsed.salesUserId,
+          work_plan: null,
+          deletedAt: null,
+          ...(parsed.dateStr && parsed.dateStr !== 'nodate'
+            ? { plan_date: { $gte: startOfDay(parsed.dateStr), $lte: endOfDay(parsed.dateStr) } }
+            : {}),
+        })
         : 0,
       parsed.salesUserId
         ? WorkPlanWork.countDocuments({
-            sales_user: parsed.salesUserId,
-            work_plan: null,
-            deletedAt: null,
-            ...(parsed.dateStr && parsed.dateStr !== 'nodate'
-              ? { plan_date: { $gte: startOfDay(parsed.dateStr), $lte: endOfDay(parsed.dateStr) } }
-              : {}),
-          })
+          sales_user: parsed.salesUserId,
+          work_plan: null,
+          deletedAt: null,
+          ...(parsed.dateStr && parsed.dateStr !== 'nodate'
+            ? { plan_date: { $gte: startOfDay(parsed.dateStr), $lte: endOfDay(parsed.dateStr) } }
+            : {}),
+        })
         : 0,
     ]);
 
@@ -404,8 +404,8 @@ async function loadPlanOrThrow(id) {
       visitCount > 0 && workCount > 0
         ? 'Tasks & Visits'
         : visitCount > 0
-        ? 'Visits'
-        : 'Work From Office';
+          ? 'Visits'
+          : 'Work From Office';
 
     return {
       _id: id,
@@ -432,6 +432,7 @@ async function loadPlanOrThrow(id) {
   const { WorkPlan } = getModels();
   const plan = await WorkPlan.findOne({ _id: id, deletedAt: null })
     .populate('sales_user', 'name email department')
+    .populate('authorized_by', 'name email')
     .populate('approved_by', 'name email')
     .populate('discussed_manager_id', 'name email department')
     .populate('day_end.attachments')
@@ -491,6 +492,7 @@ async function loadExpenses(planId) {
     .populate('attachments')
     .populate('start_reading_image')
     .populate('end_reading_image')
+    .populate('authorized_by', 'name email')
     .populate('approved_by', 'name email')
     .populate('created_by', 'name email')
     .sort({ expense_date: 1, createdAt: 1 })
@@ -506,7 +508,10 @@ function buildExpenseTotals(expenses) {
   for (const exp of expenses) {
     const amount = Number(exp.amount) || 0;
     expense_total += amount;
-    if (exp.status === 'approved') expense_approved_total += amount;
+    if (exp.status === 'approved') {
+      const approvedAmount = exp.approved_amount != null ? Number(exp.approved_amount) : amount;
+      expense_approved_total += approvedAmount;
+    }
     const visitKey = exp.work_plan_visit
       ? String(exp.work_plan_visit._id || exp.work_plan_visit)
       : null;
@@ -582,8 +587,8 @@ async function completePlan(id, user, dayEndData = null) {
     const rawAtts = dayEndData.attachment_ids || dayEndData.attachmentIds || dayEndData.attachments;
     const validAttachmentIds = Array.isArray(rawAtts)
       ? rawAtts
-          .map((aid) => (typeof aid === 'object' && aid ? aid._id || aid.id : aid))
-          .filter((aid) => aid && mongoose.Types.ObjectId.isValid(aid))
+        .map((aid) => (typeof aid === 'object' && aid ? aid._id || aid.id : aid))
+        .filter((aid) => aid && mongoose.Types.ObjectId.isValid(aid))
       : [];
 
     plan.day_end = {
@@ -594,8 +599,8 @@ async function completePlan(id, user, dayEndData = null) {
       cc_emails: Array.isArray(dayEndData.cc_emails)
         ? dayEndData.cc_emails.map((e) => String(e).trim()).filter(Boolean)
         : Array.isArray(dayEndData.ccEmails)
-        ? dayEndData.ccEmails.map((e) => String(e).trim()).filter(Boolean)
-        : [],
+          ? dayEndData.ccEmails.map((e) => String(e).trim()).filter(Boolean)
+          : [],
       subject: dayEndData.subject || `Day End Report — ${user.name || user.email}`,
       body_html: dayEndData.body_html || '',
       attachments: validAttachmentIds,
@@ -691,10 +696,10 @@ async function getDayEndDraft(id, user) {
 
   const planDateStr = plan.plan_date
     ? new Date(plan.plan_date).toLocaleDateString('en-GB', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-      })
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+    })
     : new Date().toLocaleDateString('en-GB');
 
   const subject = `Day End Report — ${executiveName} (${planDateStr})`;
@@ -1050,7 +1055,7 @@ async function create(body, user) {
       await WorkPlanDraft.deleteMany({
         sales_user: salesUserId,
         plan_date: { $gte: planDate, $lte: endOfDay(body.plan_date) },
-      }).catch(() => {});
+      }).catch(() => { });
     }
 
     // Plan mail is sent only from submit(), after visits and tasks have been saved.
@@ -1303,8 +1308,8 @@ async function submit(id, user, body = {}) {
   const rawAtts = body.attachment_ids || body.attachmentIds || body.attachments;
   const validAttachmentIds = Array.isArray(rawAtts)
     ? rawAtts
-        .map((aid) => (typeof aid === 'object' && aid ? aid._id || aid.id : aid))
-        .filter((aid) => aid && mongoose.Types.ObjectId.isValid(aid))
+      .map((aid) => (typeof aid === 'object' && aid ? aid._id || aid.id : aid))
+      .filter((aid) => aid && mongoose.Types.ObjectId.isValid(aid))
     : [];
 
   if (validAttachmentIds.length > 0) {
@@ -2061,7 +2066,7 @@ async function reverseGeocodeAddress(lat, lng) {
     if (response.data && response.data.display_name) {
       return response.data.display_name;
     }
-  } catch (_err) {}
+  } catch (_err) { }
   return null;
 }
 
@@ -2818,6 +2823,7 @@ async function listAllExpenses(query = {}, user) {
       .populate('attachments')
       .populate('start_reading_image')
       .populate('end_reading_image')
+      .populate('authorized_by', 'name email')
       .populate('approved_by', 'name email')
       .populate('created_by', 'name email')
       .sort({ expense_date: -1, createdAt: -1 })
@@ -3105,8 +3111,14 @@ async function submitExpense(planId, expenseId, user) {
   return getWithVisits(planId);
 }
 
-async function approveExpense(planId, expenseId, user) {
-  if (!isWpAdmin(user) && !isWpManager(user)) {
+async function approveExpense(planId, expenseId, body = {}, user) {
+  let payload = body;
+  let actor = user;
+  if (!actor && payload && (payload._id || payload.id || payload.role)) {
+    actor = payload;
+    payload = {};
+  }
+  if (!isWpAdmin(actor) && !isWpManager(actor)) {
     throw new ApiError(403, 'Only managers and administrators can approve expenses');
   }
   const { WorkPlan, WorkPlanExpense } = getModels();
@@ -3119,33 +3131,49 @@ async function approveExpense(planId, expenseId, user) {
     deletedAt: null,
   });
   if (!expense) throw new ApiError(404, 'Expense not found');
-  if (expense.status !== 'submitted') {
+  if (expense.status === 'approved') {
+    if (expense.settlement_status === 'settled') {
+      throw new ApiError(400, 'Cannot modify approval of an expense that is already settled.');
+    }
+  } else if (expense.status !== 'submitted') {
     throw new ApiError(400, 'Only submitted expenses can be approved');
   }
 
   const effectiveSalesUserId = String(expense.sales_user || plan.sales_user || '');
-  if (!isWpAdmin(user) && effectiveSalesUserId && String(userId(user)) === effectiveSalesUserId) {
+  if (!isWpAdmin(actor) && effectiveSalesUserId && String(userId(actor)) === effectiveSalesUserId) {
     throw new ApiError(403, 'Segregation of Duties: You cannot approve your own expense claim');
   }
 
+  const approvedAmt = payload?.approved_amount !== undefined && payload?.approved_amount !== null && payload?.approved_amount !== ''
+    ? Number(payload.approved_amount)
+    : expense.amount;
+
+  if (isNaN(approvedAmt) || approvedAmt < 0) {
+    throw new ApiError(400, 'Approved amount must be a non-negative number.');
+  }
+
+  expense.approved_amount = approvedAmt;
   expense.status = 'approved';
-  expense.approved_by = userId(user);
+  expense.approved_by = userId(actor);
   expense.approved_at = new Date();
   expense.rejection_reason = undefined;
-  expense.updated_by = userId(user);
+  if (payload?.remarks || payload?.manager_remarks) {
+    expense.manager_remarks = String(payload.remarks || payload.manager_remarks).trim();
+  }
+  expense.updated_by = userId(actor);
   await expense.save();
 
   await logActivity(
-    user,
+    actor,
     planId,
     'approved',
-    `Expense approved (${expense.category}, ${expense.amount})`,
+    `Expense approved (${expense.category}, Claimed: ₹${expense.amount}, Approved: ₹${approvedAmt})`,
   );
   notifyExpenseApproved({
     planId,
     count: 1,
-    totalAmount: expense.amount,
-    actorUser: user,
+    totalAmount: approvedAmt,
+    actorUser: actor,
   }).catch((err) => {
     console.error('[WorkPlanner] Error notifying expense approved:', err);
   });
@@ -3287,31 +3315,24 @@ async function approveAllExpenses(planId, user) {
     work_plan: planId,
     deletedAt: null,
     status: 'submitted',
-  }).select('amount').lean();
+  });
 
-  const totalAmount = submittedExpenses.reduce((sum, e) => sum + (Number(e.amount) || 0), 0);
-
-  const now = new Date();
-  const result = await WorkPlanExpense.updateMany(
-    {
-      work_plan: planId,
-      deletedAt: null,
-      status: 'submitted',
-    },
-    {
-      $set: {
-        status: 'approved',
-        approved_by: userId(user),
-        approved_at: now,
-        updated_by: userId(user),
-      },
-      $unset: { rejection_reason: 1 },
-    },
-  );
-
-  const count = result.modifiedCount || result.nModified || 0;
+  const count = submittedExpenses.length;
   if (count < 1) {
     throw new ApiError(400, 'No submitted expenses to approve');
+  }
+
+  const now = new Date();
+  let totalAmount = 0;
+  for (const sc of submittedExpenses) {
+    sc.status = 'approved';
+    sc.approved_amount = sc.amount;
+    sc.approved_by = userId(user);
+    sc.approved_at = now;
+    sc.rejection_reason = undefined;
+    sc.updated_by = userId(user);
+    await sc.save();
+    totalAmount += Number(sc.amount) || 0;
   }
 
   await logActivity(
@@ -4115,8 +4136,8 @@ async function getEligibleManagers(user) {
           const roles = (Array.isArray(wpPortal.access_roles)
             ? wpPortal.access_roles
             : wpPortal.access_role
-            ? [wpPortal.access_role]
-            : []
+              ? [wpPortal.access_role]
+              : []
           ).map((r) => String(r).toLowerCase().trim());
           return roles.some((r) =>
             ['coordinator', 'manager', 'admin', 'super_admin'].includes(r)
@@ -4151,8 +4172,8 @@ async function getEligibleManagers(user) {
           const roles = (Array.isArray(wpPortal.access_roles)
             ? wpPortal.access_roles
             : wpPortal.access_role
-            ? [wpPortal.access_role]
-            : []
+              ? [wpPortal.access_role]
+              : []
           ).map((r) => String(r).toLowerCase().trim());
           if (roles.includes('admin') || roles.includes('super_admin')) {
             wpRole = 'Admin';
@@ -4509,51 +4530,51 @@ async function getSeniorRemarksFeed(query = {}, user) {
     // Sanitize junior follow-up responses
     const followups = Array.isArray(r.followup_remarks)
       ? r.followup_remarks.map((f) => {
-          const isFollowupOwner =
-            String(f.user || '') === sUserId ||
-            String(f.user_name || '').toLowerCase() === sUserName.toLowerCase();
-          let fRole = f.role;
-          if (isFollowupOwner && (!fRole || fRole === 'Senior Authority')) {
-            fRole = 'Executive';
-          }
+        const isFollowupOwner =
+          String(f.user || '') === sUserId ||
+          String(f.user_name || '').toLowerCase() === sUserName.toLowerCase();
+        let fRole = f.role;
+        if (isFollowupOwner && (!fRole || fRole === 'Senior Authority')) {
+          fRole = 'Executive';
+        }
 
-          const rawDetails = Array.isArray(f.attachment_details) && f.attachment_details.length > 0
-            ? f.attachment_details.map((d) => {
-                const attId = String(d.attachment_id || d._id || d.id || '');
-                return {
-                  _id: attId,
-                  attachment_id: attId,
-                  filename: d.filename || d.original_name || 'attachment',
-                  original_name: d.original_name || d.filename || 'attachment',
-                  mime_type: d.mime_type || 'application/octet-stream',
-                  size: d.size || 0,
-                  url: d.url || (attId ? `/api/work-planner/attachments/${attId}/preview` : ''),
-                };
-              })
-            : Array.isArray(f.attachments)
+        const rawDetails = Array.isArray(f.attachment_details) && f.attachment_details.length > 0
+          ? f.attachment_details.map((d) => {
+            const attId = String(d.attachment_id || d._id || d.id || '');
+            return {
+              _id: attId,
+              attachment_id: attId,
+              filename: d.filename || d.original_name || 'attachment',
+              original_name: d.original_name || d.filename || 'attachment',
+              mime_type: d.mime_type || 'application/octet-stream',
+              size: d.size || 0,
+              url: d.url || (attId ? `/api/work-planner/attachments/${attId}/preview` : ''),
+            };
+          })
+          : Array.isArray(f.attachments)
             ? f.attachments.map((att) => {
-                const attId = typeof att === 'object' ? String(att._id || att.id || '') : String(att);
-                return {
-                  _id: attId,
-                  attachment_id: attId,
-                  filename: (typeof att === 'object' && (att.original_name || att.filename)) || 'attachment',
-                  original_name: (typeof att === 'object' && (att.original_name || att.filename)) || 'attachment',
-                  mime_type: (typeof att === 'object' && (att.mime_type || att.mimetype)) || 'application/octet-stream',
-                  size: (typeof att === 'object' && (att.file_size || att.size)) || 0,
-                  url: `/api/work-planner/attachments/${attId}/preview`,
-                };
-              })
+              const attId = typeof att === 'object' ? String(att._id || att.id || '') : String(att);
+              return {
+                _id: attId,
+                attachment_id: attId,
+                filename: (typeof att === 'object' && (att.original_name || att.filename)) || 'attachment',
+                original_name: (typeof att === 'object' && (att.original_name || att.filename)) || 'attachment',
+                mime_type: (typeof att === 'object' && (att.mime_type || att.mimetype)) || 'application/octet-stream',
+                size: (typeof att === 'object' && (att.file_size || att.size)) || 0,
+                url: `/api/work-planner/attachments/${attId}/preview`,
+              };
+            })
             : [];
 
-          return {
-            ...f,
-            _id: f._id ? String(f._id) : undefined,
-            user_name: f.user_name || (isFollowupOwner ? sUserName : 'Executive'),
-            role: fRole || 'Executive',
-            attachments: rawDetails,
-            attachment_details: rawDetails,
-          };
-        })
+        return {
+          ...f,
+          _id: f._id ? String(f._id) : undefined,
+          user_name: f.user_name || (isFollowupOwner ? sUserName : 'Executive'),
+          role: fRole || 'Executive',
+          attachments: rawDetails,
+          attachment_details: rawDetails,
+        };
+      })
       : [];
 
     items.push({
@@ -4580,9 +4601,9 @@ async function getSeniorRemarksFeed(query = {}, user) {
         r.remark_type && r.remark_type !== 'instruction'
           ? r.remark_type
           : detectRemarkType(
-              r.remark || doc.manager_remarks || doc.rejection_reason,
-              r.remark_type
-            ),
+            r.remark || doc.manager_remarks || doc.rejection_reason,
+            r.remark_type
+          ),
       priority: r.priority || 'medium',
       expected_followup_date: r.expected_followup_date || null,
       status: r.status || 'pending_response',
@@ -5073,7 +5094,7 @@ async function addJuniorFollowup(body, user) {
           doc,
           remark,
           actorUser: user,
-        }).catch(() => {});
+        }).catch(() => { });
       } else {
         notifyAuthorityRemarkAdded({
           planId: doc.work_plan?._id || doc.work_plan || doc._id,
@@ -5082,7 +5103,7 @@ async function addJuniorFollowup(body, user) {
           expenseId: target_type === 'expense' ? doc._id : null,
           remarkText: response.trim(),
           actorUser: user,
-        }).catch(() => {});
+        }).catch(() => { });
       }
     } catch (e) {
       console.warn('[WorkPlanner] Error notifying executive of senior reply:', e.message);

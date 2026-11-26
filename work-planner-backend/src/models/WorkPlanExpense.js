@@ -5,7 +5,7 @@
 
 import mongoose from "mongoose";
 
-const WORK_PLAN_EXPENSE_STATUSES = ["draft", "submitted", "approved", "rejected"];
+const WORK_PLAN_EXPENSE_STATUSES = ["draft", "submitted", "authorized", "approved", "rejected"];
 const WORK_PLAN_EXPENSE_CATEGORIES = [
   "Travel",
   "Accommodation",
@@ -93,6 +93,43 @@ const workPlanExpenseSchema = new mongoose.Schema(
       default: "draft",
       index: true,
     },
+    authorized_amount: { type: Number, min: 0, default: null },
+    authorized_by: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+    authorized_at: Date,
+    is_authorization_amended: { type: Boolean, default: false },
+    authorization_amendment_history: [
+      {
+        action: {
+          type: String,
+          enum: ['amount_amended', 'authorization_revoked', 'status_reverted', 'approval_revoked'],
+          default: 'amount_amended',
+        },
+        previous_status: { type: String, default: null },
+        previous_approved_amount: { type: Number, default: null },
+        previous_authorized_amount: { type: Number, default: null },
+        new_authorized_amount: { type: Number, default: null },
+        revoked_admin_approval: { type: Boolean, default: false },
+        amended_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        amended_at: { type: Date, default: Date.now },
+        reason: { type: String, trim: true },
+      },
+    ],
+    approved_amount: { type: Number, min: 0, default: null },
+    is_amended: { type: Boolean, default: false, index: true },
+    amendment_history: [
+      {
+        action: {
+          type: String,
+          enum: ['amount_amended', 'approval_revoked', 'status_reverted'],
+          default: 'amount_amended',
+        },
+        previous_approved_amount: { type: Number, default: null },
+        new_approved_amount: { type: Number, default: null },
+        amended_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        amended_at: { type: Date, default: Date.now },
+        reason: { type: String, trim: true },
+      },
+    ],
     approved_by: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     approved_at: Date,
     rejection_reason: { type: String, trim: true },

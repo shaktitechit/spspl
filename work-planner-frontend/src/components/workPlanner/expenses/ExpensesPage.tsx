@@ -23,6 +23,10 @@ import {
   FileText,
   Download,
   FileSpreadsheet,
+  ChevronDown,
+  ChevronRight,
+  UserCheck,
+  ShieldCheck,
 } from "lucide-react";
 import { toast } from "sonner";
 import { usePdfCompanyLetterhead } from "../shared/pdfCompanyLetterhead";
@@ -33,12 +37,18 @@ import {
   type PdfReportColumn,
   type PdfReportRow,
 } from "../shared/exportPdfReport";
+import { downloadExcelReport } from "../shared/exportExcelReport";
 import {
   useGetExecutivePassbookQuery,
   useGetExpenseKpisQuery,
 } from "@/store/api/workPlannerApiSlice";
 import { readSessionFromStorage } from "@/utils/authStorage";
-import { formatCurrency, formatPlanDate } from "../shared/workPlanUtils";
+import {
+  formatCurrency,
+  formatPlanDate,
+  hasTimeComponent,
+  formatTimeWithSeconds,
+} from "../shared/workPlanUtils";
 import { ExpenseAttachmentList } from "./ExpenseAttachmentList";
 import { FilePreviewModal, useFilePreview } from "../shared/FilePreviewModal";
 import { SettlementVoucherModal } from "./SettlementVoucherModal";
@@ -47,36 +57,230 @@ import { DownloadExpensesModal } from "./DownloadExpensesModal";
 import type { PassbookLedgerEntry } from "@/types/workPlanner";
 import { calculateDateRange } from "../shared/DashboardDateFilter";
 
+function renderPassbookStatusBadge(status: string | undefined, entryType: string) {
+  const s = (status || "").toLowerCase();
+  if (
+    entryType === "advance_disbursement" ||
+    entryType === "payment_entry" ||
+    entryType === "settlement_voucher" ||
+    s === "approved" ||
+    s === "settled" ||
+    s === "disbursed"
+  ) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 px-2 py-0.5 text-[10px] font-bold uppercase whitespace-nowrap">
+        <CheckCircle className="h-2.5 w-2.5" />
+        {s || (entryType === "payment_entry" ? "PAID" : entryType === "settlement_voucher" ? "SETTLED" : "DISBURSED")}
+      </span>
+    );
+  }
+  if (s === "submitted" || s === "pending" || entryType === "advance_requested") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 px-2 py-0.5 text-[10px] font-bold uppercase whitespace-nowrap">
+        <Clock className="h-2.5 w-2.5" />
+        {s || "PENDING"}
+      </span>
+    );
+  }
+  if (entryType === "advance_approved") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20 px-2 py-0.5 text-[10px] font-bold uppercase whitespace-nowrap">
+        <CheckCircle className="h-2.5 w-2.5" />
+        APPROVED
+      </span>
+    );
+  }
+  if (s === "rejected" || entryType === "advance_rejected" || entryType === "expense_rejected") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 px-2 py-0.5 text-[10px] font-bold uppercase whitespace-nowrap">
+        <XCircle className="h-2.5 w-2.5" />
+        REJECTED
+      </span>
+    );
+  }
+  if (s === "draft" || entryType === "expense_draft") {
+    return (
+      <span className="inline-flex items-center gap-1 rounded bg-slate-500/10 text-slate-600 dark:text-slate-400 border border-slate-500/20 px-2 py-0.5 text-[10px] font-bold uppercase whitespace-nowrap">
+        <FileText className="h-2.5 w-2.5" />
+        DRAFT
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1 rounded bg-surface-muted text-muted border border-border px-2 py-0.5 text-[10px] font-bold uppercase whitespace-nowrap">
+      {s || "POSTED"}
+    </span>
+  );
+}
+
+function renderEventTypeBadge(entry: PassbookLedgerEntry) {
+  switch (entry.entry_type) {
+    case "advance_disbursement":
+      return (
+        <span className="inline-flex items-center gap-1 rounded bg-purple-500/10 text-purple-700 dark:text-purple-300 border border-purple-500/20 px-2 py-0.5 text-[10px] font-bold uppercase whitespace-nowrap">
+          <Wallet className="h-3 w-3" />
+          <span>Adv Disbursed</span>
+        </span>
+      );
+    case "advance_requested":
+      return (
+        <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20 px-2 py-0.5 text-[10px] font-bold uppercase whitespace-nowrap">
+          <Clock className="h-3 w-3" />
+          <span>Adv Requested</span>
+        </span>
+      );
+    case "advance_approved":
+      return (
+        <span className="inline-flex items-center gap-1 rounded bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/20 px-2 py-0.5 text-[10px] font-bold uppercase whitespace-nowrap">
+          <CheckCircle className="h-3 w-3" />
+          <span>Adv Approved</span>
+        </span>
+      );
+    case "advance_refund":
+      return (
+        <span className="inline-flex items-center gap-1 rounded bg-teal-500/10 text-teal-700 dark:text-teal-300 border border-teal-500/20 px-2 py-0.5 text-[10px] font-bold uppercase whitespace-nowrap">
+          <RotateCcw className="h-3 w-3" />
+          <span>Adv Refund</span>
+        </span>
+      );
+    case "advance_rejected":
+      return (
+        <span className="inline-flex items-center gap-1 rounded bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/20 px-2 py-0.5 text-[10px] font-bold uppercase whitespace-nowrap">
+          <XCircle className="h-3 w-3" />
+          <span>Adv Rejected</span>
+        </span>
+      );
+    case "expense_authorized":
+      return (
+        <span className="inline-flex items-center gap-1 rounded bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-500/20 px-2 py-0.5 text-[10px] font-bold uppercase whitespace-nowrap">
+          <ShieldCheck className="h-3 w-3" />
+          <span>Claim Authorized</span>
+        </span>
+      );
+    case "expense_approved":
+      return (
+        <span className="inline-flex items-center gap-1 rounded bg-sky-500/10 text-sky-700 dark:text-sky-300 border border-sky-500/20 px-2 py-0.5 text-[10px] font-bold uppercase whitespace-nowrap">
+          <Receipt className="h-3 w-3" />
+          <span>Approved Claim</span>
+        </span>
+      );
+    case "expense_submitted":
+      return (
+        <span className="inline-flex items-center gap-1 rounded bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/20 px-2 py-0.5 text-[10px] font-bold uppercase whitespace-nowrap">
+          <Clock className="h-3 w-3" />
+          <span>Claim Submitted</span>
+        </span>
+      );
+    case "expense_draft":
+      return (
+        <span className="inline-flex items-center gap-1 rounded bg-slate-500/10 text-slate-700 dark:text-slate-300 border border-slate-500/20 px-2 py-0.5 text-[10px] font-bold uppercase whitespace-nowrap">
+          <FileText className="h-3 w-3" />
+          <span>Draft Claim</span>
+        </span>
+      );
+    case "expense_rejected":
+      return (
+        <span className="inline-flex items-center gap-1 rounded bg-rose-500/10 text-rose-700 dark:text-rose-300 border border-rose-500/20 px-2 py-0.5 text-[10px] font-bold uppercase whitespace-nowrap">
+          <XCircle className="h-3 w-3" />
+          <span>Claim Rejected</span>
+        </span>
+      );
+    case "payment_entry":
+      return (
+        <span className="inline-flex items-center gap-1 rounded bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-500/20 px-2 py-0.5 text-[10px] font-bold uppercase whitespace-nowrap">
+          <CreditCard className="h-3 w-3" />
+          <span>Treasury Payment</span>
+        </span>
+      );
+    case "settlement_voucher":
+      return (
+        <span className="inline-flex items-center gap-1 rounded bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 px-2 py-0.5 text-[10px] font-bold uppercase whitespace-nowrap">
+          <FileCheck className="h-3 w-3" />
+          <span>Settlement Voucher</span>
+        </span>
+      );
+    default:
+      return (
+        <span className="inline-flex items-center gap-1 rounded bg-surface-muted text-muted border border-border px-2 py-0.5 text-[10px] font-bold uppercase whitespace-nowrap">
+          <span>{entry.title || "Transaction"}</span>
+        </span>
+      );
+  }
+}
+
 export function ExpensesPage() {
   const session = readSessionFromStorage();
   const currentUser = session?.user;
   const sessionToken = session?.token;
   const userId = String(currentUser?._id || (currentUser as any)?.id || "");
 
-  // Filter States - Default to all time to display complete chronological passbook
+  // Filter States - Default to unqueried initially until user filters
   const defaultRange = useMemo(() => calculateDateRange("current_month"), []);
   const [fromDate, setFromDate] = useState<string>("");
   const [toDate, setToDate] = useState<string>("");
+  const [hasFiltered, setHasFiltered] = useState<boolean>(false);
+  const [appliedFromDate, setAppliedFromDate] = useState<string>("");
+  const [appliedToDate, setAppliedToDate] = useState<string>("");
   const [typeFilter, setTypeFilter] = useState<"all" | "advance" | "payment" | "expense" | "settlement">("all");
   const [advanceSubFilter, setAdvanceSubFilter] = useState<"all" | "disbursed" | "pending" | "refund" | "rejected">("all");
   const [claimSubFilter, setClaimSubFilter] = useState<"all" | "draft" | "submitted" | "approved" | "rejected">("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [expandedEntryId, setExpandedEntryId] = useState<string | null>(null);
+  const [tableViewMode, setTableViewMode] = useState<"grouped" | "flat">("grouped");
 
   const isCurrentMonthActive = Boolean(
-    fromDate &&
-      toDate &&
-      fromDate === defaultRange.from &&
-      toDate === defaultRange.to
+    hasFiltered &&
+    appliedFromDate &&
+    appliedToDate &&
+    appliedFromDate === defaultRange.from &&
+    appliedToDate === defaultRange.to
   );
+
+  const handleApplyThisMonth = () => {
+    const range = calculateDateRange("current_month");
+    setFromDate(range.from);
+    setToDate(range.to);
+    setAppliedFromDate(range.from);
+    setAppliedToDate(range.to);
+    setHasFiltered(true);
+  };
+
+  const handleApplyDateFilter = () => {
+    if (!fromDate && !toDate) {
+      toast.error("Please select at least a From or To date to filter.");
+      return;
+    }
+    if (fromDate && toDate && fromDate > toDate) {
+      toast.error("From Date cannot be later than To Date.");
+      return;
+    }
+    setAppliedFromDate(fromDate);
+    setAppliedToDate(toDate);
+    setHasFiltered(true);
+  };
+
+  const handleResetFilters = () => {
+    setFromDate("");
+    setToDate("");
+    setAppliedFromDate("");
+    setAppliedToDate("");
+    setSearchQuery("");
+    setTypeFilter("all");
+    setClaimSubFilter("all");
+    setAdvanceSubFilter("all");
+    setHasFiltered(false);
+  };
 
   // Modals State
   const [requestAdvanceOpen, setRequestAdvanceOpen] = useState<boolean>(false);
   const [selectedVoucherId, setSelectedVoucherId] = useState<string | null>(null);
   const [exportClaimsModalOpen, setExportClaimsModalOpen] = useState<boolean>(false);
 
-  // PDF Letterhead & Download State
+  // PDF & Export Download State
   const letterhead = usePdfCompanyLetterhead();
   const [downloadingPdf, setDownloadingPdf] = useState<boolean>(false);
+  const [downloadingExcel, setDownloadingExcel] = useState<boolean>(false);
+  const [downloadingCsv, setDownloadingCsv] = useState<boolean>(false);
 
   // File Preview Hook
   const {
@@ -88,19 +292,30 @@ export function ExpensesPage() {
     downloadFile,
   } = useFilePreview(sessionToken);
 
-  // Query Passbook for the logged-in user
+  // 1. All-time Passbook query for top dossier KPI summary cards (ALWAYS populated)
   const {
-    data: passbookData,
-    isLoading: isPassbookLoading,
-    isFetching: isPassbookFetching,
-    refetch: refetchPassbook,
+    data: allTimePassbookData,
+    isLoading: isAllTimeLoading,
+    isFetching: isAllTimeFetching,
+    refetch: refetchAllTimePassbook,
+  } = useGetExecutivePassbookQuery(
+    { userId },
+    { skip: !userId }
+  );
+
+  // 2. Query Passbook for statement table filtered by date (when applied)
+  const {
+    data: filteredPassbookData,
+    isLoading: isFilteredLoading,
+    isFetching: isFilteredFetching,
+    refetch: refetchFilteredPassbook,
   } = useGetExecutivePassbookQuery(
     {
       userId,
-      from_date: fromDate || undefined,
-      to_date: toDate || undefined,
+      from_date: appliedFromDate || undefined,
+      to_date: appliedToDate || undefined,
     },
-    { skip: !userId }
+    { skip: !userId || !hasFiltered }
   );
 
   // Query KPI summary for logged-in user
@@ -112,16 +327,16 @@ export function ExpensesPage() {
     {
       scope: "mine",
       user_id: userId,
-      from_date: fromDate || undefined,
-      to_date: toDate || undefined,
     },
     { skip: !userId }
   );
 
-  const isLoading = isPassbookLoading;
-  const isFetching = isPassbookFetching || isKpiFetching;
+  const passbookData = hasFiltered ? filteredPassbookData : allTimePassbookData;
+  const isLoading = hasFiltered ? isFilteredLoading : false;
+  const isFetching = isAllTimeFetching || isFilteredFetching || isKpiFetching;
   const refetch = () => {
-    refetchPassbook();
+    refetchAllTimePassbook();
+    if (hasFiltered) refetchFilteredPassbook();
     refetchKpis();
   };
 
@@ -277,11 +492,27 @@ export function ExpensesPage() {
       });
     }
 
-    // Sort latest-to-oldest by date
+    // Stable chronological sort matching the passbook service
+    const typePriority: Record<string, number> = {
+      advance_disbursement: 1,
+      advance_approved: 2,
+      advance_requested: 3,
+      expense_draft: 4,
+      expense_submitted: 5,
+      expense_approved: 6,
+      settlement_voucher: 7,
+      payment_entry: 8,
+      advance_refund: 9,
+      advance_rejected: 10,
+      expense_rejected: 11,
+    };
+
     return [...list].sort((a, b) => {
       const tA = new Date(a.date).getTime() || 0;
       const tB = new Date(b.date).getTime() || 0;
-      return tB - tA;
+      const diff = tB - tA; // most recent first for timeline / UI view
+      if (diff !== 0) return diff;
+      return (typePriority[b.entry_type] || 50) - (typePriority[a.entry_type] || 50);
     });
   }, [rawEntries, typeFilter, advanceSubFilter, claimSubFilter, searchQuery]);
 
@@ -309,19 +540,133 @@ export function ExpensesPage() {
     return groups;
   }, [filteredEntries]);
 
-  const currentUserName = currentUser?.name || passbookData?.sales_user?.name || "Executive";
-  const currentUserEmail = currentUser?.email || passbookData?.sales_user?.email || "";
-  const currentDepartment = currentUser?.department || passbookData?.sales_user?.department || "Operations";
-  const netPosition = passbookData?.current_net_position || 0;
-  const submittedClaimAmount =
-    passbookData?.submitted_claim_amount ??
-    kpiSummary?.pending_approval?.amount ??
-    0;
-  const submittedClaimCount =
-    passbookData?.submitted_claim_count ??
-    kpiSummary?.pending_approval?.count ??
-    counts.submittedClaims ??
-    0;
+  const currentUserName = currentUser?.name || allTimePassbookData?.sales_user?.name || passbookData?.sales_user?.name || "Executive";
+  const currentUserEmail = currentUser?.email || allTimePassbookData?.sales_user?.email || passbookData?.sales_user?.email || "";
+  const currentDepartment = currentUser?.department || allTimePassbookData?.sales_user?.department || passbookData?.sales_user?.department || "Operations";
+
+  // Use allTimePassbookData summary for the top dossier KPI summary cards so they always show all-time data
+  const summary = (allTimePassbookData as any)?.summary || (passbookData as any)?.summary;
+  const netPosition = Number(summary?.net_balance ?? allTimePassbookData?.current_net_position ?? 0);
+  const isCompanyPayable = netPosition > 0;
+  const isUserOwes = netPosition < 0;
+
+  const activeAdvanceBalance = Number(summary?.active_advance_balance ?? allTimePassbookData?.current_advance_balance ?? 0);
+  const totalAdvancesReceived = Number(summary?.total_advances_received ?? summary?.total_advances_approved ?? 0);
+  const totalAdvancesRefunded = Number(summary?.total_advances_refunded ?? 0);
+  const netAdvancesDisbursed = Number(
+    summary?.net_advances_disbursed ?? Math.max(0, totalAdvancesReceived - totalAdvancesRefunded)
+  );
+  const totalAdvancesAdjusted = Number(
+    summary?.total_advances_adjusted ?? Math.max(0, netAdvancesDisbursed - activeAdvanceBalance)
+  );
+
+  const totalTreasuryPayouts = Number(
+    summary?.total_treasury_payouts ??
+    ((summary?.total_payment_entries_amount || 0) + (summary?.total_direct_payouts_amount || 0) ||
+      (allTimePassbookData?.current_payment_entry ?? allTimePassbookData?.total_payment_entries ?? 0))
+  );
+  const totalDirectPaymentEntries = Number(
+    summary?.total_payment_entries_amount ??
+    (allTimePassbookData?.current_payment_entry ?? allTimePassbookData?.total_payment_entries ?? 0)
+  );
+  const totalDirectPayouts = Number(summary?.total_direct_payouts_amount ?? 0);
+
+  const totalClaimsSubmittedAmount = Number(summary?.total_claims_submitted_amount ?? 0);
+  const totalClaimsSubmittedCount = Number(
+    summary?.total_claims_submitted_count ?? 0
+  );
+
+  const totalClaimsApprovedAmount = Number(
+    summary?.total_claims_approved_amount ?? allTimePassbookData?.approved_claim_amount ?? 0
+  );
+  const totalClaimsApprovedCount = Number(
+    summary?.total_claims_approved_count ?? allTimePassbookData?.approved_claim_count ?? 0
+  );
+
+  const totalClaimsDisallowedAmount = Number(summary?.total_claims_disallowed_amount ?? 0);
+  const totalClaimsApprovedClaimedAmount = Number(
+    (summary as any)?.total_claims_approved_claimed_amount ??
+    (summary as any)?.total_claims_decided_claimed_amount ??
+    0
+  );
+  const sanctionRate = Number(
+    summary?.sanction_rate ??
+    (totalClaimsApprovedClaimedAmount > 0
+      ? Math.round((totalClaimsApprovedAmount / totalClaimsApprovedClaimedAmount) * 100)
+      : 100)
+  );
+
+  const unapprovedClaimsAmount = Number(
+    (summary as any)?.unapproved_claims_amount ?? allTimePassbookData?.submitted_claim_amount ?? 0
+  );
+  const unapprovedClaimsCount = Number(
+    (summary as any)?.unapproved_claims_count ?? allTimePassbookData?.submitted_claim_count ?? 0
+  );
+
+  const draftClaimsAmount = Number(
+    (summary as any)?.draft_claims_amount ?? allTimePassbookData?.draft_claim_amount ?? 0
+  );
+  const draftClaimsCount = Number(
+    (summary as any)?.draft_claims_count ?? allTimePassbookData?.draft_claim_count ?? 0
+  );
+
+  const submittedClaimAmount = unapprovedClaimsAmount;
+  const submittedClaimCount = unapprovedClaimsCount;
+
+  const statementTotals = useMemo(() => {
+    let totalClaimed = 0;
+    let totalAuthorized = 0;
+    let totalSanctioned = 0;
+    for (const e of filteredEntries) {
+      const rawAmt = Number(e.amount || 0);
+      const isAdv = e.entry_type?.startsWith("advance");
+      const isExp = e.entry_type?.startsWith("expense");
+      if (isAdv) {
+        totalClaimed +=
+          e.requested_amount != null
+            ? Number(e.requested_amount)
+            : e.entry_type === "advance_requested" || e.entry_type === "advance_rejected"
+              ? rawAmt
+              : 0;
+        totalSanctioned +=
+          e.entry_type === "advance_disbursement" || e.entry_type === "advance_approved"
+            ? e.approved_amount != null
+              ? Number(e.approved_amount)
+              : rawAmt
+            : 0;
+      } else if (isExp) {
+        totalClaimed += e.claimed_amount != null ? Number(e.claimed_amount) : rawAmt;
+        totalAuthorized +=
+          (e as any).authorized_amount != null
+            ? Number((e as any).authorized_amount)
+            : e.claim_status === "authorized" || e.claim_status === "approved" || e.entry_type === "expense_authorized" || e.entry_type === "expense_approved"
+              ? rawAmt
+              : 0;
+        totalSanctioned +=
+          e.entry_type === "expense_approved"
+            ? e.approved_amount != null
+              ? Number(e.approved_amount)
+              : rawAmt
+            : 0;
+      } else {
+        totalSanctioned += rawAmt;
+      }
+    }
+    const latestAdvBal =
+      filteredEntries.length > 0 ? Number(filteredEntries[0].running_advance_balance || 0) : 0;
+    const latestClaimsRec =
+      filteredEntries.length > 0 ? Number(filteredEntries[0].running_claim_receivable || 0) : 0;
+    const latestNetPos =
+      filteredEntries.length > 0 ? Number(filteredEntries[0].running_net_position || 0) : 0;
+    return {
+      totalClaimed,
+      totalAuthorized,
+      totalSanctioned,
+      latestAdvBal,
+      latestClaimsRec,
+      latestNetPos,
+    };
+  }, [filteredEntries]);
 
   function handlePrint() {
     if (typeof window !== "undefined") {
@@ -329,8 +674,230 @@ export function ExpensesPage() {
     }
   }
 
+  function buildLedgerExportData() {
+    let globalIdx = 0;
+    const typePriority: Record<string, number> = {
+      expense_draft: 1,
+      expense_submitted: 2,
+      expense_approved: 3,
+      payment_entry: 4,
+      settlement_voucher: 5,
+      advance_requested: 6,
+      advance_approved: 7,
+      advance_disbursement: 8,
+      advance_refund: 9,
+      advance_rejected: 10,
+      expense_rejected: 11,
+    };
+
+    // Standard chronological ascending order for ledger statements (oldest first)
+    const sortedEntries = [...filteredEntries].sort((a: any, b: any) => {
+      const tA = new Date(a.date).getTime() || 0;
+      const tB = new Date(b.date).getTime() || 0;
+      const diff = tA - tB;
+      if (diff !== 0) return diff;
+      return (typePriority[a.entry_type] || 50) - (typePriority[b.entry_type] || 50);
+    });
+
+    const rows = sortedEntries.map((e) => {
+      globalIdx++;
+      let typeLabel = "Transaction";
+      let statusLabel = "POSTED";
+
+      if (e.entry_type === "advance_requested") {
+        typeLabel = "Advance Requested";
+        statusLabel = "PENDING";
+      } else if (e.entry_type === "advance_approved") {
+        typeLabel = "Advance Approved";
+        statusLabel = "APPROVED";
+      } else if (e.entry_type === "advance_disbursement") {
+        typeLabel = "Advance Disbursed";
+        statusLabel = "DISBURSED";
+      } else if (e.entry_type === "advance_refund") {
+        typeLabel = "Advance Refund";
+        statusLabel = "REFUNDED";
+      } else if (e.entry_type === "advance_rejected") {
+        typeLabel = "Advance Rejected";
+        statusLabel = "REJECTED";
+      } else if (e.entry_type === "expense_draft") {
+        typeLabel = `Draft Claim (${e.category || "General"})`;
+        statusLabel = "DRAFT";
+      } else if (e.entry_type === "expense_submitted") {
+        typeLabel = `Submitted Claim (${e.category || "General"})`;
+        statusLabel = "PENDING";
+      } else if (e.entry_type === "expense_approved") {
+        typeLabel = `Approved Claim (${e.category || "General"})`;
+        statusLabel = "APPROVED";
+      } else if (e.entry_type === "expense_rejected") {
+        typeLabel = `Rejected Claim (${e.category || "General"})`;
+        statusLabel = "REJECTED";
+      } else if (e.entry_type === "payment_entry") {
+        typeLabel = "Treasury Payment";
+        statusLabel = "PAID";
+      } else if (e.entry_type === "settlement_voucher") {
+        typeLabel = "Settlement Voucher";
+        statusLabel = "SETTLED";
+      }
+
+      const particulars = [
+        e.title,
+        e.details && e.details !== e.title ? e.details : "",
+        e.rejection_reason ? `Reason: ${e.rejection_reason}` : "",
+        e.vendor_name ? `Vendor: ${e.vendor_name}` : "",
+      ]
+        .filter(Boolean)
+        .join(" • ");
+
+      const paymentInfo = [
+        e.payment_method ? String(e.payment_method).toUpperCase() : "",
+        e.transaction_reference ? `UTR: ${e.transaction_reference}` : "",
+      ]
+        .filter(Boolean)
+        .join(" / ");
+
+      // Extract Approved By
+      const isExp =
+        e.entry_type?.startsWith("expense") ||
+        e.claim_status != null;
+      const isAdv =
+        e.entry_type?.startsWith("advance") ||
+        e.advance_status != null;
+
+      const isApproved =
+        e.entry_type === "expense_approved" ||
+        e.claim_status === "approved" ||
+        e.entry_type === "advance_approved" ||
+        e.entry_type === "advance_disbursement" ||
+        e.advance_status === "approved" ||
+        e.advance_status === "disbursed" ||
+        (!isExp && !isAdv && (e.entry_type === "payment_entry" || e.entry_type === "settlement_voucher"));
+
+      let approvedByName = "";
+      if (isApproved) {
+        const approver =
+          e.approved_by ||
+          e.settled_by ||
+          e.disbursed_by ||
+          e.refunded_by ||
+          (e.actor_name && !["Self", "Executive", "—", "-"].includes(e.actor_name) ? e.actor_name : null);
+
+        if (approver) {
+          if (typeof approver === "object" && (approver as any).name) {
+            approvedByName = (approver as any).name;
+          } else if (typeof approver === "string") {
+            if (/^[0-9a-fA-F]{24}$/.test(approver)) {
+              approvedByName = e.actor_name && !["Self", "Executive", "—", "-"].includes(e.actor_name) ? e.actor_name : "";
+            } else {
+              approvedByName = approver;
+            }
+          }
+        }
+        if (!approvedByName && (e.entry_type === "expense_approved" || e.entry_type === "advance_approved")) {
+          approvedByName = e.actor_name || "Manager";
+        }
+      }
+
+      // Extract Authorized By & Authorized Amount
+      let authorizedByName = "";
+      const authorizer = (e as any).authorized_by;
+      if (authorizer) {
+        if (typeof authorizer === "object" && (authorizer as any).name) {
+          authorizedByName = (authorizer as any).name;
+        } else if (typeof authorizer === "string") {
+          authorizedByName = /^[0-9a-fA-F]{24}$/.test(authorizer) ? "" : authorizer;
+        }
+      }
+      if (!authorizedByName && (e.entry_type === "expense_authorized" || e.claim_status === "authorized")) {
+        authorizedByName = "Manager";
+      }
+
+      const netPos = Number(e.running_net_position || 0);
+      let netPosStr = "0.00";
+      if (netPos < 0) {
+        netPosStr = `${Math.abs(netPos).toFixed(2)} (Due Co)`;
+      } else if (netPos > 0) {
+        netPosStr = `${netPos.toFixed(2)} (Due Empl)`;
+      }
+
+      const rawAmt = Number(e.amount || 0);
+      const isAdvance = e.entry_type?.startsWith("advance");
+      const isExpense = e.entry_type?.startsWith("expense");
+
+      let claimedVal: number | null = null;
+      let authorizedVal: number | null = null;
+      let sanctionedVal: number = rawAmt;
+
+      if (isAdvance) {
+        claimedVal = e.requested_amount != null ? Number(e.requested_amount) : Number(rawAmt);
+        sanctionedVal = e.approved_amount != null ? Number(e.approved_amount) : Number(rawAmt);
+      } else if (isExpense) {
+        claimedVal = e.claimed_amount != null ? Number(e.claimed_amount) : Number(rawAmt);
+        authorizedVal =
+          (e as any).authorized_amount != null
+            ? Number((e as any).authorized_amount)
+            : e.claim_status === "authorized" || e.claim_status === "approved" || e.entry_type === "expense_authorized" || e.entry_type === "expense_approved"
+              ? Number(rawAmt)
+              : null;
+        sanctionedVal = e.approved_amount != null ? Number(e.approved_amount) : Number(rawAmt);
+      }
+
+      return {
+        rowNum: globalIdx,
+        rawDate: e.date,
+        date: hasTimeComponent(e.date)
+          ? `${formatPlanDate(e.date)}\n${formatTimeWithSeconds(e.date)}`
+          : formatPlanDate(e.date),
+        ref: e.reference || "—",
+        type: typeLabel,
+        particulars: particulars || "—",
+        authorizedBy: authorizedByName,
+        approvedBy: approvedByName,
+        paymentInfo: paymentInfo || "—",
+        status: statusLabel,
+        claimedAmt: claimedVal,
+        authorizedAmt: authorizedVal,
+        sanctionedAmt: sanctionedVal,
+        advBal: Number(e.running_advance_balance || 0),
+        claimsRec: Number(e.running_claim_receivable || 0),
+        runningNet: netPos,
+        runningNetStr: netPosStr,
+      };
+    });
+
+    const totalSanctioned = rows.reduce((s, r) => s + (r.sanctionedAmt || 0), 0);
+    const totalClaimed = rows.reduce((s, r) => s + (r.claimedAmt || 0), 0);
+    const totalAuthorized = rows.reduce((s, r) => s + (r.authorizedAmt || 0), 0);
+    const lastRow = rows.length > 0 ? rows[rows.length - 1] : null;
+    const latestAdvBal = lastRow ? Number(lastRow.advBal || 0) : 0;
+    const latestClaimsRec = lastRow ? Number(lastRow.claimsRec || 0) : 0;
+    const latestNetPos = lastRow ? Number(lastRow.runningNet || 0) : 0;
+    let finalNetStr = "0.00";
+    if (latestNetPos < 0) {
+      finalNetStr = `${Math.abs(latestNetPos).toFixed(2)} (Due Co)`;
+    } else if (latestNetPos > 0) {
+      finalNetStr = `${latestNetPos.toFixed(2)} (Due Empl)`;
+    }
+
+    return {
+      rows,
+      totals: {
+        totalSanctioned,
+        totalClaimed,
+        totalAuthorized,
+        latestAdvBal,
+        latestClaimsRec,
+        latestNetPos,
+        finalNetStr,
+      },
+    };
+  }
+
   async function handleDownloadPdf() {
     if (downloadingPdf) return;
+    if (!hasFiltered) {
+      toast.info("Please apply a date filter to query transactions before exporting.");
+      return;
+    }
     setDownloadingPdf(true);
     try {
       const activeFilterPanel: Array<{ label: string; value: string }> = [
@@ -339,13 +906,13 @@ export function ExpensesPage() {
         {
           label: "Period",
           value:
-            fromDate && toDate
-              ? `${formatPlanDate(fromDate)} to ${formatPlanDate(toDate)}`
-              : fromDate
-              ? `From ${formatPlanDate(fromDate)}`
-              : toDate
-              ? `Up to ${formatPlanDate(toDate)}`
-              : "All Time",
+            appliedFromDate && appliedToDate
+              ? `${formatPlanDate(appliedFromDate)} to ${formatPlanDate(appliedToDate)}`
+              : appliedFromDate
+                ? `From ${formatPlanDate(appliedFromDate)}`
+                : appliedToDate
+                  ? `Up to ${formatPlanDate(appliedToDate)}`
+                  : "All Filtered Records",
         },
         {
           label: "Type Filter",
@@ -353,153 +920,128 @@ export function ExpensesPage() {
             typeFilter === "all"
               ? "All Transactions"
               : typeFilter === "advance"
-              ? `Tour Advances (${advanceSubFilter.toUpperCase()})`
-              : typeFilter === "payment"
-              ? "Direct Treasury Payments"
-              : typeFilter === "expense"
-              ? `Claims (${claimSubFilter.toUpperCase()})`
-              : "Settlement Vouchers",
+                ? `Tour Advances (${advanceSubFilter.toUpperCase()})`
+                : typeFilter === "payment"
+                  ? "Direct Treasury Payments"
+                  : typeFilter === "expense"
+                    ? `Claims (${claimSubFilter.toUpperCase()})`
+                    : "Settlement Vouchers",
         },
         { label: "Records", value: `${filteredEntries.length} entries` },
       ];
 
-      const activeMetadata: Array<{ label: string; value: string }> = [
+      const advanceSubtext = [
+        `Given: ${formatCurrencyForPdf(totalAdvancesReceived)}`,
+        totalAdvancesRefunded > 0 ? `• Refunded: ${formatCurrencyForPdf(totalAdvancesRefunded)}` : "",
+        activeAdvanceBalance > 0
+          ? `• In Hand: ${formatCurrencyForPdf(activeAdvanceBalance)}`
+          : totalAdvancesAdjusted > 0
+            ? `• Adjusted: ${formatCurrencyForPdf(totalAdvancesAdjusted)}`
+            : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+
+      const paymentsSubtext =
+        totalDirectPaymentEntries > 0 && totalDirectPayouts > 0
+          ? `Direct: ${formatCurrencyForPdf(totalDirectPaymentEntries)} • Reimb: ${formatCurrencyForPdf(totalDirectPayouts)}`
+          : totalDirectPaymentEntries > 0
+            ? `Direct: ${formatCurrencyForPdf(totalDirectPaymentEntries)}`
+            : totalDirectPayouts > 0
+              ? `Reimb: ${formatCurrencyForPdf(totalDirectPayouts)}`
+              : "Direct payments & payouts";
+
+      const approvedSubtext = [
+        `${totalClaimsApprovedCount} Claims`,
+        totalClaimsDisallowedAmount > 0
+          ? `• Cut: -${formatCurrencyForPdf(totalClaimsDisallowedAmount)}`
+          : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+
+      const activeMetadata: Array<{ label: string; value: string; subtext?: string }> = [
         {
-          label: "Advance in Hand",
-          value: formatCurrencyForPdf(passbookData?.current_advance_balance || 0),
+          label: "Net Running Position",
+          value: formatCurrencyForPdf(Math.abs(netPosition)),
+          subtext: summary?.position || (netPosition > 0 ? "Company Payable" : netPosition < 0 ? "Executive Payable" : "Balanced"),
         },
         {
-          label: "Direct Payments",
-          value: formatCurrencyForPdf(
-            passbookData?.current_payment_entry ??
-              passbookData?.total_payment_entries ??
-              0
-          ),
+          label: "Tour Advances Disbursed",
+          value: formatCurrencyForPdf(netAdvancesDisbursed),
+          subtext: advanceSubtext,
         },
         {
-          label: "Submitted Claims",
-          value: formatCurrencyForPdf(submittedClaimAmount),
+          label: "Paid by Company",
+          value: formatCurrencyForPdf(totalTreasuryPayouts),
+          subtext: paymentsSubtext,
         },
         {
-          label: "Approved Claims",
-          value: formatCurrencyForPdf(passbookData?.current_claim_receivable || 0),
+          label: "Claimed Amount",
+          value: formatCurrencyForPdf(totalClaimsSubmittedAmount),
+          subtext: `${totalClaimsSubmittedCount} Total Claims Submitted`,
         },
         {
-          label: "Net Balance Position",
-          value: `${formatCurrencyForPdf(Math.abs(netPosition))} (${
-            netPosition > 0
-              ? "Due Employee"
-              : netPosition < 0
-              ? "Due Company"
-              : "Balanced"
-          })`,
+          label: "Approved / Sanctioned",
+          value: formatCurrencyForPdf(totalClaimsApprovedAmount),
+          subtext: approvedSubtext,
+        },
+        {
+          label: "Claims Variance / Cut",
+          value: totalClaimsDisallowedAmount > 0 ? `-${formatCurrencyForPdf(totalClaimsDisallowedAmount)}` : "Rs. 0.00",
+          subtext: `${sanctionRate}% Sanction Rate on Decided Claims`,
+        },
+        {
+          label: "Unapproved Claims",
+          value: formatCurrencyForPdf(unapprovedClaimsAmount),
+          subtext: `Pending Sanction: ${unapprovedClaimsCount} claim(s)`,
+        },
+        {
+          label: "Draft Claims",
+          value: formatCurrencyForPdf(draftClaimsAmount),
+          subtext: `Drafts: ${draftClaimsCount} claim(s)`,
         },
       ];
 
       const columns: PdfReportColumn[] = [
         { key: "rowNum", label: "#", width: 0.35, align: "center" },
-        { key: "date", label: "Date", width: 0.85, align: "center" },
+        { key: "date", label: "Date & Time", width: 1.15, align: "center" },
         { key: "ref", label: "Reference", width: 1.1, align: "left" },
-        { key: "type", label: "Type / Category", width: 1.4, align: "left" },
-        { key: "particulars", label: "Particulars & Description", width: 2.3, align: "left" },
-        { key: "paymentInfo", label: "Payment Mode / UTR", width: 1.1, align: "left" },
-        { key: "status", label: "Status", width: 0.8, align: "center" },
-        { key: "amount", label: "Amount (INR)", width: 1.0, align: "right" },
+        { key: "type", label: "Type / Category", width: 1.3, align: "left" },
+        { key: "particulars", label: "Particulars & Description", width: 2.0, align: "left" },
+        { key: "authorizedBy", label: "Authorized By", width: 1.0, align: "left" },
+        { key: "approvedBy", label: "Approved By", width: 1.0, align: "left" },
+        { key: "paymentInfo", label: "Payment / UTR", width: 1.0, align: "left" },
+        { key: "status", label: "Status", width: 0.75, align: "center" },
+        { key: "claimedAmt", label: "Claimed (INR)", width: 1.0, align: "right" },
+        { key: "authorizedAmt", label: "Authorized (INR)", width: 1.05, align: "right" },
+        { key: "amount", label: "Sanctioned (INR)", width: 1.1, align: "right" },
         { key: "advBal", label: "Adv Bal (INR)", width: 1.0, align: "right" },
-        { key: "claimsRec", label: "Claims Rec (INR)", width: 1.0, align: "right" },
-        { key: "runningNet", label: "Running Net (INR)", width: 1.35, align: "right" },
+        { key: "claimsRec", label: "Claims Rec (INR)", width: 1.05, align: "right" },
+        { key: "runningNet", label: "Net Position (INR)", width: 1.35, align: "right" },
       ];
 
-      const rows: PdfReportRow[] = filteredEntries.map((e, idx) => {
-        let typeLabel = "Transaction";
-        let statusLabel = "POSTED";
+      const { rows: prepRows, totals } = buildLedgerExportData();
 
-        if (e.entry_type === "advance_requested") {
-          typeLabel = "Advance Requested";
-          statusLabel = "PENDING";
-        } else if (e.entry_type === "advance_approved") {
-          typeLabel = "Advance Approved";
-          statusLabel = "APPROVED";
-        } else if (e.entry_type === "advance_disbursement") {
-          typeLabel = "Advance Disbursed";
-          statusLabel = "DISBURSED";
-        } else if (e.entry_type === "advance_refund") {
-          typeLabel = "Advance Refund";
-          statusLabel = "REFUNDED";
-        } else if (e.entry_type === "advance_rejected") {
-          typeLabel = "Advance Rejected";
-          statusLabel = "REJECTED";
-        } else if (e.entry_type === "expense_draft") {
-          typeLabel = `Draft Claim (${e.category || "General"})`;
-          statusLabel = "DRAFT";
-        } else if (e.entry_type === "expense_submitted") {
-          typeLabel = `Submitted Claim (${e.category || "General"})`;
-          statusLabel = "PENDING";
-        } else if (e.entry_type === "expense_approved") {
-          typeLabel = `Approved Claim (${e.category || "General"})`;
-          statusLabel = "APPROVED";
-        } else if (e.entry_type === "expense_rejected") {
-          typeLabel = `Rejected Claim (${e.category || "General"})`;
-          statusLabel = "REJECTED";
-        } else if (e.entry_type === "payment_entry") {
-          typeLabel = "Treasury Payment";
-          statusLabel = "PAID";
-        } else if (e.entry_type === "settlement_voucher") {
-          typeLabel = "Settlement Voucher";
-          statusLabel = "SETTLED";
-        }
-
-        const particulars = [
-          e.title,
-          e.details && e.details !== e.title ? e.details : "",
-          e.rejection_reason ? `Reason: ${e.rejection_reason}` : "",
-          e.vendor_name ? `Vendor: ${e.vendor_name}` : "",
-        ]
-          .filter(Boolean)
-          .join(" • ");
-
-        const paymentInfo = [
-          e.payment_method ? String(e.payment_method).toUpperCase() : "",
-          e.transaction_reference ? `UTR: ${e.transaction_reference}` : "",
-        ]
-          .filter(Boolean)
-          .join(" / ");
-
-        const netPos = Number(e.running_net_position || 0);
-        let netPosStr = "0.00";
-        if (netPos < 0) {
-          netPosStr = `${formatAmountForPdf(Math.abs(netPos))} (Due Co)`;
-        } else if (netPos > 0) {
-          netPosStr = `${formatAmountForPdf(netPos)} (Due Empl)`;
-        }
-
-        return {
-          rowNum: idx + 1,
-          date: formatPlanDate(e.date),
-          ref: e.reference || "—",
-          type: typeLabel,
-          particulars: particulars || "—",
-          paymentInfo: paymentInfo || "—",
-          status: statusLabel,
-          amount: formatAmountForPdf(e.amount || 0),
-          advBal: formatAmountForPdf(e.running_advance_balance || 0),
-          claimsRec: formatAmountForPdf(e.running_claim_receivable || 0),
-          runningNet: netPosStr,
-        };
-      });
+      const rows: PdfReportRow[] = prepRows.map((r) => ({
+        rowNum: r.rowNum,
+        date: r.date,
+        ref: r.ref,
+        type: r.type,
+        particulars: r.particulars,
+        authorizedBy: r.authorizedBy || "",
+        approvedBy: r.approvedBy || "",
+        paymentInfo: r.paymentInfo,
+        status: r.status,
+        claimedAmt: r.claimedAmt != null ? formatAmountForPdf(r.claimedAmt) : "—",
+        authorizedAmt: r.authorizedAmt != null ? formatAmountForPdf(r.authorizedAmt) : "—",
+        amount: formatAmountForPdf(r.sanctionedAmt),
+        advBal: formatAmountForPdf(r.advBal),
+        claimsRec: formatAmountForPdf(r.claimsRec),
+        runningNet: r.runningNetStr,
+      }));
 
       // Closing totals row
-      const totalAmount = filteredEntries.reduce((s, e) => s + (Number(e.amount) || 0), 0);
-      const latestAdvBal = filteredEntries.length > 0 ? (filteredEntries[0].running_advance_balance || 0) : 0;
-      const latestClaimsRec = filteredEntries.length > 0 ? (filteredEntries[0].running_claim_receivable || 0) : 0;
-      const latestNetPos = filteredEntries.length > 0 ? (filteredEntries[0].running_net_position || 0) : 0;
-      let finalNetStr = "0.00";
-      if (latestNetPos < 0) {
-        finalNetStr = `${formatAmountForPdf(Math.abs(latestNetPos))} (Due Co)`;
-      } else if (latestNetPos > 0) {
-        finalNetStr = `${formatAmountForPdf(latestNetPos)} (Due Empl)`;
-      }
-
       rows.push({
         _rowType: "SUBTOTAL",
         rowNum: "",
@@ -507,12 +1049,16 @@ export function ExpensesPage() {
         ref: "",
         type: "CLOSING TOTALS",
         particulars: `Total entries: ${filteredEntries.length}`,
+        authorizedBy: "",
+        approvedBy: "",
         paymentInfo: "",
         status: "",
-        amount: formatAmountForPdf(totalAmount),
-        advBal: formatAmountForPdf(latestAdvBal),
-        claimsRec: formatAmountForPdf(latestClaimsRec),
-        runningNet: finalNetStr,
+        claimedAmt: formatAmountForPdf(totals.totalClaimed),
+        authorizedAmt: formatAmountForPdf(totals.totalAuthorized),
+        amount: formatAmountForPdf(totals.totalSanctioned),
+        advBal: formatAmountForPdf(totals.latestAdvBal),
+        claimsRec: formatAmountForPdf(totals.latestClaimsRec),
+        runningNet: totals.finalNetStr,
       });
 
       const safeName = (currentUserName || "Executive").toLowerCase().replace(/[^a-z0-9]+/g, "_");
@@ -544,6 +1090,182 @@ export function ExpensesPage() {
       toast.error(msg);
     } finally {
       setDownloadingPdf(false);
+    }
+  }
+
+  function handleDownloadExcel() {
+    if (!hasFiltered) {
+      toast.info("Please apply a date filter to query transactions before exporting.");
+      return;
+    }
+    try {
+      setDownloadingExcel(true);
+      const safeName = (currentUserName || "Executive").toLowerCase().replace(/[^a-z0-9]+/g, "_");
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const { rows: prepRows, totals } = buildLedgerExportData();
+
+      const columns = [
+        { key: "rowNum", label: "#" },
+        { key: "date", label: "Date" },
+        { key: "ref", label: "Reference #" },
+        { key: "type", label: "Type / Category" },
+        { key: "particulars", label: "Particulars & Description" },
+        { key: "authorizedBy", label: "Authorized By" },
+        { key: "approvedBy", label: "Approved By" },
+        { key: "paymentInfo", label: "Payment Mode / UTR" },
+        { key: "status", label: "Status" },
+        { key: "claimedAmt", label: "Claimed / Requested (₹)" },
+        { key: "authorizedAmt", label: "Authorized (₹)" },
+        { key: "sanctionedAmt", label: "Sanctioned / Approved (₹)" },
+        { key: "advBal", label: "Advance Balance (₹)" },
+        { key: "claimsRec", label: "Claims Receivable (₹)" },
+        { key: "runningNet", label: "Running Net Position (₹)" },
+      ];
+
+      const excelRows: any[] = prepRows.map((r: any) => ({
+        rowNum: r.rowNum,
+        date: hasTimeComponent(r.rawDate || r.date)
+          ? `${formatPlanDate(r.rawDate || r.date)} ${formatTimeWithSeconds(r.rawDate || r.date)}`
+          : formatPlanDate(r.rawDate || r.date),
+        ref: r.ref,
+        type: r.type,
+        particulars: r.particulars,
+        authorizedBy: r.authorizedBy || "",
+        approvedBy: r.approvedBy || "",
+        paymentInfo: r.paymentInfo,
+        status: r.status,
+        claimedAmt: r.claimedAmt != null ? r.claimedAmt : "—",
+        authorizedAmt: r.authorizedAmt != null ? r.authorizedAmt : "—",
+        sanctionedAmt: r.sanctionedAmt,
+        advBal: r.advBal,
+        claimsRec: r.claimsRec,
+        runningNet: r.runningNet,
+      }));
+
+      excelRows.push({
+        rowNum: "",
+        date: "",
+        ref: "",
+        type: "CLOSING TOTALS",
+        particulars: `Total entries: ${filteredEntries.length}`,
+        authorizedBy: "",
+        approvedBy: "",
+        paymentInfo: "",
+        status: "",
+        claimedAmt: totals.totalClaimed,
+        authorizedAmt: totals.totalAuthorized,
+        sanctionedAmt: totals.totalSanctioned,
+        advBal: totals.latestAdvBal,
+        claimsRec: totals.latestClaimsRec,
+        runningNet: totals.latestNetPos,
+      });
+
+      downloadExcelReport({
+        filename: `passbook_ledger_${safeName}_${dateStr}.xlsx`,
+        sheetName: "Passbook Ledger",
+        title: `Financial Passbook & Statement of Account — ${currentUserName}`,
+        columns,
+        rows: excelRows,
+      });
+
+      toast.success("Passbook statement exported to Excel (.xlsx)");
+    } catch (err: any) {
+      console.error("Export Excel error:", err);
+      toast.error(err?.message || "Failed to export Excel report");
+    } finally {
+      setDownloadingExcel(false);
+    }
+  }
+
+  function handleDownloadCsv() {
+    if (!hasFiltered) {
+      toast.info("Please apply a date filter to query transactions before exporting.");
+      return;
+    }
+    try {
+      setDownloadingCsv(true);
+      const safeName = (currentUserName || "Executive").toLowerCase().replace(/[^a-z0-9]+/g, "_");
+      const dateStr = new Date().toISOString().slice(0, 10);
+      const { rows: prepRows, totals } = buildLedgerExportData();
+
+      const headers = [
+        "Row #",
+        "Date",
+        "Reference #",
+        "Type / Category",
+        "Particulars & Description",
+        "Authorized By",
+        "Approved By",
+        "Payment Mode / UTR",
+        "Status",
+        "Claimed / Requested (₹)",
+        "Authorized (₹)",
+        "Sanctioned / Approved (₹)",
+        "Advance Balance (₹)",
+        "Claims Receivable (₹)",
+        "Running Net Position (₹)",
+      ];
+
+      const csvRows: (string | number)[][] = [headers];
+
+      for (const r of prepRows as any[]) {
+        const dateDisplay = hasTimeComponent(r.rawDate || r.date)
+          ? `${formatPlanDate(r.rawDate || r.date)} ${formatTimeWithSeconds(r.rawDate || r.date)}`
+          : formatPlanDate(r.rawDate || r.date);
+        csvRows.push([
+          r.rowNum,
+          `"${dateDisplay.replace(/"/g, '""')}"`,
+          `"${r.ref.replace(/"/g, '""')}"`,
+          `"${r.type.replace(/"/g, '""')}"`,
+          `"${r.particulars.replace(/"/g, '""')}"`,
+          r.authorizedBy ? `"${r.authorizedBy.replace(/"/g, '""')}"` : "",
+          r.approvedBy ? `"${r.approvedBy.replace(/"/g, '""')}"` : "",
+          `"${r.paymentInfo.replace(/"/g, '""')}"`,
+          r.status,
+          r.claimedAmt != null ? r.claimedAmt : "—",
+          r.authorizedAmt != null ? r.authorizedAmt : "—",
+          r.sanctionedAmt,
+          r.advBal,
+          r.claimsRec,
+          r.runningNet,
+        ]);
+      }
+
+      csvRows.push([
+        "",
+        "",
+        "",
+        `"CLOSING TOTALS (${filteredEntries.length} entries)"`,
+        "",
+        "",
+        "",
+        "",
+        "",
+        totals.totalClaimed,
+        totals.totalAuthorized,
+        totals.totalSanctioned,
+        totals.latestAdvBal,
+        totals.latestClaimsRec,
+        totals.latestNetPos,
+      ]);
+
+      const csvContent = "\uFEFF" + csvRows.map((row) => row.join(",")).join("\r\n");
+      const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `passbook_ledger_${safeName}_${dateStr}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      toast.success("Passbook statement exported to CSV");
+    } catch (err: any) {
+      console.error("Export CSV error:", err);
+      toast.error(err?.message || "Failed to export CSV report");
+    } finally {
+      setDownloadingCsv(false);
     }
   }
 
@@ -603,8 +1325,30 @@ export function ExpensesPage() {
             className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-surface-muted active:scale-95 transition shrink-0 cursor-pointer disabled:opacity-50"
             title="Download Statement of Account on Company Letterhead"
           >
-            <Download className={`h-4 w-4 text-muted ${downloadingPdf ? "animate-bounce" : ""}`} />
+            <Download className={`h-4 w-4 text-primary ${downloadingPdf ? "animate-bounce" : ""}`} />
             <span>{downloadingPdf ? "Generating PDF…" : "Download PDF"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDownloadExcel}
+            disabled={downloadingExcel || isLoading}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 active:scale-95 transition shrink-0 cursor-pointer disabled:opacity-50"
+            title="Export Ledger Statement to Excel (.xlsx)"
+          >
+            <FileSpreadsheet className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+            <span>{downloadingExcel ? "Generating Excel…" : "Export Excel"}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDownloadCsv}
+            disabled={downloadingCsv || isLoading}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-surface-muted active:scale-95 transition shrink-0 cursor-pointer disabled:opacity-50"
+            title="Export Ledger Statement to CSV"
+          >
+            <FileText className="h-4 w-4 text-muted" />
+            <span>{downloadingCsv ? "Generating CSV…" : "Export CSV"}</span>
           </button>
 
           <button
@@ -629,197 +1373,274 @@ export function ExpensesPage() {
         </div>
       </div>
 
-      {/* Financial Dossier KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        {/* 1. Advance in Hand */}
+      {/* Financial Dossier KPI Cards (Always Showing All-Time Data) */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-4 xl:grid-cols-8 gap-3">
+        {/* 1. Net Running Position */}
+        <div
+          onClick={() => {
+            setTypeFilter("all");
+            setClaimSubFilter("all");
+            setAdvanceSubFilter("all");
+          }}
+          className={`rounded-2xl border p-3 flex flex-col justify-between cursor-pointer transition hover:shadow-xs ${netPosition > 0
+              ? "border-emerald-500/20 bg-emerald-500/5 hover:border-emerald-500/40"
+              : netPosition < 0
+                ? "border-rose-500/20 bg-rose-500/5 hover:border-rose-500/40"
+                : "border-border bg-card"
+            } ${typeFilter === "all" ? "ring-2 ring-primary/40" : ""}`}
+          title="Show All Transactions / Running Net Balance"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-muted">
+              Net Running Position
+            </span>
+            <div className="rounded-lg bg-surface-muted p-1 text-muted">
+              <Scale className="h-3.5 w-3.5" />
+            </div>
+          </div>
+          <div className="mt-2">
+            <div
+              className={`text-lg font-black ${netPosition > 0
+                  ? "text-emerald-600 dark:text-emerald-400"
+                  : netPosition < 0
+                    ? "text-rose-600 dark:text-rose-400"
+                    : "text-foreground"
+                }`}
+            >
+              {isAllTimeLoading ? "…" : formatCurrency(Math.abs(netPosition))}
+            </div>
+            <span
+              className={`inline-block text-[9px] font-bold uppercase rounded px-1.5 py-0.5 mt-1 ${netPosition > 0
+                  ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+                  : netPosition < 0
+                    ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
+                    : "bg-surface-muted text-muted"
+                }`}
+            >
+              {summary?.position || (netPosition > 0 ? "Company Payable" : netPosition < 0 ? "Executive Payable" : "Balanced")}
+            </span>
+          </div>
+        </div>
+
+        {/* 2. Tour Advances Disbursed */}
         <div
           onClick={() => {
             setTypeFilter("advance");
             setAdvanceSubFilter("all");
           }}
-          className={`rounded-2xl border border-purple-500/20 bg-purple-500/5 p-4 flex flex-col justify-between cursor-pointer transition hover:border-purple-500/40 hover:shadow-xs ${
-            typeFilter === "advance" ? "ring-2 ring-purple-500/50" : ""
-          }`}
+          className={`rounded-2xl border border-purple-500/20 bg-purple-500/5 p-3 flex flex-col justify-between cursor-pointer transition hover:border-purple-500/40 hover:shadow-xs ${typeFilter === "advance" ? "ring-2 ring-purple-500/50" : ""
+            }`}
           title="Filter by Tour Advances"
         >
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-purple-700 dark:text-purple-300">
-              Advance in Hand
+            <span className="text-[10px] font-bold uppercase tracking-wider text-purple-700 dark:text-purple-300">
+              Tour Advances Disbursed
             </span>
-            <div className="rounded-lg bg-purple-500/10 p-1.5 text-purple-600 dark:text-purple-400">
-              <Wallet className="h-4 w-4" />
+            <div className="rounded-lg bg-purple-500/10 p-1 text-purple-600 dark:text-purple-400">
+              <Wallet className="h-3.5 w-3.5" />
             </div>
           </div>
           <div className="mt-2">
-            <div className="text-xl sm:text-2xl font-extrabold text-foreground">
-              {isLoading ? "…" : formatCurrency(passbookData?.current_advance_balance || 0)}
+            <div className="text-lg font-bold text-purple-600 dark:text-purple-400">
+              {isAllTimeLoading ? "…" : formatCurrency(netAdvancesDisbursed)}
             </div>
-            <div className="flex items-center justify-between mt-0.5">
-              <p className="text-[11px] text-muted">Active tour advances</p>
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setRequestAdvanceOpen(true);
-                }}
-                className="text-[11px] font-semibold text-purple-600 dark:text-purple-400 hover:underline cursor-pointer"
-              >
-                + Request
-              </button>
+            <div className="text-[10px] text-muted flex flex-wrap items-center gap-x-1 gap-y-0.5 mt-1">
+              <span>Given: <strong className="text-foreground">{formatCurrency(totalAdvancesReceived)}</strong></span>
+              {totalAdvancesRefunded > 0 && (
+                <span className="text-teal-600 dark:text-teal-400 font-semibold">
+                  • Refunded: {formatCurrency(totalAdvancesRefunded)}
+                </span>
+              )}
+              {activeAdvanceBalance > 0 ? (
+                <span className="text-amber-600 dark:text-amber-400 font-semibold">
+                  • In Hand: {formatCurrency(activeAdvanceBalance)}
+                </span>
+              ) : totalAdvancesAdjusted > 0 ? (
+                <span className="text-muted">
+                  • Adjusted: {formatCurrency(totalAdvancesAdjusted)}
+                </span>
+              ) : null}
             </div>
           </div>
         </div>
 
-        {/* 2. Direct Treasury Payments */}
+        {/* 3. Paid by Company */}
         <div
           onClick={() => {
             setTypeFilter("payment");
           }}
-          className={`rounded-2xl border border-indigo-500/20 bg-indigo-500/5 p-4 flex flex-col justify-between cursor-pointer transition hover:border-indigo-500/40 hover:shadow-xs ${
-            typeFilter === "payment" ? "ring-2 ring-indigo-500/50" : ""
-          }`}
-          title="Filter by Direct Payments"
+          className={`rounded-2xl border border-indigo-500/20 bg-indigo-500/5 p-3 flex flex-col justify-between cursor-pointer transition hover:border-indigo-500/40 hover:shadow-xs ${typeFilter === "payment" ? "ring-2 ring-indigo-500/50" : ""
+            }`}
+          title="Filter by Direct Company Payments"
         >
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
-              Direct Payments
+            <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+              Paid by Company
             </span>
-            <div className="rounded-lg bg-indigo-500/10 p-1.5 text-indigo-600 dark:text-indigo-400">
-              <CreditCard className="h-4 w-4" />
+            <div className="rounded-lg bg-indigo-500/10 p-1 text-indigo-600 dark:text-indigo-400">
+              <CreditCard className="h-3.5 w-3.5" />
             </div>
           </div>
           <div className="mt-2">
-            <div className="text-xl sm:text-2xl font-extrabold text-foreground">
-              {isLoading
-                ? "…"
-                : formatCurrency(
-                    passbookData?.current_payment_entry ??
-                      passbookData?.total_payment_entries ??
-                      0
-                  )}
+            <div className="text-lg font-bold text-indigo-600 dark:text-indigo-400">
+              {isAllTimeLoading ? "…" : formatCurrency(totalTreasuryPayouts)}
             </div>
-            <p className="text-[11px] text-muted mt-0.5">Unadjusted treasury payouts</p>
+            <div className="text-[10px] text-muted flex flex-wrap items-center gap-x-1 gap-y-0.5 mt-1">
+              {totalDirectPaymentEntries > 0 && (
+                <span>Direct: <strong className="text-foreground">{formatCurrency(totalDirectPaymentEntries)}</strong></span>
+              )}
+              {totalDirectPayouts > 0 && (
+                <span>{totalDirectPaymentEntries > 0 ? "• " : ""}Reimb: <strong className="text-foreground">{formatCurrency(totalDirectPayouts)}</strong></span>
+              )}
+              {totalDirectPaymentEntries <= 0 && totalDirectPayouts <= 0 && (
+                <span>Direct payment &amp; payouts</span>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* 3. Submitted Claims */}
+        {/* 4. Claimed Amount */}
         <div
           onClick={() => {
             setTypeFilter("expense");
-            setClaimSubFilter("submitted");
+            setClaimSubFilter("all");
           }}
-          className={`rounded-2xl border border-amber-500/20 bg-amber-500/5 p-4 flex flex-col justify-between cursor-pointer transition hover:border-amber-500/40 hover:shadow-xs ${
-            typeFilter === "expense" && claimSubFilter === "submitted"
-              ? "ring-2 ring-amber-500/50"
-              : ""
-          }`}
-          title="Filter by Submitted Claims (Awaiting Approval)"
+          className={`rounded-2xl border border-blue-500/20 bg-blue-500/5 p-3 flex flex-col justify-between cursor-pointer transition hover:border-blue-500/40 hover:shadow-xs ${typeFilter === "expense" && claimSubFilter === "all" ? "ring-2 ring-blue-500/50" : ""
+            }`}
+          title="Filter by All Submitted Claims"
         >
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
-              Submitted Claims
+            <span className="text-[10px] font-bold uppercase tracking-wider text-blue-700 dark:text-blue-300">
+              Claimed Amount
             </span>
-            <div className="rounded-lg bg-amber-500/10 p-1.5 text-amber-600 dark:text-amber-400">
-              <Clock className="h-4 w-4" />
+            <div className="rounded-lg bg-blue-500/10 p-1 text-blue-600 dark:text-blue-400">
+              <FileText className="h-3.5 w-3.5" />
             </div>
           </div>
           <div className="mt-2">
-            <div className="text-xl sm:text-2xl font-extrabold text-foreground">
-              {isLoading
-                ? "…"
-                : formatCurrency(
-                    passbookData?.submitted_claim_amount ??
-                      kpiSummary?.pending_approval?.amount ??
-                      0
-                  )}
+            <div className="text-lg font-bold text-foreground">
+              {isAllTimeLoading ? "…" : formatCurrency(totalClaimsSubmittedAmount)}
             </div>
-            <p className="text-[11px] text-muted mt-0.5">
-              {(passbookData?.submitted_claim_count ?? kpiSummary?.pending_approval?.count ?? counts.submittedClaims) || 0}{" "}
-              claims awaiting approval
-              {counts.draftClaims > 0 ? ` • ${counts.draftClaims} draft` : ""}
-            </p>
+            <span className="text-[10px] text-muted block mt-1">
+              {`${totalClaimsSubmittedCount} Total Claims Submitted`}
+            </span>
           </div>
         </div>
 
-        {/* 4. Unsettled Approved Claims */}
+        {/* 5. Approved / Sanctioned */}
         <div
           onClick={() => {
             setTypeFilter("expense");
             setClaimSubFilter("approved");
           }}
-          className={`rounded-2xl border border-sky-500/20 bg-sky-500/5 p-4 flex flex-col justify-between cursor-pointer transition hover:border-sky-500/40 hover:shadow-xs ${
-            typeFilter === "expense" && claimSubFilter === "approved"
-              ? "ring-2 ring-sky-500/50"
-              : ""
-          }`}
+          className={`rounded-2xl border border-sky-500/20 bg-sky-500/5 p-3 flex flex-col justify-between cursor-pointer transition hover:border-sky-500/40 hover:shadow-xs ${typeFilter === "expense" && claimSubFilter === "approved" ? "ring-2 ring-sky-500/50" : ""
+            }`}
           title="Filter by Approved Claims"
         >
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300">
-              Approved Claims
+            <span className="text-[10px] font-bold uppercase tracking-wider text-sky-700 dark:text-sky-300">
+              Approved / Sanctioned
             </span>
-            <div className="rounded-lg bg-sky-500/10 p-1.5 text-sky-600 dark:text-sky-400">
-              <Receipt className="h-4 w-4" />
+            <div className="rounded-lg bg-sky-500/10 p-1 text-sky-600 dark:text-sky-400">
+              <CheckCircle className="h-3.5 w-3.5" />
             </div>
           </div>
           <div className="mt-2">
-            <div className="text-xl sm:text-2xl font-extrabold text-foreground">
-              {isLoading ? "…" : formatCurrency(passbookData?.current_claim_receivable || 0)}
+            <div className="text-lg font-bold text-sky-600 dark:text-sky-400">
+              {isAllTimeLoading ? "…" : formatCurrency(totalClaimsApprovedAmount)}
             </div>
-            <p className="text-[11px] text-muted mt-0.5">Verified claim receivables</p>
+            <div className="text-[10px] text-muted flex flex-wrap items-center gap-x-1 gap-y-0.5 mt-1">
+              <span>{totalClaimsApprovedCount} Claims</span>
+              {totalClaimsDisallowedAmount > 0 && (
+                <span className="text-rose-500 font-semibold">
+                  • Cut: -{formatCurrency(totalClaimsDisallowedAmount)}
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
-        {/* 5. Net Position */}
+        {/* 6. Claims Variance / Cut */}
         <div
           onClick={() => {
-            setTypeFilter("all");
-            setClaimSubFilter("all");
+            setTypeFilter("expense");
+            setClaimSubFilter("approved");
           }}
-          className={`rounded-2xl border p-4 flex flex-col justify-between cursor-pointer transition hover:shadow-xs ${
-            netPosition > 0
-              ? "border-emerald-500/20 bg-emerald-500/5 hover:border-emerald-500/40"
-              : netPosition < 0
-              ? "border-rose-500/20 bg-rose-500/5 hover:border-rose-500/40"
-              : "border-border bg-card"
-          } ${typeFilter === "all" ? "ring-2 ring-primary/40" : ""}`}
-          title="Show All Transactions"
+          className={`rounded-2xl border border-rose-500/20 bg-rose-500/5 p-3 flex flex-col justify-between cursor-pointer transition hover:border-rose-500/40 hover:shadow-xs ${typeFilter === "expense" && claimSubFilter === "approved" ? "ring-2 ring-rose-500/50" : ""
+            }`}
+          title="Filter by Approved Claims with Cuts/Disallowances"
         >
           <div className="flex items-center justify-between">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-muted">
-              Net Balance Position
+            <span className="text-[10px] font-bold uppercase tracking-wider text-rose-700 dark:text-rose-300">
+              Claims Variance / Cut
             </span>
-            <div className="rounded-lg bg-surface-muted p-1.5 text-muted">
-              <Scale className="h-4 w-4" />
+            <div className="rounded-lg bg-rose-500/10 p-1 text-rose-600 dark:text-rose-400">
+              <RotateCcw className="h-3.5 w-3.5" />
             </div>
           </div>
           <div className="mt-2">
-            <div
-              className={`text-xl sm:text-2xl font-extrabold ${
-                netPosition > 0
-                  ? "text-emerald-600 dark:text-emerald-400"
-                  : netPosition < 0
-                  ? "text-rose-600 dark:text-rose-400"
-                  : "text-foreground"
-              }`}
-            >
-              {isLoading ? "…" : formatCurrency(Math.abs(netPosition))}
+            <div className="text-lg font-bold text-rose-500">
+              {isAllTimeLoading ? "…" : totalClaimsDisallowedAmount > 0 ? `-${formatCurrency(totalClaimsDisallowedAmount)}` : "₹0.00"}
             </div>
-            <span
-              className={`inline-block text-[10px] font-bold uppercase rounded px-1.5 py-0.5 mt-1 ${
-                netPosition > 0
-                  ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                  : netPosition < 0
-                  ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
-                  : "bg-surface-muted text-muted"
-              }`}
-            >
-              {netPosition > 0
-                ? "Due to You (Reimbursement)"
-                : netPosition < 0
-                ? "Due to Company (Return / Deduct)"
-                : "Balanced / Fully Settled"}
+            <span className="text-[10px] text-muted block mt-1">
+              {`${sanctionRate}% Sanction Rate on Decided Claims`}
             </span>
+          </div>
+        </div>
+
+        {/* 7. Unapproved Claims */}
+        <div
+          onClick={() => {
+            setTypeFilter("expense");
+            setClaimSubFilter("submitted");
+          }}
+          className={`rounded-2xl border border-amber-500/20 bg-amber-500/5 p-3 flex flex-col justify-between cursor-pointer transition hover:border-amber-500/40 hover:shadow-xs ${typeFilter === "expense" && claimSubFilter === "submitted" ? "ring-2 ring-amber-500/50" : ""
+            }`}
+          title="Filter by Submitted Claims (Pending Approval)"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">
+              Unapproved Claims
+            </span>
+            <div className="rounded-lg bg-amber-500/10 p-1 text-amber-600 dark:text-amber-400">
+              <Clock className="h-3.5 w-3.5" />
+            </div>
+          </div>
+          <div className="mt-2">
+            <div className="text-lg font-bold text-amber-600 dark:text-amber-400">
+              {isAllTimeLoading ? "…" : formatCurrency(unapprovedClaimsAmount)}
+            </div>
+            <div className="text-[10px] text-muted flex flex-wrap items-center gap-x-1 gap-y-0.5 mt-1">
+              <span>Pending Sanction: <strong className="text-foreground">{unapprovedClaimsCount} claim(s)</strong></span>
+            </div>
+          </div>
+        </div>
+
+        {/* 8. Draft Claims */}
+        <div
+          onClick={() => {
+            setTypeFilter("expense");
+            setClaimSubFilter("draft");
+          }}
+          className={`rounded-2xl border border-slate-500/20 bg-slate-500/5 p-3 flex flex-col justify-between cursor-pointer transition hover:border-slate-500/40 hover:shadow-xs ${typeFilter === "expense" && claimSubFilter === "draft" ? "ring-2 ring-slate-500/50" : ""
+            }`}
+          title="Filter by Unsubmitted Draft Claims"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-700 dark:text-slate-300">
+              Draft Claims
+            </span>
+            <div className="rounded-lg bg-slate-500/10 p-1 text-slate-600 dark:text-slate-400">
+              <Receipt className="h-3.5 w-3.5" />
+            </div>
+          </div>
+          <div className="mt-2">
+            <div className="text-lg font-bold text-slate-600 dark:text-slate-400">
+              {isAllTimeLoading ? "…" : formatCurrency(draftClaimsAmount)}
+            </div>
+            <div className="text-[10px] text-muted flex flex-wrap items-center gap-x-1 gap-y-0.5 mt-1">
+              <span>Drafts: <strong className="text-foreground">{draftClaimsCount} claim(s)</strong> (Unsubmitted)</span>
+            </div>
           </div>
         </div>
       </div>
@@ -843,11 +1664,10 @@ export function ExpensesPage() {
           <button
             type="button"
             onClick={() => setTypeFilter("all")}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${
-              typeFilter === "all"
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${typeFilter === "all"
                 ? "bg-primary text-primary-foreground shadow-xs font-bold"
                 : "text-muted hover:text-foreground"
-            }`}
+              }`}
           >
             All ({counts.all})
           </button>
@@ -858,11 +1678,10 @@ export function ExpensesPage() {
               setTypeFilter("advance");
               setAdvanceSubFilter("all");
             }}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${
-              typeFilter === "advance"
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${typeFilter === "advance"
                 ? "bg-purple-600 text-white shadow-xs font-bold"
                 : "text-muted hover:text-foreground"
-            }`}
+              }`}
           >
             Advances ({counts.advances})
           </button>
@@ -870,11 +1689,10 @@ export function ExpensesPage() {
           <button
             type="button"
             onClick={() => setTypeFilter("payment")}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${
-              typeFilter === "payment"
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${typeFilter === "payment"
                 ? "bg-indigo-600 text-white shadow-xs font-bold"
                 : "text-muted hover:text-foreground"
-            }`}
+              }`}
           >
             Payments ({counts.payments})
           </button>
@@ -885,11 +1703,10 @@ export function ExpensesPage() {
               setTypeFilter("expense");
               setClaimSubFilter("all");
             }}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${
-              typeFilter === "expense"
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${typeFilter === "expense"
                 ? "bg-sky-600 text-white shadow-xs font-bold"
                 : "text-muted hover:text-foreground"
-            }`}
+              }`}
           >
             Claims ({counts.expenses})
           </button>
@@ -897,25 +1714,25 @@ export function ExpensesPage() {
           <button
             type="button"
             onClick={() => setTypeFilter("settlement")}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${
-              typeFilter === "settlement"
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${typeFilter === "settlement"
                 ? "bg-emerald-600 text-white shadow-xs font-bold"
                 : "text-muted hover:text-foreground"
-            }`}
+              }`}
           >
             Settlements ({counts.settlements})
           </button>
         </div>
 
         {/* Date Filters */}
-        <div className="flex items-center gap-1.5 text-xs">
+        <div className="flex items-center gap-1.5 text-xs flex-wrap">
           <Calendar className="h-4 w-4 text-muted shrink-0" />
           <input
             type="date"
             value={fromDate}
             onChange={(e) => setFromDate(e.target.value)}
             className="rounded-lg border border-border bg-surface-muted px-2 py-1 text-xs text-foreground outline-none focus:border-primary"
-            title="From Date"
+            title="From Date (dd/mm/yyyy)"
+            placeholder="dd/mm/yyyy"
           />
           <span className="text-muted text-[11px]">to</span>
           <input
@@ -923,35 +1740,32 @@ export function ExpensesPage() {
             value={toDate}
             onChange={(e) => setToDate(e.target.value)}
             className="rounded-lg border border-border bg-surface-muted px-2 py-1 text-xs text-foreground outline-none focus:border-primary"
-            title="To Date"
+            title="To Date (dd/mm/yyyy)"
+            placeholder="dd/mm/yyyy"
           />
           <button
             type="button"
-            onClick={() => {
-              const range = calculateDateRange("current_month");
-              setFromDate(range.from);
-              setToDate(range.to);
-            }}
-            className={`rounded-lg border px-2 py-1 text-[11px] font-semibold transition cursor-pointer whitespace-nowrap ${
-              isCurrentMonthActive
-                ? "border-primary/40 bg-primary/10 text-primary"
+            onClick={handleApplyThisMonth}
+            className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer whitespace-nowrap ${isCurrentMonthActive
+                ? "border-primary/40 bg-primary/10 text-primary font-bold"
                 : "border-border bg-surface-muted text-muted hover:text-foreground hover:bg-card"
-            }`}
+              }`}
             title="Filter to current month"
           >
             This Month
           </button>
-          {(fromDate || toDate || searchQuery || typeFilter !== "all" || claimSubFilter !== "all" || advanceSubFilter !== "all") && (
+          <button
+            type="button"
+            onClick={handleApplyDateFilter}
+            className="rounded-lg bg-primary px-3 py-1 text-[11px] font-bold text-primary-foreground hover:bg-primary-hover active:scale-95 transition cursor-pointer whitespace-nowrap shadow-2xs"
+            title="Apply Date Filter and Query Ledger"
+          >
+            Filter
+          </button>
+          {(hasFiltered || fromDate || toDate || searchQuery || typeFilter !== "all" || claimSubFilter !== "all" || advanceSubFilter !== "all") && (
             <button
               type="button"
-              onClick={() => {
-                setFromDate("");
-                setToDate("");
-                setSearchQuery("");
-                setTypeFilter("all");
-                setClaimSubFilter("all");
-                setAdvanceSubFilter("all");
-              }}
+              onClick={handleResetFilters}
               className="rounded-lg px-2 py-1 text-[11px] font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition cursor-pointer"
             >
               Reset
@@ -969,11 +1783,10 @@ export function ExpensesPage() {
           <button
             type="button"
             onClick={() => setAdvanceSubFilter("all")}
-            className={`rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${
-              advanceSubFilter === "all"
+            className={`rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${advanceSubFilter === "all"
                 ? "bg-purple-600 text-white font-bold shadow-xs"
                 : "bg-surface-muted text-muted hover:text-foreground hover:bg-card border border-border"
-            }`}
+              }`}
           >
             All Advances ({counts.advances})
           </button>
@@ -981,11 +1794,10 @@ export function ExpensesPage() {
           <button
             type="button"
             onClick={() => setAdvanceSubFilter("disbursed")}
-            className={`rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${
-              advanceSubFilter === "disbursed"
+            className={`rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${advanceSubFilter === "disbursed"
                 ? "bg-purple-600 text-white font-bold shadow-xs"
                 : "bg-surface-muted text-muted hover:text-foreground hover:bg-card border border-border"
-            }`}
+              }`}
           >
             Disbursed ({counts.advancesDisbursed})
           </button>
@@ -994,11 +1806,10 @@ export function ExpensesPage() {
             <button
               type="button"
               onClick={() => setAdvanceSubFilter("pending")}
-              className={`rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${
-                advanceSubFilter === "pending"
+              className={`rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${advanceSubFilter === "pending"
                   ? "bg-amber-600 text-white font-bold shadow-xs"
                   : "bg-surface-muted text-muted hover:text-foreground hover:bg-card border border-border"
-              }`}
+                }`}
             >
               Pending ({counts.advancesPending})
             </button>
@@ -1008,11 +1819,10 @@ export function ExpensesPage() {
             <button
               type="button"
               onClick={() => setAdvanceSubFilter("refund")}
-              className={`rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${
-                advanceSubFilter === "refund"
+              className={`rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${advanceSubFilter === "refund"
                   ? "bg-amber-600 text-white font-bold shadow-xs"
                   : "bg-surface-muted text-muted hover:text-foreground hover:bg-card border border-border"
-              }`}
+                }`}
             >
               Refunds ({counts.advancesRefund})
             </button>
@@ -1021,11 +1831,10 @@ export function ExpensesPage() {
           <button
             type="button"
             onClick={() => setAdvanceSubFilter("rejected")}
-            className={`rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${
-              advanceSubFilter === "rejected"
+            className={`rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${advanceSubFilter === "rejected"
                 ? "bg-rose-600 text-white font-bold shadow-xs"
                 : "bg-surface-muted text-muted hover:text-foreground hover:bg-card border border-border"
-            }`}
+              }`}
           >
             Rejected ({counts.advancesRejected})
           </button>
@@ -1041,11 +1850,10 @@ export function ExpensesPage() {
           <button
             type="button"
             onClick={() => setClaimSubFilter("all")}
-            className={`rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${
-              claimSubFilter === "all"
+            className={`rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${claimSubFilter === "all"
                 ? "bg-sky-600 text-white font-bold shadow-xs"
                 : "bg-surface-muted text-muted hover:text-foreground hover:bg-card border border-border"
-            }`}
+              }`}
           >
             All Claims ({counts.expenses})
           </button>
@@ -1054,11 +1862,10 @@ export function ExpensesPage() {
             <button
               type="button"
               onClick={() => setClaimSubFilter("draft")}
-              className={`rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${
-                claimSubFilter === "draft"
+              className={`rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${claimSubFilter === "draft"
                   ? "bg-slate-700 text-white font-bold shadow-xs"
                   : "bg-surface-muted text-muted hover:text-foreground hover:bg-card border border-border"
-              }`}
+                }`}
             >
               Drafts ({counts.draftClaims})
             </button>
@@ -1067,11 +1874,10 @@ export function ExpensesPage() {
           <button
             type="button"
             onClick={() => setClaimSubFilter("submitted")}
-            className={`rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${
-              claimSubFilter === "submitted"
+            className={`rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${claimSubFilter === "submitted"
                 ? "bg-amber-600 text-white font-bold shadow-xs"
                 : "bg-surface-muted text-muted hover:text-foreground hover:bg-card border border-border"
-            }`}
+              }`}
           >
             Submitted ({counts.submittedClaims})
           </button>
@@ -1079,11 +1885,10 @@ export function ExpensesPage() {
           <button
             type="button"
             onClick={() => setClaimSubFilter("approved")}
-            className={`rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${
-              claimSubFilter === "approved"
+            className={`rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${claimSubFilter === "approved"
                 ? "bg-sky-600 text-white font-bold shadow-xs"
                 : "bg-surface-muted text-muted hover:text-foreground hover:bg-card border border-border"
-            }`}
+              }`}
           >
             Approved ({counts.approvedClaims})
           </button>
@@ -1092,11 +1897,10 @@ export function ExpensesPage() {
             <button
               type="button"
               onClick={() => setClaimSubFilter("rejected")}
-              className={`rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${
-                claimSubFilter === "rejected"
+              className={`rounded-lg px-2.5 py-1 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${claimSubFilter === "rejected"
                   ? "bg-rose-600 text-white font-bold shadow-xs"
                   : "bg-surface-muted text-muted hover:text-foreground hover:bg-card border border-border"
-              }`}
+                }`}
             >
               Rejected ({counts.rejectedClaims})
             </button>
@@ -1106,7 +1910,29 @@ export function ExpensesPage() {
 
       {/* Chronological Ledger Timeline */}
       <div className="space-y-3">
-        {isLoading ? (
+        {!hasFiltered ? (
+          <div className="p-12 text-center space-y-3 bg-card rounded-2xl border border-dashed border-border shadow-2xs">
+            <div className="mx-auto w-14 h-14 rounded-2xl bg-primary/10 flex items-center justify-center text-primary">
+              <Calendar className="h-7 w-7" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-foreground">Select Date Filter to View Passbook & Ledger</h3>
+              <p className="text-xs text-muted mt-1 max-w-md mx-auto">
+                No data is queried yet. Choose a date range above (e.g. click <span className="font-semibold text-foreground">"This Month"</span> or pick custom from &amp; to dates) and click <span className="font-semibold text-foreground">"Filter"</span> to query and view your transactions.
+              </p>
+            </div>
+            <div className="pt-2 flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={handleApplyThisMonth}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:bg-primary-hover active:scale-95 transition shadow-2xs cursor-pointer"
+              >
+                <Calendar className="h-4 w-4" />
+                <span>View This Month</span>
+              </button>
+            </div>
+          </div>
+        ) : isLoading ? (
           <div className="rounded-2xl border border-border bg-card p-12 text-center text-xs text-muted">
             <RefreshCw className="h-6 w-6 animate-spin mx-auto mb-2 text-primary" />
             <span>Loading passbook transactions & running balances…</span>
@@ -1119,18 +1945,8 @@ export function ExpensesPage() {
             <div>
               <h3 className="text-base font-bold text-foreground">No Passbook Transactions Found</h3>
               <p className="text-xs text-muted mt-1 max-w-md mx-auto">
-                You do not have any tour advance disbursements, expense claims, direct payments, or settlement vouchers recorded yet.
+                No tour advance disbursements, expense claims, direct payments, or settlement vouchers recorded for the selected period.
               </p>
-            </div>
-            <div className="pt-2">
-              <button
-                type="button"
-                onClick={() => setRequestAdvanceOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-purple-600 px-4 py-2 text-xs font-semibold text-white hover:bg-purple-700 active:scale-95 transition shadow-2xs cursor-pointer"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Request Tour Advance</span>
-              </button>
             </div>
           </div>
         ) : filteredEntries.length === 0 ? (
@@ -1140,14 +1956,14 @@ export function ExpensesPage() {
         ) : (
           <div className="space-y-3">
             {/* Opening Balance Banner when date filter is active */}
-            {(fromDate || toDate) && passbookData && (
+            {(appliedFromDate || appliedToDate) && passbookData && (
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-2xl border border-primary/20 bg-primary/5 p-3.5 text-xs text-foreground">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="rounded-md bg-primary/20 px-2 py-0.5 text-[10px] font-bold text-primary uppercase">
                     Opening Balance
                   </span>
                   <span className="text-muted text-[11px]">
-                    {fromDate ? `Prior to ${formatPlanDate(fromDate)}` : "Prior to filter period"}
+                    {appliedFromDate ? `Prior to ${formatPlanDate(appliedFromDate)}` : "Prior to filter period"}
                   </span>
                 </div>
                 <div className="flex items-center gap-4 flex-wrap text-[11px]">
@@ -1160,353 +1976,802 @@ export function ExpensesPage() {
                   <span>
                     Opening Net:{" "}
                     <strong
-                      className={`font-mono font-bold ${
-                        (passbookData.opening_net_position || 0) > 0
+                      className={`font-mono font-bold ${(passbookData.opening_net_position || 0) > 0
                           ? "text-emerald-600 dark:text-emerald-400"
                           : (passbookData.opening_net_position || 0) < 0
-                          ? "text-rose-600 dark:text-rose-400"
-                          : "text-foreground"
-                      }`}
+                            ? "text-rose-600 dark:text-rose-400"
+                            : "text-foreground"
+                        }`}
                     >
                       {formatCurrency(Math.abs(passbookData.opening_net_position || 0))}
                       {(passbookData.opening_net_position || 0) < 0
                         ? " (Due Co.)"
                         : (passbookData.opening_net_position || 0) > 0
-                        ? " (Due Empl)"
-                        : " (Balanced)"}
+                          ? " (Due Empl)"
+                          : " (Balanced)"}
                     </strong>
                   </span>
                 </div>
               </div>
             )}
 
-            {groupedByDate.map((group) => (
-            <div key={group.dateKey} className="space-y-2">
-              {/* Date Section Header */}
-              <div className="flex items-center gap-3 px-1 pt-2">
-                <div className="flex items-center gap-2">
-                  <Calendar className="h-4 w-4 text-primary" />
-                  <span className="text-xs sm:text-sm font-bold text-foreground">{group.dateLabel}</span>
+            {/* Bank Statement Table Card */}
+            <div className="rounded-2xl border border-border bg-card shadow-2xs overflow-hidden">
+              {/* Statement Header Toolbar */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 border-b border-border bg-surface-muted/30">
+                <div className="flex items-center gap-2.5">
+                  <div className="p-2 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400 shrink-0">
+                    <BookOpen className="h-4 w-4" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-bold text-foreground">
+                      Financial Statement of Account & Ledger
+                    </h2>
+                    <p className="text-[11px] text-muted">
+                      {appliedFromDate || appliedToDate
+                        ? `Filtered from ${appliedFromDate ? formatPlanDate(appliedFromDate) : "start"} to ${appliedToDate ? formatPlanDate(appliedToDate) : "present"}`
+                        : "Complete chronological passbook ledger statement with running balances"}
+                    </p>
+                  </div>
                 </div>
-                <span className="rounded-md bg-surface-muted px-2 py-0.5 text-[10px] font-semibold text-muted">
-                  {group.entries.length} {group.entries.length === 1 ? "entry" : "entries"}
-                </span>
-                <div className="flex-1 border-t border-border/50" />
-                <span className="text-[10px] font-semibold text-muted">
-                  {formatCurrency(group.entries.reduce((sum, e) => sum + e.amount, 0))}
-                </span>
-              </div>
 
-              {/* Entries within this date */}
-              {group.entries.map((entry) => {
-            const isAdvanceRequested = entry.entry_type === "advance_requested";
-            const isAdvanceApproved = entry.entry_type === "advance_approved";
-            const isAdvanceDisburse = entry.entry_type === "advance_disbursement";
-            const isAdvanceRefund = entry.entry_type === "advance_refund";
-            const isAdvanceRejected = entry.entry_type === "advance_rejected";
-            const isExpenseApproved = entry.entry_type === "expense_approved";
-            const isExpenseSubmitted = entry.entry_type === "expense_submitted";
-            const isExpenseRejected = entry.entry_type === "expense_rejected";
-            const isExpenseDraft = entry.entry_type === "expense_draft";
-            const isPaymentEntry = entry.entry_type === "payment_entry";
-            const isSettlement = entry.entry_type === "settlement_voucher";
-
-            // Extract voucher ID for inspection
-            const voucherId = entry.settlement_id || entry.id.replace(/^(SETTLE|PAY-ENTRY)-/, "");
-
-            return (
-              <div
-                key={entry.id}
-                className={`rounded-2xl border bg-card p-4 shadow-2xs hover:shadow-xs transition space-y-3 ${
-                  isExpenseSubmitted || isAdvanceRequested
-                    ? "border-amber-500/30"
-                    : isAdvanceApproved
-                    ? "border-sky-500/30"
-                    : isExpenseRejected || isAdvanceRejected
-                    ? "border-rose-500/30"
-                    : isExpenseDraft
-                    ? "border-dashed border-slate-500/30"
-                    : "border-border"
-                }`}
-              >
-                {/* Header: Type icon, title, date, reference, amount */}
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-3">
-                    <div
-                      className={`rounded-xl p-2.5 shrink-0 ${
-                        isAdvanceRequested
-                          ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
-                          : isAdvanceApproved
-                          ? "bg-sky-500/10 text-sky-600 dark:text-sky-400"
-                          : isAdvanceDisburse
-                          ? "bg-purple-500/10 text-purple-600 dark:text-purple-400"
-                          : isAdvanceRefund
-                          ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
-                          : isAdvanceRejected
-                          ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
-                          : isExpenseSubmitted
-                          ? "bg-amber-500/10 text-amber-600 dark:text-amber-400"
-                          : isExpenseDraft
-                          ? "bg-slate-500/10 text-slate-600 dark:text-slate-400"
-                          : isExpenseApproved
-                          ? "bg-sky-500/10 text-sky-600 dark:text-sky-400"
-                          : isExpenseRejected
-                          ? "bg-rose-500/10 text-rose-600 dark:text-rose-400"
-                          : isPaymentEntry
-                          ? "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400"
-                          : "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
-                      }`}
+                <div className="flex items-center gap-2 flex-wrap">
+                  {/* Table-Level Download Action Buttons */}
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={handleDownloadPdf}
+                      disabled={downloadingPdf || isLoading}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1 text-xs font-bold text-primary hover:bg-primary/20 active:scale-95 transition cursor-pointer disabled:opacity-50"
+                      title="Download Filtered Table Statement in PDF with Letterhead"
                     >
-                      {isAdvanceRequested ? (
-                        <Clock className="h-5 w-5" />
-                      ) : isAdvanceApproved ? (
-                        <CheckCircle className="h-5 w-5" />
-                      ) : isAdvanceDisburse ? (
-                        <Wallet className="h-5 w-5" />
-                      ) : isAdvanceRefund ? (
-                        <RotateCcw className="h-5 w-5" />
-                      ) : isAdvanceRejected ? (
-                        <XCircle className="h-5 w-5" />
-                      ) : isExpenseSubmitted ? (
-                        <Clock className="h-5 w-5" />
-                      ) : isExpenseDraft ? (
-                        <FileText className="h-5 w-5" />
-                      ) : isExpenseApproved ? (
-                        <Receipt className="h-5 w-5" />
-                      ) : isExpenseRejected ? (
-                        <XCircle className="h-5 w-5" />
-                      ) : isPaymentEntry ? (
-                        <CreditCard className="h-5 w-5" />
-                      ) : (
-                        <FileCheck className="h-5 w-5" />
-                      )}
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="text-xs sm:text-sm font-bold text-foreground">
-                          {entry.title}
-                        </span>
-                        {isAdvanceRequested && (
-                          <span className="rounded-md bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400 uppercase">
-                            Advance Requested
-                          </span>
-                        )}
-                        {isAdvanceApproved && (
-                          <span className="rounded-md bg-sky-500/10 px-2 py-0.5 text-[10px] font-bold text-sky-600 dark:text-sky-400 uppercase">
-                            Advance Approved
-                          </span>
-                        )}
-                        {isAdvanceRejected && (
-                          <span className="rounded-md bg-rose-500/10 px-2 py-0.5 text-[10px] font-bold text-rose-600 dark:text-rose-400 uppercase">
-                            Advance Rejected
-                          </span>
-                        )}
-                        {isExpenseDraft && (
-                          <span className="rounded-md bg-slate-500/10 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:text-slate-400 uppercase">
-                            Draft • Unsubmitted
-                          </span>
-                        )}
-                        {isExpenseSubmitted && (
-                          <span className="rounded-md bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400 uppercase">
-                            Submitted • Pending Approval
-                          </span>
-                        )}
-                        {isExpenseApproved && (
-                          <span className="rounded-md bg-sky-500/10 px-2 py-0.5 text-[10px] font-bold text-sky-600 dark:text-sky-400 uppercase">
-                            Approved Claim
-                          </span>
-                        )}
-                        {isExpenseRejected && (
-                          <span className="rounded-md bg-rose-500/10 px-2 py-0.5 text-[10px] font-bold text-rose-600 dark:text-rose-400 uppercase">
-                            Rejected Claim
-                          </span>
-                        )}
-                        {isPaymentEntry && (
-                          <span className="rounded-md bg-indigo-500/10 px-2 py-0.5 text-[10px] font-bold text-indigo-600 dark:text-indigo-400 uppercase">
-                            Treasury Payment
-                          </span>
-                        )}
-                        {isSettlement && (
-                          <span className="rounded-md bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 uppercase">
-                            Settlement Voucher
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-muted flex items-center gap-1.5 mt-0.5 flex-wrap">
-                        <span>{formatPlanDate(entry.date)}</span>
-                        <span>•</span>
-                        <span className="font-mono text-foreground font-semibold">
-                          {entry.reference}
-                        </span>
-                        {entry.actor_name && (
-                          <>
-                            <span>•</span>
-                            <span>by {entry.actor_name}</span>
-                          </>
-                        )}
-                      </div>
-                    </div>
+                      <Download className={`h-3.5 w-3.5 ${downloadingPdf ? "animate-bounce" : ""}`} />
+                      <span>{downloadingPdf ? "PDF…" : "PDF"}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleDownloadExcel}
+                      disabled={downloadingExcel || isLoading}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20 active:scale-95 transition cursor-pointer disabled:opacity-50"
+                      title="Export Filtered Table to Excel (.xlsx)"
+                    >
+                      <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                      <span>{downloadingExcel ? "Excel…" : "Excel"}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={handleDownloadCsv}
+                      disabled={downloadingCsv || isLoading}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-bold text-foreground hover:bg-surface-muted active:scale-95 transition cursor-pointer disabled:opacity-50"
+                      title="Export Filtered Table to CSV"
+                    >
+                      <FileText className="h-3.5 w-3.5 text-muted" />
+                      <span>{downloadingCsv ? "CSV…" : "CSV"}</span>
+                    </button>
                   </div>
 
-                  {/* Right: Amount & Actions */}
-                  <div className="text-right shrink-0">
-                    <div className="text-sm sm:text-base font-extrabold text-foreground">
-                      {formatCurrency(entry.amount)}
-                    </div>
-                    {isSettlement && (
-                      <button
-                        type="button"
-                        onClick={() => setSelectedVoucherId(voucherId)}
-                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline mt-1 cursor-pointer"
-                      >
-                        <Eye className="h-3 w-3" />
-                        <span>View Breakdown</span>
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {/* Details & Payment Metadata */}
-                <div className="rounded-xl bg-surface-muted/50 p-3 text-xs space-y-2">
-                  {/* Rejection Remarks Callout Box */}
-                  {(isAdvanceRejected || isExpenseRejected) && (entry.rejection_reason || entry.remarks) && (
-                    <div className="rounded-xl border border-rose-500/20 bg-rose-500/5 p-3 text-xs space-y-1">
-                      <div className="flex items-center gap-1.5 font-bold text-rose-700 dark:text-rose-400">
-                        <XCircle className="h-3.5 w-3.5" />
-                        <span>{isAdvanceRejected ? "Advance Rejection Remarks:" : "Claim Rejection Remarks:"}</span>
-                      </div>
-                      <p className="text-foreground leading-relaxed pl-5 font-medium">
-                        {entry.rejection_reason || entry.remarks}
-                      </p>
-                    </div>
-                  )}
-
-                  {entry.details && (!isAdvanceRejected || (!entry.rejection_reason && !entry.remarks)) && (
-                    <p className="text-muted leading-relaxed">{entry.details}</p>
-                  )}
-
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-muted">
-                    {entry.category && (
-                      <div>
-                        Category:{" "}
-                        <span className="font-semibold text-foreground">
-                          {entry.category}
-                          {entry.sub_category ? ` (${entry.sub_category})` : ""}
-                        </span>
-                      </div>
-                    )}
-                    {entry.vendor_name && (
-                      <div>
-                        Vendor: <span className="font-semibold text-foreground">{entry.vendor_name}</span>
-                      </div>
-                    )}
-                    {entry.payment_method && (
-                      <div>
-                        Mode: <span className="font-semibold text-foreground uppercase">{entry.payment_method}</span>
-                      </div>
-                    )}
-                    {entry.transaction_reference && (
-                      <div>
-                        Ref / UTR: <span className="font-mono font-semibold text-foreground">{entry.transaction_reference}</span>
-                      </div>
-                    )}
-                    {entry.advance_deduction_amount !== undefined && entry.advance_deduction_amount > 0 && (
-                      <div>
-                        Advance Offset: <span className="font-bold text-purple-600 dark:text-purple-400">{formatCurrency(entry.advance_deduction_amount)}</span>
-                      </div>
-                    )}
-                    {entry.payment_entry_deduction_amount !== undefined && entry.payment_entry_deduction_amount > 0 && (
-                      <div>
-                        Payment Offset: <span className="font-bold text-indigo-600 dark:text-indigo-400">{formatCurrency(entry.payment_entry_deduction_amount)}</span>
-                      </div>
-                    )}
-                    {entry.direct_payment_amount !== undefined && entry.direct_payment_amount > 0 && isSettlement && (
-                      <div>
-                        Direct Payout: <span className="font-bold text-emerald-600 dark:text-emerald-400">{formatCurrency(entry.direct_payment_amount)}</span>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Attachments if any */}
-                  {((entry.attachment_details && entry.attachment_details.length > 0) ||
-                    (entry.attachments && entry.attachments.length > 0)) && (
-                    <div className="pt-2 border-t border-border/40">
-                      <ExpenseAttachmentList
-                        attachments={entry.attachment_details || []}
-                        attachmentIds={entry.attachments || []}
-                        onPreview={openPreview}
-                        onDownload={downloadFile}
-                      />
-                    </div>
-                  )}
-
-                  {/* Running Balances Strip */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/50 text-[11px]">
-                    <div className="flex items-center gap-3 text-muted flex-wrap">
-                      <span>
-                        Advance Bal: <strong className="text-purple-600 dark:text-purple-400">{formatCurrency(entry.running_advance_balance)}</strong>
-                      </span>
-                      {entry.running_payment_entry !== undefined && entry.running_payment_entry > 0 && (
-                        <span>
-                          Payment Bal: <strong className="text-indigo-600 dark:text-indigo-400">{formatCurrency(entry.running_payment_entry)}</strong>
-                        </span>
-                      )}
-                      <span>
-                        Claims Rec: <strong className="text-sky-600 dark:text-sky-400">{formatCurrency(entry.running_claim_receivable)}</strong>
-                      </span>
-                      {isAdvanceRejected && (
-                        <span className="rounded bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-medium text-rose-600 dark:text-rose-400">
-                          (Advance Rejected — not added to advance in hand)
-                        </span>
-                      )}
-                      {isAdvanceRequested && (
-                        <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
-                          (Advance Requested — pending approval)
-                        </span>
-                      )}
-                      {isAdvanceApproved && (
-                        <span className="rounded bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-medium text-sky-600 dark:text-sky-400">
-                          (Advance Approved — awaiting payout)
-                        </span>
-                      )}
-                      {isExpenseSubmitted && (
-                        <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-600 dark:text-amber-400">
-                          (Pending Approval — not added to receivable balance yet)
-                        </span>
-                      )}
-                      {isExpenseDraft && (
-                        <span className="rounded bg-slate-500/10 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:text-slate-400">
-                          (Draft — unsubmitted, not added to receivable balance)
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="font-semibold text-foreground flex items-center gap-1">
-                      <span className="text-muted text-[10px] uppercase font-bold">Running Net:</span>
-                      <span
-                        className={`font-bold ${
-                          entry.running_net_position > 0
-                            ? "text-emerald-600 dark:text-emerald-400"
-                            : entry.running_net_position < 0
-                            ? "text-rose-600 dark:text-rose-400"
-                            : "text-foreground"
+                  {/* View Mode Toggle: Grouped by Date vs Continuous */}
+                  <div className="inline-flex rounded-lg border border-border bg-surface-muted p-0.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setTableViewMode("grouped")}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${tableViewMode === "grouped"
+                          ? "bg-card text-foreground shadow-2xs font-bold"
+                          : "text-muted hover:text-foreground"
                         }`}
-                      >
-                        {formatCurrency(Math.abs(entry.running_net_position))}
-                        {entry.running_net_position < 0
-                          ? " (Due Co.)"
-                          : entry.running_net_position > 0
-                          ? " (Due Empl)"
-                          : " (Balanced)"}
-                      </span>
-                    </div>
+                    >
+                      Grouped by Date
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTableViewMode("flat")}
+                      className={`px-2.5 py-1 rounded-md text-[11px] font-semibold transition cursor-pointer ${tableViewMode === "flat"
+                          ? "bg-card text-foreground shadow-2xs font-bold"
+                          : "text-muted hover:text-foreground"
+                        }`}
+                    >
+                      Continuous Statement
+                    </button>
                   </div>
+
+                  <span className="rounded-md bg-surface-muted border border-border px-2 py-1 text-[11px] font-mono font-bold text-foreground">
+                    {filteredEntries.length} {filteredEntries.length === 1 ? "entry" : "entries"}
+                  </span>
                 </div>
               </div>
-            );
-          })}
+
+              {/* Table Element */}
+              <div className="overflow-x-auto">
+                <table className="w-full border-collapse text-left text-xs font-sans">
+                  <thead className="border-b border-border bg-surface-muted/90 text-[11px] font-bold text-muted uppercase tracking-wider select-none sticky top-0 z-10 shadow-xs">
+                    <tr>
+                      <th className="w-12 border-r border-border px-3 py-2.5 text-center bg-surface-muted">
+                        #
+                      </th>
+                      <th className="w-28 border-r border-border px-3 py-2.5">Date</th>
+                      <th className="w-36 border-r border-border px-3 py-2.5">Event Type</th>
+                      <th className="w-36 border-r border-border px-3 py-2.5 font-mono">Reference #</th>
+                      <th className="min-w-[260px] border-r border-border px-3 py-2.5">
+                        Particulars / Description
+                      </th>
+                      <th className="w-32 border-r border-border px-3 py-2.5">Authorized By</th>
+                      <th className="w-32 border-r border-border px-3 py-2.5">Approved By</th>
+                      <th className="w-36 border-r border-border px-3 py-2.5">Payment Mode & Ref</th>
+                      <th className="w-28 border-r border-border px-3 py-2.5 text-center">Status</th>
+                      <th className="w-28 border-r border-border px-3 py-2.5 text-right">
+                        Claimed / Req (₹)
+                      </th>
+                      <th className="w-28 border-r border-border px-3 py-2.5 text-right">
+                        Authorized (₹)
+                      </th>
+                      <th className="w-32 border-r border-border px-3 py-2.5 text-right">
+                        Sanctioned / Appr (₹)
+                      </th>
+                      <th className="w-28 border-r border-border px-3 py-2.5 text-right">
+                        Advance Bal (₹)
+                      </th>
+                      <th className="w-28 border-r border-border px-3 py-2.5 text-right">
+                        Claims Rec (₹)
+                      </th>
+                      <th className="w-36 border-r border-border px-3 py-2.5 text-right">
+                        Running Net (₹)
+                      </th>
+                      <th className="w-20 px-3 py-2.5 text-center">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-border/60">
+                    {(() => {
+                      let globalIdx = 0;
+
+                      const renderRow = (entry: PassbookLedgerEntry) => {
+                        globalIdx++;
+                        const rowIdx = globalIdx;
+                        const isAdvanceRequested = entry.entry_type === "advance_requested";
+                        const isAdvanceApproved = entry.entry_type === "advance_approved";
+                        const isAdvanceDisburse = entry.entry_type === "advance_disbursement";
+                        const isAdvanceRefund = entry.entry_type === "advance_refund";
+                        const isAdvanceRejected = entry.entry_type === "advance_rejected";
+                        const isExpenseApproved = entry.entry_type === "expense_approved";
+                        const isExpenseSubmitted = entry.entry_type === "expense_submitted";
+                        const isExpenseRejected = entry.entry_type === "expense_rejected";
+                        const isExpenseDraft = entry.entry_type === "expense_draft";
+                        const isPaymentEntry = entry.entry_type === "payment_entry";
+                        const isSettlement = entry.entry_type === "settlement_voucher";
+                        const voucherId =
+                          entry.settlement_id || entry.id.replace(/^(SETTLE|PAY-ENTRY)-/, "");
+                        const isExpanded = expandedEntryId === entry.id;
+
+                        const isAdv = entry.entry_type?.startsWith("advance");
+                        const isExp = entry.entry_type?.startsWith("expense");
+                        let claimedAmount: number | null = null;
+                        let authorizedAmount: number | null = null;
+                        let approvedAmount: number | null = null;
+
+                        if (isAdv) {
+                          claimedAmount =
+                            entry.requested_amount != null
+                              ? Number(entry.requested_amount)
+                              : isAdvanceRequested || isAdvanceRejected
+                                ? Number(entry.amount)
+                                : null;
+                          approvedAmount =
+                            isAdvanceDisburse || isAdvanceApproved
+                              ? entry.approved_amount != null
+                                ? Number(entry.approved_amount)
+                                : Number(entry.amount)
+                              : null;
+                        } else if (isExp) {
+                          claimedAmount =
+                            entry.claimed_amount != null
+                              ? Number(entry.claimed_amount)
+                              : Number(entry.amount);
+                          authorizedAmount =
+                            (entry as any).authorized_amount != null
+                              ? Number((entry as any).authorized_amount)
+                              : entry.claim_status === "authorized" || entry.claim_status === "approved" || entry.entry_type === "expense_authorized" || entry.entry_type === "expense_approved"
+                                ? Number(entry.amount)
+                                : null;
+                          approvedAmount = isExpenseApproved
+                            ? entry.approved_amount != null
+                              ? Number(entry.approved_amount)
+                              : Number(entry.amount)
+                            : null;
+                        } else {
+                          approvedAmount = Number(entry.amount) || 0;
+                        }
+
+                        let authorizerName = "";
+                        const authorizer = (entry as any).authorized_by;
+                        if (authorizer) {
+                          if (typeof authorizer === "object" && (authorizer as any).name) {
+                            authorizerName = (authorizer as any).name;
+                          } else if (typeof authorizer === "string") {
+                            authorizerName = /^[0-9a-fA-F]{24}$/.test(authorizer) ? "" : authorizer;
+                          }
+                        }
+                        if (!authorizerName && (entry.entry_type === "expense_authorized" || entry.claim_status === "authorized")) {
+                          authorizerName = "Manager";
+                        }
+
+                        const rawAtts = Array.isArray(entry.attachments) ? entry.attachments : [];
+                        const attachmentList = entry.attachment_details || [];
+                        const totalAttCount = attachmentList.length || rawAtts.length;
+
+                        // Extract Approver Name
+                        const isRowExp =
+                          entry.entry_type?.startsWith("expense") ||
+                          entry.claim_status != null;
+                        const isRowAdv =
+                          entry.entry_type?.startsWith("advance") ||
+                          entry.advance_status != null;
+
+                        const isRowApproved =
+                          entry.entry_type === "expense_approved" ||
+                          entry.claim_status === "approved" ||
+                          entry.entry_type === "advance_approved" ||
+                          entry.entry_type === "advance_disbursement" ||
+                          entry.advance_status === "approved" ||
+                          entry.advance_status === "disbursed" ||
+                          (!isRowExp && !isRowAdv && (entry.entry_type === "payment_entry" || entry.entry_type === "settlement_voucher"));
+
+                        let approverName = "";
+                        if (isRowApproved) {
+                          const approver =
+                            entry.approved_by ||
+                            entry.settled_by ||
+                            entry.disbursed_by ||
+                            entry.refunded_by ||
+                            (entry.actor_name && !["Self", "Executive", "—", "-"].includes(entry.actor_name) ? entry.actor_name : null);
+
+                          if (approver) {
+                            if (typeof approver === "object" && (approver as any).name) {
+                              approverName = (approver as any).name;
+                            } else if (typeof approver === "string") {
+                              if (/^[0-9a-fA-F]{24}$/.test(approver)) {
+                                approverName = entry.actor_name && !["Self", "Executive", "—", "-"].includes(entry.actor_name) ? entry.actor_name : "";
+                              } else {
+                                approverName = approver;
+                              }
+                            }
+                          }
+                          if (!approverName && (entry.entry_type === "expense_approved" || entry.entry_type === "advance_approved")) {
+                            approverName = entry.actor_name || "Manager";
+                          }
+                        }
+
+                        return (
+                          <React.Fragment key={entry.id}>
+                            <tr
+                              onClick={() => setExpandedEntryId(isExpanded ? null : entry.id)}
+                              className={`hover:bg-surface-muted/60 transition group cursor-pointer ${isExpanded ? "bg-surface-muted/30" : ""
+                                }`}
+                            >
+                              {/* 1. # */}
+                              <td className="border-r border-border/60 px-3 py-2 text-center text-muted font-mono font-medium bg-surface-muted/20 group-hover:bg-surface-muted/50">
+                                {rowIdx}
+                              </td>
+
+                              {/* 2. Date */}
+                              <td className="border-r border-border/60 px-3 py-2 font-medium text-foreground whitespace-nowrap">
+                                <div>{formatPlanDate(entry.date)}</div>
+                                {hasTimeComponent(entry.date) && (
+                                  <div className="text-[10px] text-muted font-mono font-normal">
+                                    {formatTimeWithSeconds(entry.date)}
+                                  </div>
+                                )}
+                              </td>
+
+                              {/* 3. Event Type */}
+                              <td className="border-r border-border/60 px-3 py-2 whitespace-nowrap">
+                                <div className="flex items-center gap-1 flex-wrap">
+                                  {renderEventTypeBadge(entry)}
+                                  {(entry as any).is_amended && (
+                                    <span className="inline-block px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-500/10 text-amber-600 border border-amber-500/20">
+                                      Amended
+                                    </span>
+                                  )}
+                                </div>
+                              </td>
+
+                              {/* 4. Reference # */}
+                              <td className="border-r border-border/60 px-3 py-2 font-mono text-[11px] font-bold text-foreground whitespace-nowrap">
+                                <span>{entry.reference || "—"}</span>
+                                {entry.actor_name && (
+                                  <span className="text-[10px] text-muted font-normal block truncate max-w-[120px]">
+                                    by {entry.actor_name}
+                                  </span>
+                                )}
+                              </td>
+
+                              {/* 5. Particulars & Description */}
+                              <td className="border-r border-border/60 px-3 py-2 min-w-[260px] max-w-[380px]">
+                                <div className="font-medium text-foreground text-xs leading-snug">
+                                  {entry.title}
+                                </div>
+                                <div className="flex items-center gap-1.5 flex-wrap mt-0.5 text-[11px] text-muted">
+                                  {entry.category && (
+                                    <span className="rounded bg-teal-500/10 text-teal-600 dark:text-teal-400 px-1.5 py-0.2 text-[10px] font-bold">
+                                      {entry.category}
+                                      {entry.sub_category ? ` • ${entry.sub_category}` : ""}
+                                    </span>
+                                  )}
+                                  {entry.vendor_name && (
+                                    <span className="text-muted">
+                                      Vendor:{" "}
+                                      <strong className="text-foreground font-semibold">
+                                        {entry.vendor_name}
+                                      </strong>
+                                    </span>
+                                  )}
+                                </div>
+
+                                {/* Settlement Offsets */}
+                                {isSettlement &&
+                                  (entry.advance_deduction_amount || entry.direct_payment_amount) ? (
+                                  <div className="text-[11px] text-muted mt-0.5 flex items-center gap-2 flex-wrap">
+                                    {entry.advance_deduction_amount ? (
+                                      <span>
+                                        Adv Offset:{" "}
+                                        <strong className="text-purple-600 dark:text-purple-400 font-mono">
+                                          {formatCurrency(entry.advance_deduction_amount)}
+                                        </strong>
+                                      </span>
+                                    ) : null}
+                                    {entry.direct_payment_amount ? (
+                                      <span>
+                                        • Direct Paid:{" "}
+                                        <strong className="text-emerald-600 dark:text-emerald-400 font-mono">
+                                          {formatCurrency(entry.direct_payment_amount)}
+                                        </strong>
+                                      </span>
+                                    ) : null}
+                                  </div>
+                                ) : null}
+
+                                {/* Rejection Remarks Callout */}
+                                {(isAdvanceRejected || isExpenseRejected) &&
+                                  (entry.rejection_reason || entry.remarks) && (
+                                    <div className="mt-1 text-[11px] text-rose-600 dark:text-rose-400 bg-rose-500/10 px-2 py-0.5 rounded border border-rose-500/20 font-medium">
+                                      Reason: {entry.rejection_reason || entry.remarks}
+                                    </div>
+                                  )}
+
+                                {/* Attachments preview chip */}
+                                {totalAttCount > 0 && (
+                                  <div className="mt-1">
+                                    <button
+                                      type="button"
+                                      onClick={(ev) => {
+                                        ev.stopPropagation();
+                                        if (attachmentList.length > 0) {
+                                          const a0 = attachmentList[0];
+                                          const attId =
+                                            (a0 as any)._id ||
+                                            a0.attachment_id ||
+                                            a0.file_id ||
+                                            (a0 as any).id;
+                                          openPreview({
+                                            name:
+                                              a0.original_name || a0.filename || "Attachment",
+                                            url:
+                                              a0.url ||
+                                              `/api/work-planner/attachments/${attId}/preview`,
+                                            mime: a0.mime_type || (a0 as any).mime || "",
+                                          });
+                                        } else if (rawAtts.length > 0) {
+                                          const a0 = rawAtts[0];
+                                          const id = typeof a0 === "string" ? a0 : a0._id || a0.id;
+                                          openPreview({
+                                            name: "Attachment #1",
+                                            url: `/api/work-planner/attachments/${id}/preview`,
+                                            mime: "",
+                                          });
+                                        }
+                                      }}
+                                      className="inline-flex items-center gap-1 rounded bg-teal-500/10 hover:bg-teal-500/20 px-1.5 py-0.5 text-[10px] font-bold text-teal-600 dark:text-teal-400 transition cursor-pointer"
+                                      title="Preview attachment"
+                                    >
+                                      <Eye className="h-3 w-3" />
+                                      <span>
+                                        {totalAttCount} doc{totalAttCount > 1 ? "s" : ""}
+                                      </span>
+                                    </button>
+                                  </div>
+                                )}
+                              </td>
+
+                              {/* Authorized By */}
+                              <td className="border-r border-border/60 px-3 py-2 text-[11px] whitespace-nowrap">
+                                {authorizerName ? (
+                                  <div className="flex items-center gap-1.5 text-foreground font-medium">
+                                    <ShieldCheck className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                                    <span className="truncate max-w-[120px] font-semibold text-indigo-700 dark:text-indigo-400" title={authorizerName}>
+                                      {authorizerName}
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <span className="text-muted">—</span>
+                                )}
+                              </td>
+
+                              {/* Approved By */}
+                              <td className="border-r border-border/60 px-3 py-2 text-[11px] whitespace-nowrap">
+                                {approverName ? (
+                                  <div className="flex items-center gap-1.5 text-foreground font-medium">
+                                    <UserCheck className="h-3.5 w-3.5 text-primary shrink-0" />
+                                    <span className="truncate max-w-[120px] font-semibold" title={approverName}>
+                                      {approverName}
+                                    </span>
+                                  </div>
+                                ) : null}
+                              </td>
+
+                              {/* 6. Payment Mode & Ref */}
+                              <td className="border-r border-border/60 px-3 py-2 text-[11px] whitespace-nowrap">
+                                {entry.payment_method ? (
+                                  <span className="font-semibold text-foreground uppercase">
+                                    {entry.payment_method}
+                                  </span>
+                                ) : (
+                                  <span className="text-muted">—</span>
+                                )}
+                                {entry.transaction_reference && (
+                                  <span className="block font-mono text-[10px] text-muted truncate max-w-[120px]">
+                                    {entry.transaction_reference}
+                                  </span>
+                                )}
+                              </td>
+
+                              {/* 7. Status */}
+                              <td className="border-r border-border/60 px-3 py-2 text-center whitespace-nowrap">
+                                {renderPassbookStatusBadge(
+                                  entry.claim_status ||
+                                  entry.advance_status ||
+                                  entry.settlement_status,
+                                  entry.entry_type
+                                )}
+                              </td>
+
+                              {/* 8. Claimed / Req (₹) */}
+                              <td className="border-r border-border/60 px-3 py-2 text-right font-medium text-foreground tabular-nums whitespace-nowrap">
+                                {claimedAmount != null ? formatCurrency(claimedAmount) : "—"}
+                              </td>
+
+                              {/* 8b. Authorized (₹) */}
+                              <td className="border-r border-border/60 px-3 py-2 text-right font-bold text-foreground tabular-nums whitespace-nowrap">
+                                {authorizedAmount != null ? (
+                                  <div>
+                                    <span className="text-indigo-600 dark:text-indigo-400">{formatCurrency(authorizedAmount)}</span>
+                                    {claimedAmount != null && claimedAmount > authorizedAmount && (
+                                      <div className="text-[10px] text-muted font-normal">
+                                        <s>{formatCurrency(claimedAmount)}</s>{" "}
+                                        <span className="text-rose-500 font-semibold">
+                                          (-{formatCurrency(claimedAmount - authorizedAmount)})
+                                        </span>
+                                      </div>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-muted">—</span>
+                                )}
+                              </td>
+
+                              {/* 9. Sanctioned / Appr (₹) */}
+                              <td className="border-r border-border/60 px-3 py-2 text-right font-bold text-foreground tabular-nums whitespace-nowrap">
+                                {approvedAmount != null ? (
+                                  <div>
+                                    <span>{formatCurrency(approvedAmount)}</span>
+                                    {claimedAmount != null && claimedAmount > approvedAmount && (
+                                      <div className="text-[10px] text-muted font-normal">
+                                        <s>{formatCurrency(claimedAmount)}</s>{" "}
+                                        <span className="text-rose-500 font-semibold">
+                                          (-{formatCurrency(claimedAmount - approvedAmount)})
+                                        </span>
+                                      </div>
+                                    )}
+                                  </div>
+                                ) : (
+                                  <span className="text-muted">—</span>
+                                )}
+                              </td>
+
+                              {/* 10. Advance Bal (₹) */}
+                              <td className="border-r border-border/60 px-3 py-2 text-right font-bold text-purple-600 dark:text-purple-400 tabular-nums whitespace-nowrap">
+                                <div>{formatCurrency(entry.running_advance_balance)}</div>
+                                {isAdvanceRejected && (
+                                  <span className="text-[9px] text-rose-500 font-normal block">
+                                    Rejected
+                                  </span>
+                                )}
+                                {isAdvanceRequested && (
+                                  <span className="text-[9px] text-amber-500 font-normal block">
+                                    Pending
+                                  </span>
+                                )}
+                                {isAdvanceApproved && (
+                                  <span className="text-[9px] text-sky-500 font-normal block">
+                                    Awaiting Payout
+                                  </span>
+                                )}
+                              </td>
+
+                              {/* 11. Claims Rec (₹) */}
+                              <td className="border-r border-border/60 px-3 py-2 text-right font-bold text-sky-600 dark:text-sky-400 tabular-nums whitespace-nowrap">
+                                <div>{formatCurrency(entry.running_claim_receivable)}</div>
+                                {isExpenseSubmitted && (
+                                  <span className="text-[9px] text-amber-500 font-normal block">
+                                    Pending
+                                  </span>
+                                )}
+                                {isExpenseDraft && (
+                                  <span className="text-[9px] text-slate-500 font-normal block">
+                                    Draft
+                                  </span>
+                                )}
+                                {isExpenseRejected && (
+                                  <span className="text-[9px] text-rose-500 font-normal block">
+                                    Rejected
+                                  </span>
+                                )}
+                              </td>
+
+                              {/* 12. Running Net Position (₹) */}
+                              <td className="border-r border-border/60 px-3 py-2 text-right tabular-nums whitespace-nowrap">
+                                <div
+                                  className={`font-black ${entry.running_net_position > 0
+                                      ? "text-emerald-600 dark:text-emerald-400"
+                                      : entry.running_net_position < 0
+                                        ? "text-rose-600 dark:text-rose-400"
+                                        : "text-foreground"
+                                    }`}
+                                >
+                                  {formatCurrency(Math.abs(entry.running_net_position))}
+                                </div>
+                                <span
+                                  className={`text-[9px] font-bold block ${entry.running_net_position > 0
+                                      ? "text-emerald-600 dark:text-emerald-400"
+                                      : entry.running_net_position < 0
+                                        ? "text-rose-600 dark:text-rose-400"
+                                        : "text-muted"
+                                    }`}
+                                >
+                                  {entry.running_net_position > 0
+                                    ? "Due Empl"
+                                    : entry.running_net_position < 0
+                                      ? "Due Co."
+                                      : "Balanced"}
+                                </span>
+                              </td>
+
+                              {/* 13. Action */}
+                              <td
+                                className="px-3 py-2 text-center whitespace-nowrap"
+                                onClick={(ev) => ev.stopPropagation()}
+                              >
+                                <div className="flex items-center justify-center gap-1">
+                                  {isSettlement && (
+                                    <button
+                                      type="button"
+                                      onClick={() => setSelectedVoucherId(voucherId)}
+                                      className="inline-flex items-center gap-1 rounded bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 px-2 py-0.5 text-[10px] font-bold transition cursor-pointer"
+                                      title="View Settlement Voucher Details"
+                                    >
+                                      <Eye className="h-3 w-3" />
+                                      <span>Voucher</span>
+                                    </button>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedEntryId(isExpanded ? null : entry.id)
+                                    }
+                                    className="p-1 rounded text-muted hover:text-foreground hover:bg-surface-muted transition cursor-pointer"
+                                    title={isExpanded ? "Collapse details" : "Expand full details"}
+                                  >
+                                    {isExpanded ? (
+                                      <ChevronDown className="h-4 w-4" />
+                                    ) : (
+                                      <ChevronRight className="h-4 w-4" />
+                                    )}
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+
+                            {/* Expanded Details Sub-Row */}
+                            {isExpanded && (
+                              <tr className="bg-surface-muted/30 border-b-2 border-border/70">
+                                <td colSpan={16} className="px-5 py-3 text-xs">
+                                  <div className="space-y-2.5">
+                                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/40 pb-2">
+                                      <div className="flex items-center gap-2 flex-wrap">
+                                        <span className="font-bold text-foreground">
+                                          Transaction Dossier:
+                                        </span>
+                                        <span className="font-mono text-muted">
+                                          {entry.reference}
+                                        </span>
+                                        {entry.actor_name && (
+                                          <span className="text-muted text-[11px]">
+                                            • Recorded by:{" "}
+                                            <strong className="text-foreground">
+                                              {entry.actor_name}
+                                            </strong>
+                                          </span>
+                                        )}
+                                        {entry.payment_method && (
+                                          <span className="text-muted text-[11px]">
+                                            • Mode:{" "}
+                                            <strong className="text-foreground uppercase">
+                                              {entry.payment_method}
+                                            </strong>
+                                          </span>
+                                        )}
+                                        {entry.transaction_reference && (
+                                          <span className="text-muted text-[11px]">
+                                            • UTR:{" "}
+                                            <strong className="font-mono text-foreground">
+                                              {entry.transaction_reference}
+                                            </strong>
+                                          </span>
+                                        )}
+                                      </div>
+                                      {isSettlement && (
+                                        <button
+                                          type="button"
+                                          onClick={() => setSelectedVoucherId(voucherId)}
+                                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                                        >
+                                          <Eye className="h-3 w-3" />
+                                          <span>Open Complete Settlement Voucher</span>
+                                        </button>
+                                      )}
+                                    </div>
+
+                                    {entry.details && (
+                                      <p className="text-foreground leading-relaxed text-xs">
+                                        {entry.details}
+                                      </p>
+                                    )}
+
+                                    {(isAdvanceRejected || isExpenseRejected) &&
+                                      (entry.rejection_reason || entry.remarks) && (
+                                        <div className="rounded-xl border border-rose-500/20 bg-rose-500/5 p-3 text-xs space-y-1">
+                                          <div className="flex items-center gap-1.5 font-bold text-rose-700 dark:text-rose-400">
+                                            <XCircle className="h-3.5 w-3.5" />
+                                            <span>
+                                              {isAdvanceRejected
+                                                ? "Advance Rejection Remarks:"
+                                                : "Claim Rejection Remarks:"}
+                                            </span>
+                                          </div>
+                                          <p className="text-foreground leading-relaxed pl-5 font-medium">
+                                            {entry.rejection_reason || entry.remarks}
+                                          </p>
+                                        </div>
+                                      )}
+
+                                    {totalAttCount > 0 && (
+                                      <div className="pt-2 border-t border-border/40">
+                                        <span className="text-[11px] font-bold text-muted block mb-1">
+                                          Attached Receipts & Documents ({totalAttCount}):
+                                        </span>
+                                        <ExpenseAttachmentList
+                                          attachments={entry.attachment_details || []}
+                                          attachmentIds={entry.attachments || []}
+                                          onPreview={openPreview}
+                                          onDownload={downloadFile}
+                                        />
+                                      </div>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        );
+                      };
+
+                      if (tableViewMode === "grouped") {
+                        return groupedByDate.map((group) => (
+                          <React.Fragment key={group.dateKey}>
+                            {/* Date Group Banner Row */}
+                            <tr className="border-y-2 border-border/80 bg-surface-muted/90 text-foreground sticky top-8 z-[5]">
+                              <td colSpan={16} className="px-4 py-2">
+                                <div className="flex items-center justify-between gap-3 flex-wrap">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <Calendar className="h-4 w-4 text-purple-600 dark:text-purple-400 shrink-0" />
+                                    <span className="text-xs sm:text-sm font-bold text-foreground">
+                                      {group.dateLabel}
+                                    </span>
+                                    <span className="text-[11px] text-muted font-normal">
+                                      ({group.entries.length}{" "}
+                                      {group.entries.length === 1 ? "entry" : "entries"})
+                                    </span>
+                                  </div>
+                                  <div className="text-right text-xs sm:text-sm font-extrabold text-foreground whitespace-nowrap">
+                                    <span className="text-[11px] text-muted font-normal mr-1.5">
+                                      Day Total:
+                                    </span>
+                                    {formatCurrency(
+                                      group.entries.reduce((sum, e) => sum + e.amount, 0)
+                                    )}
+                                  </div>
+                                </div>
+                              </td>
+                            </tr>
+                            {group.entries.map((e) => renderRow(e))}
+                          </React.Fragment>
+                        ));
+                      }
+
+                      return filteredEntries.map((e) => renderRow(e));
+                    })()}
+                  </tbody>
+
+                  {/* Closing Totals Statement Footer */}
+                  <tfoot className="border-t-2 border-border bg-surface-muted/90 text-xs font-bold sticky bottom-0 z-10 shadow-sm">
+                    <tr>
+                      <td
+                        colSpan={9}
+                        className="px-4 py-3 text-right text-foreground font-bold uppercase tracking-wider"
+                      >
+                        Statement Totals & Current Balances ({filteredEntries.length} entries):
+                      </td>
+                      <td className="px-3 py-3 text-right font-extrabold text-foreground tabular-nums whitespace-nowrap">
+                        {formatCurrency(statementTotals.totalClaimed)}
+                      </td>
+                      <td className="px-3 py-3 text-right font-extrabold text-indigo-600 dark:text-indigo-400 tabular-nums whitespace-nowrap">
+                        {statementTotals.totalAuthorized > 0 ? formatCurrency(statementTotals.totalAuthorized) : "—"}
+                      </td>
+                      <td className="px-3 py-3 text-right font-extrabold text-foreground tabular-nums whitespace-nowrap">
+                        {formatCurrency(statementTotals.totalSanctioned)}
+                      </td>
+                      <td className="px-3 py-3 text-right font-black text-purple-600 dark:text-purple-400 tabular-nums whitespace-nowrap">
+                        {formatCurrency(
+                          passbookData?.current_advance_balance ?? statementTotals.latestAdvBal
+                        )}
+                      </td>
+                      <td className="px-3 py-3 text-right font-black text-sky-600 dark:text-sky-400 tabular-nums whitespace-nowrap">
+                        {formatCurrency(
+                          passbookData?.current_claim_receivable ?? statementTotals.latestClaimsRec
+                        )}
+                      </td>
+                      <td className="px-3 py-3 text-right font-black tabular-nums whitespace-nowrap">
+                        <span
+                          className={
+                            netPosition > 0
+                              ? "text-emerald-600 dark:text-emerald-400"
+                              : netPosition < 0
+                                ? "text-rose-600 dark:text-rose-400"
+                                : "text-foreground"
+                          }
+                        >
+                          {formatCurrency(Math.abs(netPosition))}
+                        </span>
+                        <span
+                          className={`text-[9px] font-bold block ${netPosition > 0
+                              ? "text-emerald-600 dark:text-emerald-400"
+                              : netPosition < 0
+                                ? "text-rose-600 dark:text-rose-400"
+                                : "text-muted"
+                            }`}
+                        >
+                          {netPosition > 0
+                            ? "Due Empl"
+                            : netPosition < 0
+                              ? "Due Co."
+                              : "Balanced"}
+                        </span>
+                      </td>
+                      <td />
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
             </div>
-          ))}
           </div>
         )}
       </div>

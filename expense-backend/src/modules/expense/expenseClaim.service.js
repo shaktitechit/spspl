@@ -5,8 +5,14 @@
 const { getModels } = require('../../data/mongoRegistry');
 const { startOfDay, endOfDay, userId } = require('./expense.constants');
 const { ApiError, toPlain, assertMakerChecker } = require('./expense.common');
-const { isExpenseAdmin, isExpenseFinance } = require('../../middlewares/expenseAuth.middleware');
+const {
+  isExpenseAdmin,
+  isExpenseFinance,
+  isExpenseManager,
+  isExpenseCoordinator,
+} = require('../../middlewares/expenseAuth.middleware');
 const { notifyExpenseApproved, notifyExpenseRejected, notifyExpenseRemarkAdded } = require('./expenseNotification.service');
+const { getVisibleSalesUserIds, canAccessSalesUser } = require('./teamVisibility.service');
 const mongoose = require('mongoose');
 
 function asObjectId(id) {
@@ -24,6 +30,32 @@ function asObjectId(id) {
 async function listExpenses(query = {}, actor) {
   const { WorkPlan, WorkPlanExpense } = getModels();
   const filter = { deletedAt: null };
+
+  // Scope visible users for managers / coordinators
+  const visible = await getVisibleSalesUserIds(actor);
+  if (visible !== null) {
+    const visibleOids = visible.map(asObjectId).filter(Boolean);
+    const targetUser = query.sales_user || query.user_id;
+    if (targetUser && targetUser !== 'all') {
+      if (!visible.includes(String(targetUser))) {
+        return {
+          total: 0,
+          page: 1,
+          limit: Math.min(parseInt(query.limit, 10) || 50, 1000),
+          pages: 0,
+          data: [],
+        };
+      }
+    } else {
+      filter.$and = filter.$and || [];
+      filter.$and.push({
+        $or: [
+          { sales_user: { $in: visibleOids } },
+          { sales_user: { $in: visible } },
+        ],
+      });
+    }
+  }
 
   // Filter by user
   const targetUser = query.sales_user || query.user_id;
@@ -125,6 +157,9 @@ async function listExpenses(query = {}, actor) {
         },
       })
       .populate('approved_by', '_id name email')
+      .populate('authorized_by', '_id name email')
+      .populate({ path: 'authorization_amendment_history.amended_by', select: '_id name email', strictPopulate: false })
+      .populate({ path: 'amendment_history.amended_by', select: '_id name email', strictPopulate: false })
       .populate('receipt_attachment')
       .populate('attachments')
       .populate('start_reading_image')
@@ -193,22 +228,43 @@ async function enrichExpensesWithWorkPlans(expenses = []) {
   const workCountMap = new Map();
 
   if (planIdArray.length > 0) {
-    const [visitCounts, workCounts] = await Promise.all([
-      WorkPlanVisit.aggregate([
-        { $match: { work_plan: { $in: planIdArray }, deletedAt: null } },
-        { $group: { _id: '$work_plan', count: { $sum: 1 } } },
-      ]),
-      WorkPlanWork.aggregate([
-        { $match: { work_plan: { $in: planIdArray }, deletedAt: null } },
-        { $group: { _id: '$work_plan', count: { $sum: 1 } } },
-      ]),
-    ]);
-
-    for (const vc of visitCounts) {
-      visitCountMap.set(String(vc._id), vc.count);
+    const aggPromises = [];
+    if (WorkPlanVisit && typeof WorkPlanVisit.aggregate === 'function') {
+      aggPromises.push(
+        WorkPlanVisit.aggregate([
+          { $match: { work_plan: { $in: planIdArray }, deletedAt: null } },
+          { $group: { _id: '$work_plan', count: { $sum: 1 } } },
+        ])
+          .then((visitCounts) => {
+            for (const vc of visitCounts) {
+              visitCountMap.set(String(vc._id), vc.count);
+            }
+          })
+          .catch((err) => {
+            logger.warn(`Failed to aggregate visit counts: ${err.message}`);
+          })
+      );
     }
-    for (const wc of workCounts) {
-      workCountMap.set(String(wc._id), wc.count);
+
+    if (WorkPlanWork && typeof WorkPlanWork.aggregate === 'function') {
+      aggPromises.push(
+        WorkPlanWork.aggregate([
+          { $match: { work_plan: { $in: planIdArray }, deletedAt: null } },
+          { $group: { _id: '$work_plan', count: { $sum: 1 } } },
+        ])
+          .then((workCounts) => {
+            for (const wc of workCounts) {
+              workCountMap.set(String(wc._id), wc.count);
+            }
+          })
+          .catch((err) => {
+            logger.warn(`Failed to aggregate work counts: ${err.message}`);
+          })
+      );
+    }
+
+    if (aggPromises.length > 0) {
+      await Promise.all(aggPromises);
     }
   }
 
@@ -252,6 +308,9 @@ async function getExpenseById(id) {
       },
     })
     .populate('approved_by', '_id name email')
+    .populate('authorized_by', '_id name email')
+    .populate({ path: 'authorization_amendment_history.amended_by', select: '_id name email', strictPopulate: false })
+    .populate({ path: 'amendment_history.amended_by', select: '_id name email', strictPopulate: false })
     .populate('receipt_attachment')
     .populate('attachments')
     .populate('start_reading_image')
@@ -269,6 +328,194 @@ async function getExpenseById(id) {
 }
 
 /**
+ * Authorize an expense claim (Line Manager / Coordinator role).
+ */
+async function authorizeExpenseClaim(expenseId, body = {}, actor) {
+  const { WorkPlanExpense } = getModels();
+  const expense = await WorkPlanExpense.findOne({ _id: expenseId, deletedAt: null });
+  if (!expense) throw new ApiError(404, 'Expense claim not found');
+
+  if (expense.status === 'authorized') {
+    return getExpenseById(expense._id);
+  }
+
+  if (expense.status !== 'submitted') {
+    throw new ApiError(400, `Cannot authorize claim with status '${expense.status}'. Only submitted claims can be authorized.`);
+  }
+
+  assertMakerChecker(expense.sales_user, actor, 'authorize');
+
+  const hasAccess = await canAccessSalesUser(actor, expense.sales_user);
+  if (!hasAccess) {
+    throw new ApiError(403, 'You do not have permission to authorize expenses for this user');
+  }
+
+  const claimedAmount = Number(expense.amount);
+  const authorizedAmount = body.authorized_amount !== undefined && body.authorized_amount !== null
+    ? Number(body.authorized_amount)
+    : claimedAmount;
+
+  if (isNaN(authorizedAmount) || authorizedAmount < 0) {
+    throw new ApiError(400, 'Invalid authorized amount');
+  }
+  if (authorizedAmount > claimedAmount) {
+    throw new ApiError(400, 'Authorized amount cannot exceed claimed amount');
+  }
+
+  expense.status = 'authorized';
+  expense.authorized_amount = authorizedAmount;
+  expense.authorized_by = asObjectId(userId(actor));
+  expense.authorized_at = new Date();
+  expense.rejection_reason = undefined;
+  expense.updated_by = asObjectId(userId(actor));
+
+  const remarks = String(body.manager_remarks || body.remarks || '').trim();
+  if (remarks) {
+    expense.manager_remarks = remarks;
+    if (!Array.isArray(expense.authority_remarks)) {
+      expense.authority_remarks = [];
+    }
+    const roleName = isExpenseManager(actor) ? 'Manager' : isExpenseCoordinator(actor) ? 'Coordinator' : 'Admin';
+    expense.authority_remarks.push({
+      remark: `[Authorized: ₹${authorizedAmount}/${claimedAmount}] ${remarks}`,
+      user: asObjectId(userId(actor)),
+      user_name: actor?.name || actor?.email || 'Line Authority',
+      role: roleName,
+      remark_type: 'instruction',
+      priority: 'medium',
+      status: 'responded',
+      followup_remarks: [],
+      created_at: new Date(),
+    });
+  }
+
+  await expense.save();
+  return getExpenseById(expense._id);
+}
+
+/**
+ * Amend authorization of an expense claim (Line Manager / Coordinator / Admin).
+ */
+async function amendExpenseAuthorization(expenseId, body = {}, actor) {
+  const { WorkPlanExpense } = getModels();
+  const expense = await WorkPlanExpense.findOne({ _id: expenseId, deletedAt: null });
+  if (!expense) throw new ApiError(404, 'Expense claim not found');
+
+  if (expense.settlement_status === 'settled') {
+    throw new ApiError(400, 'Cannot amend an expense that has already been settled');
+  }
+
+  if (expense.status !== 'authorized' && expense.status !== 'approved') {
+    throw new ApiError(400, `Cannot amend authorization for claim with status '${expense.status}'. Only authorized or approved claims can be amended.`);
+  }
+
+  assertMakerChecker(expense.sales_user, actor, 'amend-authorization');
+
+  const hasAccess = await canAccessSalesUser(actor, expense.sales_user);
+  if (!hasAccess) {
+    throw new ApiError(403, 'You do not have permission to amend authorization for this user');
+  }
+
+  const actorId = asObjectId(userId(actor));
+  const reason = String(body.reason || body.remarks || body.manager_remarks || 'Authorization amended').trim();
+  const wasApproved = expense.status === 'approved';
+  const prevApprovedAmount = expense.approved_amount;
+  const prevAuthorizedAmount = expense.authorized_amount != null ? expense.authorized_amount : prevApprovedAmount;
+
+  if (body.revert_to_submitted === true) {
+    // Revert to submitted
+    expense.status = 'submitted';
+    expense.authorization_amendment_history = expense.authorization_amendment_history || [];
+    expense.authorization_amendment_history.push({
+      action: wasApproved ? 'approval_revoked' : 'authorization_revoked',
+      previous_status: wasApproved ? 'approved' : 'authorized',
+      previous_approved_amount: wasApproved ? prevApprovedAmount : null,
+      previous_authorized_amount: prevAuthorizedAmount,
+      new_authorized_amount: null,
+      amended_by: actorId,
+      amended_at: new Date(),
+      reason: `Reverted to submitted: ${reason}`,
+      revoked_admin_approval: wasApproved,
+    });
+    if (wasApproved) {
+      expense.amendment_history = expense.amendment_history || [];
+      expense.amendment_history.push({
+        action: 'approval_revoked',
+        previous_approved_amount: prevApprovedAmount,
+        new_approved_amount: null,
+        amended_by: actorId,
+        amended_at: new Date(),
+        reason: `Reverted to submitted by supervisory authority: ${reason}. Admin approval revoked.`,
+      });
+      expense.approved_amount = undefined;
+      expense.approved_by = undefined;
+      expense.approved_at = undefined;
+    }
+    expense.is_authorization_amended = true;
+    expense.is_amended = true;
+    expense.authorized_amount = undefined;
+    expense.authorized_by = undefined;
+    expense.authorized_at = undefined;
+    expense.updated_by = actorId;
+    await expense.save();
+    return getExpenseById(expense._id);
+  }
+
+  const claimedAmount = Number(expense.amount);
+  const newAuthorizedAmount = Number(body.authorized_amount);
+  if (isNaN(newAuthorizedAmount) || newAuthorizedAmount < 0) {
+    throw new ApiError(400, 'Invalid authorized amount');
+  }
+  if (newAuthorizedAmount > claimedAmount) {
+    throw new ApiError(400, 'Authorized amount cannot exceed claimed amount');
+  }
+
+  // When amending an approved expense:
+  // Status reverts back to 'authorized' and clears approval metadata so Admin must re-approve.
+  if (wasApproved) {
+    expense.status = 'authorized';
+    expense.approved_amount = undefined;
+    expense.approved_by = undefined;
+    expense.approved_at = undefined;
+    expense.amendment_history = expense.amendment_history || [];
+    expense.amendment_history.push({
+      action: 'approval_revoked',
+      previous_approved_amount: prevApprovedAmount,
+      new_approved_amount: null,
+      amended_by: actorId,
+      amended_at: new Date(),
+      reason: `Admin approval revoked due to manager/coordinator amendment: ${reason}. Claim returned to authorized state pending admin re-approval.`,
+    });
+  }
+
+  expense.authorized_amount = newAuthorizedAmount;
+  expense.authorized_by = actorId;
+  expense.authorized_at = new Date();
+  expense.is_authorization_amended = true;
+  expense.is_amended = true;
+  expense.authorization_amendment_history = expense.authorization_amendment_history || [];
+  expense.authorization_amendment_history.push({
+    action: wasApproved ? 'approval_revoked' : 'amount_amended',
+    previous_status: wasApproved ? 'approved' : 'authorized',
+    previous_approved_amount: wasApproved ? prevApprovedAmount : null,
+    previous_authorized_amount: prevAuthorizedAmount,
+    new_authorized_amount: newAuthorizedAmount,
+    amended_by: actorId,
+    amended_at: new Date(),
+    reason,
+    revoked_admin_approval: wasApproved,
+  });
+
+  if (body.manager_remarks || body.remarks) {
+    expense.manager_remarks = String(body.manager_remarks || body.remarks).trim();
+  }
+  expense.updated_by = actorId;
+  await expense.save();
+
+  return getExpenseById(expense._id);
+}
+
+/**
  * Approve an expense claim (Admin role only).
  */
 async function approveExpense(expenseId, body = {}, actor) {
@@ -277,26 +524,43 @@ async function approveExpense(expenseId, body = {}, actor) {
   if (!expense) throw new ApiError(404, 'Expense claim not found');
 
   if (expense.status === 'approved') {
-    return toPlain(expense);
+    return getExpenseById(expense._id);
   }
 
   assertMakerChecker(expense.sales_user, actor, 'approve');
 
+  const claimedAmount = Number(expense.amount);
+  const fallbackAmount = expense.authorized_amount !== undefined && expense.authorized_amount !== null
+    ? Number(expense.authorized_amount)
+    : claimedAmount;
+  const approvedAmount = body.approved_amount !== undefined && body.approved_amount !== null
+    ? Number(body.approved_amount)
+    : fallbackAmount;
+
+  if (isNaN(approvedAmount) || approvedAmount < 0) {
+    throw new ApiError(400, 'Invalid approved amount');
+  }
+  if (approvedAmount > claimedAmount) {
+    throw new ApiError(400, 'Approved amount cannot exceed claimed amount');
+  }
+
   expense.status = 'approved';
+  expense.approved_amount = approvedAmount;
   expense.approved_by = asObjectId(userId(actor));
   expense.approved_at = new Date();
   expense.rejection_reason = undefined;
-  if (body.manager_remarks || body.remarks) {
-    const remarkText = String(body.manager_remarks || body.remarks).trim();
-    expense.manager_remarks = remarkText;
+
+  const adminRemarks = String(body.admin_remarks || body.remarks || '').trim();
+  if (adminRemarks) {
+    expense.admin_remarks = adminRemarks;
     if (!Array.isArray(expense.authority_remarks)) {
       expense.authority_remarks = [];
     }
     expense.authority_remarks.push({
-      remark: remarkText,
+      remark: `[Approved: ₹${approvedAmount}/${claimedAmount}] ${adminRemarks}`,
       user: asObjectId(userId(actor)),
       user_name: actor?.name || actor?.email || 'Expense Admin',
-      role: isExpenseAdmin(actor) ? 'Admin' : 'Senior Authority',
+      role: 'Admin',
       remark_type: 'appreciation',
       priority: 'medium',
       status: 'responded',
@@ -307,7 +571,99 @@ async function approveExpense(expenseId, body = {}, actor) {
   expense.updated_by = asObjectId(userId(actor));
   await expense.save();
 
-  notifyExpenseApproved({ expense, actorUser: actor }).catch(() => {});
+  notifyExpenseApproved({ expense, actorUser: actor }).catch(() => { });
+
+  return getExpenseById(expense._id);
+}
+
+/**
+ * Amend approval of an expense claim (Admin role only).
+ */
+async function amendExpenseApproval(expenseId, body = {}, actor) {
+  const { WorkPlanExpense } = getModels();
+  const expense = await WorkPlanExpense.findOne({ _id: expenseId, deletedAt: null });
+  if (!expense) throw new ApiError(404, 'Expense claim not found');
+
+  if (expense.status !== 'approved') {
+    throw new ApiError(400, `Cannot amend approval for claim with status '${expense.status}'. Only approved claims can be amended.`);
+  }
+
+  if (expense.settlement_status === 'settled') {
+    throw new ApiError(400, 'Cannot amend an expense that has already been settled');
+  }
+
+  assertMakerChecker(expense.sales_user, actor, 'amend-approval');
+
+  const actorId = asObjectId(userId(actor));
+  const reason = String(body.reason || body.remarks || body.admin_remarks || 'Approval amended').trim();
+
+  if (body.revert_to_authorized === true) {
+    expense.status = 'authorized';
+    expense.amendment_history = expense.amendment_history || [];
+    expense.amendment_history.push({
+      previous_approved_amount: expense.approved_amount,
+      new_approved_amount: null,
+      amended_by: actorId,
+      amended_at: new Date(),
+      reason: `Reverted to authorized: ${reason}`,
+    });
+    expense.is_amended = true;
+    expense.approved_amount = undefined;
+    expense.approved_by = undefined;
+    expense.approved_at = undefined;
+    expense.updated_by = actorId;
+    await expense.save();
+    return getExpenseById(expense._id);
+  }
+
+  if (body.revert_to_submitted === true) {
+    expense.status = 'submitted';
+    expense.amendment_history = expense.amendment_history || [];
+    expense.amendment_history.push({
+      previous_approved_amount: expense.approved_amount,
+      new_approved_amount: null,
+      amended_by: actorId,
+      amended_at: new Date(),
+      reason: `Reverted to submitted: ${reason}`,
+    });
+    expense.is_amended = true;
+    expense.approved_amount = undefined;
+    expense.approved_by = undefined;
+    expense.approved_at = undefined;
+    expense.authorized_amount = undefined;
+    expense.authorized_by = undefined;
+    expense.authorized_at = undefined;
+    expense.updated_by = actorId;
+    await expense.save();
+    return getExpenseById(expense._id);
+  }
+
+  const claimedAmount = Number(expense.amount);
+  const newApprovedAmount = Number(body.approved_amount);
+  if (isNaN(newApprovedAmount) || newApprovedAmount < 0) {
+    throw new ApiError(400, 'Invalid approved amount');
+  }
+  if (newApprovedAmount > claimedAmount) {
+    throw new ApiError(400, 'Approved amount cannot exceed claimed amount');
+  }
+
+  const prevAmount = expense.approved_amount;
+  expense.approved_amount = newApprovedAmount;
+  expense.is_amended = true;
+  expense.amendment_history = expense.amendment_history || [];
+  expense.amendment_history.push({
+    previous_approved_amount: prevAmount,
+    new_approved_amount: newApprovedAmount,
+    amended_by: actorId,
+    amended_at: new Date(),
+    reason,
+  });
+
+  if (body.admin_remarks || body.remarks) {
+    expense.admin_remarks = String(body.admin_remarks || body.remarks).trim();
+  }
+  expense.updated_by = actorId;
+  await expense.save();
 
   return getExpenseById(expense._id);
 }
@@ -338,7 +694,7 @@ async function bulkApproveExpenses(expenseIds = [], body = {}, actor) {
 }
 
 /**
- * Reject an expense claim (Admin role only).
+ * Reject an expense claim (Admin or Manager/Coordinator role).
  */
 async function rejectExpense(expenseId, body = {}, actor) {
   const reason = String(body.rejection_reason || body.reason || '').trim();
@@ -356,14 +712,22 @@ async function rejectExpense(expenseId, body = {}, actor) {
 
   assertMakerChecker(expense.sales_user, actor, 'reject');
 
+  const hasAccess = await canAccessSalesUser(actor, expense.sales_user);
+  if (!hasAccess) {
+    throw new ApiError(403, 'You do not have permission to reject expenses for this user');
+  }
+
   const actorId = asObjectId(userId(actor));
-  const actorName = actor?.name || actor?.email || 'Expense Admin';
+  const actorName = actor?.name || actor?.email || 'Expense Authority';
+  const roleName = isExpenseAdmin(actor) ? 'Admin' : isExpenseManager(actor) ? 'Manager' : 'Coordinator';
 
   expense.status = 'rejected';
   expense.rejection_reason = reason;
   expense.manager_remarks = reason;
   expense.approved_by = undefined;
   expense.approved_at = undefined;
+  expense.authorized_by = undefined;
+  expense.authorized_at = undefined;
   expense.updated_by = actorId;
 
   if (!Array.isArray(expense.authority_remarks)) {
@@ -373,7 +737,7 @@ async function rejectExpense(expenseId, body = {}, actor) {
     remark: reason,
     user: actorId,
     user_name: actorName,
-    role: isExpenseAdmin(actor) ? 'Admin' : 'Senior Authority',
+    role: roleName,
     remark_type: 'objection',
     priority: 'high',
     status: 'pending_response',
@@ -382,7 +746,7 @@ async function rejectExpense(expenseId, body = {}, actor) {
   });
   await expense.save();
 
-  notifyExpenseRejected({ expense, rejectionReason: reason, actorUser: actor }).catch(() => {});
+  notifyExpenseRejected({ expense, rejectionReason: reason, actorUser: actor }).catch(() => { });
 
   return getExpenseById(expense._id);
 }
@@ -487,7 +851,7 @@ async function addExpenseAuthorityRemark(expenseId, body = {}, actor) {
   expense.updated_by = actorId;
   await expense.save();
 
-  notifyExpenseRemarkAdded({ expense, remarkText, actorUser: actor }).catch(() => {});
+  notifyExpenseRemarkAdded({ expense, remarkText, actorUser: actor }).catch(() => { });
 
   return getExpenseById(expense._id);
 }
@@ -560,7 +924,10 @@ async function updateExpenseRemarkStatus(expenseId, body = {}, actor) {
 module.exports = {
   listExpenses,
   getExpenseById,
+  authorizeExpenseClaim,
+  amendExpenseAuthorization,
   approveExpense,
+  amendExpenseApproval,
   bulkApproveExpenses,
   rejectExpense,
   createExpense,

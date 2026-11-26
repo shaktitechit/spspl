@@ -61,7 +61,7 @@ export type DownloadPdfReportOptions = {
   downloadedBy?: string;
   timestamp?: string;
   filterPanel?: Array<{ label: string; value: string }>;
-  metadata?: Array<{ label: string; value: string }>;
+  metadata?: Array<{ label: string; value: string; subtext?: string }>;
   columns: PdfReportColumn[];
   rows: PdfReportRow[];
 };
@@ -283,12 +283,64 @@ export async function downloadPdfReport({
         y += 4.5;
       }
 
-      // 3. Filter Panel Box
+      // 3. Summary / KPI Metrics Cards Grid (Grid Layout with Subtext Support)
+      if (metadata && metadata.length > 0) {
+        const cardGap = 2.5;
+        const colsPerRow = metadata.length <= 4 ? metadata.length : 4;
+        const cardWidth = (usableWidth - (colsPerRow - 1) * cardGap) / colsPerRow;
+        const cardHeight = 15.5;
+
+        metadata.forEach((item, idx) => {
+          const colIndex = idx % colsPerRow;
+          const rowIndex = Math.floor(idx / colsPerRow);
+          const cardX = marginX + colIndex * (cardWidth + cardGap);
+          const cardY = y + rowIndex * (cardHeight + cardGap);
+
+          // Card container
+          doc.setFillColor(248, 250, 252);
+          doc.setDrawColor(203, 213, 225);
+          doc.roundedRect(cardX, cardY, cardWidth, cardHeight, 1.5, 1.5, "FD");
+
+          // Top accent bar
+          doc.setFillColor(30, 58, 95);
+          doc.rect(cardX, cardY, cardWidth, 1.2, "F");
+
+          // Card Label
+          doc.setFont("helvetica", "bold");
+          doc.setFontSize(6.2);
+          doc.setTextColor(100, 116, 139);
+          const lbl = cleanPdfText(item.label).toUpperCase();
+          doc.text(lbl, cardX + 2.5, cardY + 4.5);
+
+          // Card Value
+          doc.setFont("helvetica", "bold");
+          doc.setFontSize(8.8);
+          doc.setTextColor(15, 23, 42);
+          const val = cleanPdfText(item.value);
+          const valLines = doc.splitTextToSize(val, cardWidth - 5);
+          doc.text(valLines[0] || val, cardX + 2.5, cardY + 8.8);
+
+          // Card Subtext (e.g., Given / Refunded / Claims count / Variance rate)
+          if (item.subtext || valLines.length > 1) {
+            doc.setFontSize(6.0);
+            doc.setFont("helvetica", "normal");
+            doc.setTextColor(100, 116, 139);
+            const subStr = cleanPdfText(item.subtext || valLines[1]);
+            const subLines = doc.splitTextToSize(subStr, cardWidth - 5);
+            doc.text(subLines[0] || subStr, cardX + 2.5, cardY + 13.0);
+          }
+        });
+
+        const totalRows = Math.ceil(metadata.length / colsPerRow);
+        y += totalRows * (cardHeight + cardGap) + 2.5;
+      }
+
+      // 4. Filter Panel Box (Positioned directly above the statement table)
       if (filterPanel && filterPanel.length > 0) {
         doc.setFont("helvetica", "bold");
         doc.setFontSize(7.5);
         doc.setTextColor(30, 58, 95);
-        doc.text("APPLIED FILTERS & PARAMETERS", marginX, y + 2.5);
+        doc.text("APPLIED STATEMENT FILTERS & PARAMETERS", marginX, y + 2.5);
         y += 4;
 
         const colsPerRow = Math.min(4, filterPanel.length);
@@ -324,76 +376,54 @@ export async function downloadPdfReport({
 
         y += boxHeight + 4;
       }
-
-      // 4. Summary / KPI Metrics Cards Grid
-      if (metadata && metadata.length > 0) {
-        const cardCount = metadata.length;
-        const cardGap = 2.5;
-        const cardWidth = (usableWidth - (cardCount - 1) * cardGap) / cardCount;
-        const cardHeight = 13.5;
-
-        metadata.forEach((item, idx) => {
-          const cardX = marginX + idx * (cardWidth + cardGap);
-
-          // Card container
-          doc.setFillColor(248, 250, 252);
-          doc.setDrawColor(203, 213, 225);
-          doc.roundedRect(cardX, y, cardWidth, cardHeight, 1.5, 1.5, "FD");
-
-          // Top accent bar
-          doc.setFillColor(30, 58, 95);
-          doc.rect(cardX, y, cardWidth, 1.2, "F");
-
-          // Card Label
-          doc.setFont("helvetica", "bold");
-          doc.setFontSize(6.5);
-          doc.setTextColor(100, 116, 139);
-          const lbl = cleanPdfText(item.label).toUpperCase();
-          doc.text(lbl, cardX + 2.5, y + 4.5);
-
-          // Card Value
-          doc.setFont("helvetica", "bold");
-          doc.setFontSize(9);
-          doc.setTextColor(15, 23, 42);
-          const val = cleanPdfText(item.value);
-          const valLines = doc.splitTextToSize(val, cardWidth - 5);
-          doc.text(valLines[0] || val, cardX + 2.5, y + 9.0);
-
-          if (valLines.length > 1) {
-            doc.setFontSize(6.5);
-            doc.setFont("helvetica", "normal");
-            doc.setTextColor(100, 116, 139);
-            doc.text(valLines[1], cardX + 2.5, y + 12.0);
-          }
-        });
-
-        y += cardHeight + 4.5;
-      }
     }
   };
 
   const drawTableHeaders = () => {
-    doc.setFillColor(30, 58, 95);
-    doc.rect(marginX, y, usableWidth, 6.5, "F");
-
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(7.5);
+    doc.setFontSize(7.0);
     doc.setTextColor(255, 255, 255);
+
+    // Calculate maximum header lines across all columns
+    const headerLinesPerCol = columns.map((col, i) => {
+      const padding = 2.0;
+      return doc.splitTextToSize(cleanPdfText(col.label), Math.max(8, colWidths[i] - padding * 2));
+    });
+    const maxHeaderLines = Math.max(1, ...headerLinesPerCol.map((lines) => lines.length));
+    const headerHeight = Math.max(6.5, maxHeaderLines * 3.3 + 3.0);
+
+    // Check if header fits on page
+    if (y + headerHeight > pageHeight - marginBottom) {
+      doc.addPage();
+      y = 9;
+      drawLetterheadHeader(false);
+    }
+
+    doc.setFillColor(30, 58, 95);
+    doc.rect(marginX, y, usableWidth, headerHeight, "F");
 
     let x = marginX;
     for (let i = 0; i < columns.length; i++) {
       const col = columns[i];
       const align = col.align || "left";
-      const textX =
-        align === "right"
-          ? x + colWidths[i] - 2
-          : align === "center"
-          ? x + colWidths[i] / 2
-          : x + 2;
-      doc.text(cleanPdfText(col.label), textX, y + 4.5, { align });
+      const lines = headerLinesPerCol[i];
+      const lineH = 3.3;
+      const textStartY = y + (headerHeight - lines.length * lineH) / 2 + 2.5;
+
+      lines.forEach((lineText: string, lIdx: number) => {
+        const textY = textStartY + lIdx * lineH;
+        const textX =
+          align === "right"
+            ? x + colWidths[i] - 2
+            : align === "center"
+              ? x + colWidths[i] / 2
+              : x + 2;
+        doc.text(lineText, textX, textY, { align });
+      });
+
       x += colWidths[i];
     }
-    y += 6.5;
+    y += headerHeight;
   };
 
   // Draw Page 1 Header
@@ -532,8 +562,8 @@ export async function downloadPdfReport({
           align === "right"
             ? x + colWidths[i] - 2
             : align === "center"
-            ? x + colWidths[i] / 2
-            : x + 2;
+              ? x + colWidths[i] / 2
+              : x + 2;
 
         if (text) {
           doc.text(text, textX, y + 4.0, { align });
@@ -589,8 +619,8 @@ export async function downloadPdfReport({
         align === "right"
           ? x + colWidths[i] - 2
           : align === "center"
-          ? x + colWidths[i] / 2
-          : x + 2;
+            ? x + colWidths[i] / 2
+            : x + 2;
 
       if (isPlanRow) {
         doc.setFont("helvetica", "bold");

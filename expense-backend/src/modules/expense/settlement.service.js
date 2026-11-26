@@ -155,7 +155,8 @@ async function createSettlement(body, actor) {
       throw new ApiError(400, `Expense claim ${expenseId} is already fully settled.`);
     }
 
-    const claimAmt = Number(item.amount || expDoc.amount - (expDoc.settled_amount || 0));
+    const effectiveClaimAmt = expDoc.approved_amount != null ? expDoc.approved_amount : expDoc.amount;
+    const claimAmt = Number(item.amount || effectiveClaimAmt - (expDoc.settled_amount || 0));
     if (claimAmt <= 0) {
       throw new ApiError(400, `Claim amount for expense ${expenseId} must be greater than zero.`);
     }
@@ -168,6 +169,7 @@ async function createSettlement(body, actor) {
       description: expDoc.description,
       expense_date: expDoc.expense_date,
       _docRef: expDoc,
+      _effectiveTotal: effectiveClaimAmt,
     });
   }
 
@@ -306,9 +308,10 @@ async function createSettlement(body, actor) {
   // Update claim settlement statuses
   for (const c of processedClaims) {
     const exp = c._docRef;
+    const effectiveTotal = c._effectiveTotal ?? (exp.approved_amount != null ? exp.approved_amount : exp.amount);
     const newSettledAmount = (exp.settled_amount || 0) + c.amount;
     exp.settled_amount = newSettledAmount;
-    exp.settlement_status = newSettledAmount >= exp.amount ? 'settled' : 'partially_settled';
+    exp.settlement_status = newSettledAmount >= effectiveTotal ? 'settled' : 'partially_settled';
     exp.settlement_id = settlementDoc._id;
     exp.updated_by = asObjectId(userId(actor));
     await exp.save();
@@ -341,7 +344,7 @@ async function createSettlement(body, actor) {
 
   const plainSettlement = await getSettlement(settlementDoc._id);
 
-  notifyExpenseSettlementCompleted({ settlement: plainSettlement, actorUser: actor }).catch(() => {});
+  notifyExpenseSettlementCompleted({ settlement: plainSettlement, actorUser: actor }).catch(() => { });
 
   return plainSettlement;
 }

@@ -6,15 +6,23 @@ import type {
 import {
   isExpenseAdmin,
   isExpenseFinance,
+  isExpenseManager,
+  isExpenseCoordinator,
+  isExpenseElevated,
   isSuperAdmin,
 } from "@/utils/authStorage";
 
 export interface ExpensePermissions {
   isAdmin: boolean;
   isFinance: boolean;
+  isManager: boolean;
+  isCoordinator: boolean;
   canViewAllWorkPlannerUsers: boolean;
+  canAuthorizeClaims: boolean;
   canApproveClaims: boolean;
   canRejectClaims: boolean;
+  canAmendAuthorization: boolean;
+  canAmendApproval: boolean;
   canCreateAdvance: boolean;
   canApproveAdvances: boolean;
   canRejectAdvances: boolean;
@@ -33,26 +41,34 @@ export interface ExpensePermissions {
 export function getExpensePermissions(user: AuthUser | null | undefined): ExpensePermissions {
   const admin = isExpenseAdmin(user);
   const finance = isExpenseFinance(user);
+  const manager = isExpenseManager(user);
+  const coordinator = isExpenseCoordinator(user);
+  const elevated = isExpenseElevated(user);
 
   return {
     isAdmin: admin,
     isFinance: finance,
+    isManager: manager,
+    isCoordinator: coordinator,
     canViewAllWorkPlannerUsers: admin || finance,
+    canAuthorizeClaims: manager || coordinator || admin,
     canApproveClaims: admin,
-    canRejectClaims: admin,
+    canRejectClaims: elevated,
+    canAmendAuthorization: manager || coordinator || admin,
+    canAmendApproval: admin,
     canCreateAdvance: admin,
     canApproveAdvances: admin,
     canRejectAdvances: admin,
     canDisburseAdvance: finance,
     canRefundAdvance: finance,
     canSettleClaims: finance,
-    canViewBalances: finance || admin,
-    canViewPassbook: finance || admin,
+    canViewBalances: elevated || finance,
+    canViewPassbook: elevated || finance,
     canDownloadReports: true,
-    isElevated: admin || finance,
-    isExecutive: false,
-    canViewTeamExpenses: true,
-    canViewGlobalExpenses: true,
+    isElevated: elevated || finance,
+    isExecutive: !elevated && !finance,
+    canViewTeamExpenses: elevated || finance,
+    canViewGlobalExpenses: admin || finance,
   };
 }
 
@@ -91,14 +107,35 @@ export function isSelfAction(user: AuthUser | null | undefined, targetUserId: st
   return String(user._id) === String(targetUserId);
 }
 
+export function isSelfClaim(user: AuthUser | null | undefined, expense: WorkPlanExpenseRecord): boolean {
+  if (!user || !user._id) return false;
+  const ownerId = resolveExpenseOwnerId(expense);
+  return Boolean(ownerId && String(user._id) === String(ownerId));
+}
+
+export function canAuthorizeExpenseRecord(
+  user: AuthUser | null | undefined,
+  expense: WorkPlanExpenseRecord
+): boolean {
+  const perms = getExpensePermissions(user);
+  if (!perms.canAuthorizeClaims) return false;
+  if (expense.status !== "submitted") return false;
+  // Maker-checker: cannot authorize own claims
+  if (isSelfClaim(user, expense)) return false;
+  return true;
+}
+
 export function canApproveExpenseRecord(
   user: AuthUser | null | undefined,
   expense: WorkPlanExpenseRecord
 ): boolean {
   const perms = getExpensePermissions(user);
   if (!perms.canApproveClaims) return false;
-  if (expense.status !== "submitted") return false;
-  return true; // Admin can approve all expenses including their own
+  // Admin approves authorized claims (or submitted if direct)
+  if (expense.status !== "authorized" && expense.status !== "submitted") return false;
+  // Maker-checker: cannot approve own claims
+  if (isSelfClaim(user, expense)) return false;
+  return true;
 }
 
 export function canRejectExpenseRecord(
@@ -107,8 +144,43 @@ export function canRejectExpenseRecord(
 ): boolean {
   const perms = getExpensePermissions(user);
   if (!perms.canRejectClaims) return false;
-  if (expense.status !== "submitted") return false;
-  return true; // Admin can reject all expenses including their own
+  // Maker-checker
+  if (isSelfClaim(user, expense)) return false;
+  if (perms.isAdmin) {
+    return expense.status === "submitted" || expense.status === "authorized";
+  }
+  return expense.status === "submitted";
+}
+
+export function canAmendAuthorizationRecord(
+  user: AuthUser | null | undefined,
+  expense: WorkPlanExpenseRecord
+): boolean {
+  const perms = getExpensePermissions(user);
+  if (!perms.canAuthorizeClaims) return false;
+  if (expense.settlement_status === "settled") return false;
+  if (isSelfClaim(user, expense)) return false;
+
+  // Admin directly amends approval for approved claims (via canAmendApprovalRecord)
+  if (perms.isAdmin) {
+    return expense.status === "authorized";
+  }
+
+  // Manager & Coordinator can amend authorized claims, or approved claims
+  // (which revokes admin approval and sends the claim back to authorized state for re-approval)
+  return expense.status === "authorized" || expense.status === "approved";
+}
+
+export function canAmendApprovalRecord(
+  user: AuthUser | null | undefined,
+  expense: WorkPlanExpenseRecord
+): boolean {
+  const perms = getExpensePermissions(user);
+  if (!perms.canAmendApproval) return false;
+  if (expense.status !== "approved") return false;
+  if (expense.settlement_status === "settled") return false;
+  if (isSelfClaim(user, expense)) return false;
+  return true;
 }
 
 export function canApproveAdvanceRecord(

@@ -143,8 +143,15 @@ async function createAdvance(body, actor) {
 /**
  * Approve advance (Admin role).
  */
-async function approveAdvance(advanceId, actor) {
-  if (!isExpenseAdmin(actor) && !isSuperAdminBypass(actor)) {
+async function approveAdvance(advanceId, body = {}, actor) {
+  let payload = body;
+  let actorUser = actor;
+  if (!actorUser && payload && (payload._id || payload.id || payload.role)) {
+    actorUser = payload;
+    payload = {};
+  }
+
+  if (!isExpenseAdmin(actorUser) && !isSuperAdminBypass(actorUser)) {
     throw new ApiError(403, 'Only administrators can approve advances.');
   }
 
@@ -156,12 +163,25 @@ async function approveAdvance(advanceId, actor) {
     throw new ApiError(400, `Cannot approve an advance in status "${advance.status}".`);
   }
 
-  assertMakerChecker(advance.sales_user, actor, 'approve the advance');
+  assertMakerChecker(advance.sales_user, actorUser, 'approve the advance');
 
+  const approvedAmt = payload?.approved_amount !== undefined && payload?.approved_amount !== null && payload?.approved_amount !== ''
+    ? Number(payload.approved_amount)
+    : advance.amount;
+
+  if (isNaN(approvedAmt) || approvedAmt <= 0) {
+    throw new ApiError(400, 'Approved advance amount must be greater than zero.');
+  }
+
+  advance.approved_amount = approvedAmt;
   advance.status = 'approved';
-  advance.approved_by = asObjectId(userId(actor));
+  advance.approved_by = asObjectId(userId(actorUser));
   advance.approved_at = new Date();
-  advance.updated_by = asObjectId(userId(actor));
+  advance.updated_by = asObjectId(userId(actorUser));
+  if (payload?.notes || payload?.remarks) {
+    const noteText = String(payload.notes || payload.remarks).trim();
+    advance.notes = advance.notes ? `${advance.notes}\n[Approval Note]: ${noteText}` : `[Approval Note]: ${noteText}`;
+  }
   await advance.save();
 
   const plainAdvance = toPlain(
@@ -170,7 +190,7 @@ async function approveAdvance(advanceId, actor) {
       .populate('approved_by', '_id name email')
   );
 
-  notifyTourAdvanceApproved({ advance: plainAdvance, actorUser: actor }).catch(() => {});
+  notifyTourAdvanceApproved({ advance: plainAdvance, actorUser: actorUser }).catch(() => { });
 
   return plainAdvance;
 }
@@ -207,7 +227,7 @@ async function rejectAdvance(advanceId, body, actor) {
     await WorkPlanTourAdvance.findById(advance._id).populate('sales_user', '_id name email department phone')
   );
 
-  notifyTourAdvanceRejected({ advance: plainAdvance, rejectionReason: reason, actorUser: actor }).catch(() => {});
+  notifyTourAdvanceRejected({ advance: plainAdvance, rejectionReason: reason, actorUser: actor }).catch(() => { });
 
   return plainAdvance;
 }
@@ -233,7 +253,9 @@ async function disburseAdvance(advanceId, body, actor) {
 
   assertMakerChecker(advance.sales_user, actor, 'disburse the advance');
 
-  const disbursedAmount = Number(body.disbursed_amount || body.amount || advance.amount);
+  const disbursedAmount = Number(
+    body.disbursed_amount || body.amount || advance.approved_amount || advance.amount
+  );
   if (!disbursedAmount || disbursedAmount <= 0) {
     throw new ApiError(400, 'Disbursed amount must be greater than zero.');
   }
@@ -262,7 +284,7 @@ async function disburseAdvance(advanceId, body, actor) {
       .populate('disbursed_by', '_id name email')
   );
 
-  notifyTourAdvanceDisbursed({ advance: plainAdvance, actorUser: actor }).catch(() => {});
+  notifyTourAdvanceDisbursed({ advance: plainAdvance, actorUser: actor }).catch(() => { });
 
   return plainAdvance;
 }
