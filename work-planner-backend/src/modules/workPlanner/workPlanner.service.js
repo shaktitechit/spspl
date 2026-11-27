@@ -432,7 +432,6 @@ async function loadPlanOrThrow(id) {
   const { WorkPlan } = getModels();
   const plan = await WorkPlan.findOne({ _id: id, deletedAt: null })
     .populate('sales_user', 'name email department')
-    .populate('authorized_by', 'name email')
     .populate('approved_by', 'name email')
     .populate('discussed_manager_id', 'name email department')
     .populate('day_end.attachments')
