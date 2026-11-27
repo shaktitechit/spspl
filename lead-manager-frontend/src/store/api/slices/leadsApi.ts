@@ -119,6 +119,7 @@ export type LeadRecord = {
   contacts?: LeadContactItem[];
   industry?: string;
   designation?: string;
+  gst_no?: string;
   billing_address?: LeadAddress;
   requirement?: string;
   estimated_value?: number;
@@ -321,6 +322,8 @@ export type LeadDashboardStats = {
   convertedLeads: number;
   followUpsToday: number;
   overdueFollowUps: number;
+  myFollowUpsToday?: number;
+  myOverdueFollowUps?: number;
   totalPipelineValue: number;
   totalWonValue: number;
   totalPipelineQuantity?: number;

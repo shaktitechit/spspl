@@ -24,15 +24,7 @@ type Props = {
 };
 
 export function UrgentFollowUpBanner({ portalHome = "/dashboard" }: Props) {
-  const authUser = useAppSelector((state) => state.auth.user);
-  const isAdmin = isLeadAdmin(authUser, portalHome);
-  const isManager = isLeadManagerRole(authUser, portalHome);
-  const isCoordinator = isLeadCoordinatorRole(authUser, portalHome);
-  const defaultScope: "organization" | "team" | "mine" = isAdmin
-    ? "organization"
-    : isManager || isCoordinator
-    ? "team"
-    : "mine";
+  const defaultScope = "mine" as const;
 
   const { data: summary } = useGetUrgentFollowUpsSummaryQuery(
     { scope: defaultScope },
@@ -98,6 +90,7 @@ export function UrgentFollowUpBanner({ portalHome = "/dashboard" }: Props) {
           onClose={() => setModalOpen(false)}
           portalHome={portalHome}
           defaultScope={defaultScope}
+          initialSummary={summary}
         />
       </>
     );
@@ -168,6 +161,7 @@ export function UrgentFollowUpBanner({ portalHome = "/dashboard" }: Props) {
         onClose={() => setModalOpen(false)}
         portalHome={portalHome}
         defaultScope={defaultScope}
+        initialSummary={summary}
       />
     </>
   );

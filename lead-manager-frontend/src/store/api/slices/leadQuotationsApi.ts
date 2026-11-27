@@ -327,6 +327,7 @@ export type CompleteQuotationFollowUpPayload = {
 };
 
 export type CreateQuotationPayload = {
+  lead?: string;
   quotation_no?: string;
   ref_no?: string;
   customer_ref?: string;
@@ -530,8 +531,13 @@ export const leadQuotationsApi = medicaApi.injectEndpoints({
         url: `/quotations/lead/${leadId}`,
         method: "GET",
       }),
-      transformResponse: (raw: ApiEnvelope<LeadQuotationRecord[]>) =>
-        unwrapEnvelope(raw) ?? [],
+      transformResponse: (raw: any): LeadQuotationRecord[] => {
+        const unwrapped = unwrapEnvelope(raw);
+        if (Array.isArray(unwrapped)) return unwrapped;
+        if (unwrapped && Array.isArray((unwrapped as any).quotations)) return (unwrapped as any).quotations;
+        if (unwrapped && Array.isArray((unwrapped as any).data)) return (unwrapped as any).data;
+        return [];
+      },
       providesTags: (_res, _err, leadId) => [
         { type: "LeadQuotation", id: `LEAD_${leadId}` },
       ],
@@ -551,32 +557,43 @@ export const leadQuotationsApi = medicaApi.injectEndpoints({
       LeadQuotationRecord,
       { leadId?: string; body: CreateQuotationPayload }
     >({
-      query: ({ leadId, body }) =>
-        leadId
+      query: ({ leadId, body }) => {
+        const effLeadId = leadId || body.lead;
+        return effLeadId
           ? {
-              url: `/quotations/lead/${leadId}`,
+              url: `/quotations/lead/${effLeadId}`,
               method: "POST",
-              body,
+              body: { ...body, lead: effLeadId },
             }
           : {
               // Standalone / direct quotation (no lead)
               url: "/quotations",
               method: "POST",
               body,
-            },
+            };
+      },
       transformResponse: (raw: ApiEnvelope<LeadQuotationRecord>) =>
         unwrapEnvelope(raw) as LeadQuotationRecord,
-      invalidatesTags: (_res, _err, { leadId }) => [
-        { type: "Quotation", id: "LIST" },
-        ...(leadId
-          ? [
-              { type: "LeadQuotation" as const, id: `LEAD_${leadId}` },
-              { type: "Lead" as const, id: leadId },
-              { type: "Lead" as const, id: "LIST" },
-            ]
-          : []),
-        "Activity",
-      ],
+      invalidatesTags: (res, _err, { leadId, body }) => {
+        const resLeadId =
+          res?.lead && typeof res.lead === "object"
+            ? (res.lead as any)._id
+            : typeof res?.lead === "string"
+              ? res.lead
+              : undefined;
+        const effLeadId = leadId || body?.lead || resLeadId;
+        return [
+          { type: "Quotation", id: "LIST" },
+          ...(effLeadId
+            ? [
+                { type: "LeadQuotation" as const, id: `LEAD_${effLeadId}` },
+                { type: "Lead" as const, id: effLeadId },
+                { type: "Lead" as const, id: "LIST" },
+              ]
+            : []),
+          "Activity",
+        ];
+      },
     }),
 
     updateLeadQuotation: build.mutation<
@@ -590,13 +607,28 @@ export const leadQuotationsApi = medicaApi.injectEndpoints({
       }),
       transformResponse: (raw: ApiEnvelope<LeadQuotationRecord>) =>
         unwrapEnvelope(raw) as LeadQuotationRecord,
-      invalidatesTags: (_res, _err, { quotationId, leadId }) => [
-        { type: "LeadQuotation", id: quotationId },
-        ...(leadId ? [{ type: "LeadQuotation" as const, id: `LEAD_${leadId}` }] : []),
-        ...(leadId ? [{ type: "Lead" as const, id: leadId }] : []),
-        ...(leadId ? [{ type: "Lead" as const, id: "LIST" }] : []),
-        "Activity",
-      ],
+      invalidatesTags: (res, _err, { quotationId, leadId, body }) => {
+        const resLeadId =
+          res?.lead && typeof res.lead === "object"
+            ? (res.lead as any)._id
+            : typeof res?.lead === "string"
+              ? res.lead
+              : undefined;
+        const effLeadId = leadId || (body as any)?.lead || resLeadId;
+        return [
+          { type: "Quotation", id: quotationId },
+          { type: "Quotation", id: "LIST" },
+          { type: "LeadQuotation", id: quotationId },
+          ...(effLeadId
+            ? [
+                { type: "LeadQuotation" as const, id: `LEAD_${effLeadId}` },
+                { type: "Lead" as const, id: effLeadId },
+                { type: "Lead" as const, id: "LIST" },
+              ]
+            : []),
+          "Activity",
+        ];
+      },
     }),
 
     submitLeadQuotationForApproval: build.mutation<

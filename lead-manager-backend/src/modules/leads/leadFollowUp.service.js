@@ -17,6 +17,7 @@ const {
   refId,
 } = require('./lead.service');
 const { getVisibleLeadUserIds } = require('../team/teamVisibility.service');
+const { resolveFollowUpOwnerUserId } = require('../../utils/followUpSalesRep');
 
 /**
  * Schedule a new follow-up for a lead.
@@ -275,12 +276,15 @@ async function getCalendar(query = {}, user) {
   if (query.from_date || query.to_date) {
     q.follow_up_date = {};
     if (query.from_date) {
+      // Buffer by 1 day to ensure timezone offsets (e.g. UTC vs IST +5:30) never cut off boundary records
       const from = new Date(query.from_date);
+      from.setDate(from.getDate() - 1);
       from.setHours(0, 0, 0, 0);
       q.follow_up_date.$gte = from;
     }
     if (query.to_date) {
       const to = new Date(query.to_date);
+      to.setDate(to.getDate() + 1);
       to.setHours(23, 59, 59, 999);
       q.follow_up_date.$lte = to;
     }
@@ -340,24 +344,26 @@ async function getCalendar(query = {}, user) {
     .sort({ follow_up_date: 1 })
     .lean();
 
-  const getAssigneeIds = (r) => {
-    const ids = new Set();
+  const getPrimaryAssigneeId = (r) => {
     const lead = r.lead && typeof r.lead === 'object' ? r.lead : null;
-    const leadAssignee = lead?.assigned_to?._id ? String(lead.assigned_to._id) : (lead?.assigned_to ? String(lead.assigned_to) : null);
-    if (leadAssignee) ids.add(leadAssignee);
-
-    if (Array.isArray(lead?.assigned_users)) {
-      lead.assigned_users.forEach((u) => {
-        const uId = u?._id ? String(u._id) : (u ? String(u) : null);
-        if (uId) ids.add(uId);
-      });
+    let leadAssignee = lead?.assigned_to?._id ? String(lead.assigned_to._id) : (lead?.assigned_to ? String(lead.assigned_to) : null);
+    if (!leadAssignee && Array.isArray(lead?.assigned_users) && lead.assigned_users.length > 0) {
+      const first = lead.assigned_users[0];
+      leadAssignee = first?._id ? String(first._id) : (first ? String(first) : null);
     }
+    if (leadAssignee) return leadAssignee;
 
     const quote = r.quotation && typeof r.quotation === 'object' ? r.quotation : null;
     const qRep = quote?.sales_person_user?._id ? String(quote.sales_person_user._id) : (quote?.sales_person_user ? String(quote.sales_person_user) : null);
-    if (qRep) ids.add(qRep);
+    if (qRep) return qRep;
 
-    return ids;
+    // Only if completely unassigned, fallback to creator
+    const fuCreator = r.created_by?._id ? String(r.created_by._id) : (r.created_by ? String(r.created_by) : null);
+    if (fuCreator) return fuCreator;
+    const leadCreator = lead?.created_by?._id ? String(lead.created_by._id) : (lead?.created_by ? String(lead.created_by) : null);
+    if (leadCreator) return leadCreator;
+
+    return null;
   };
 
   const getCreatorIds = (r) => {
@@ -378,55 +384,41 @@ async function getCalendar(query = {}, user) {
 
   const scope = String(query.scope || '').toLowerCase().trim();
 
-  // 1. Base Role Scoping
-  if (!isAdmin) {
-    if (isMgr || isCoord) {
-      // Manager / Coordinator: own + downline team (by assignee OR creator)
-      rows = rows.filter((r) => {
-        const assignees = getAssigneeIds(r);
-        const creators = getCreatorIds(r);
-        return [...assignees].some((id) => teamSet.has(id)) || [...creators].some((id) => teamSet.has(id));
-      });
-    } else {
-      // Executive: strictly see follow-ups where THIS user is assigned or is creator
-      rows = rows.filter((r) => {
-        const assignees = getAssigneeIds(r);
-        const creators = getCreatorIds(r);
-        return assignees.has(userIdStr) || creators.has(userIdStr);
-      });
-    }
-  }
+  // Operational Follow-up Calendar: strictly personal ("mine") for all roles by default (no hierarchy)
+  const isBroadScope = scope === 'team' || scope === 'organization' || scope === 'all';
 
-  // 2. View Scope: "team" vs "mine" / "me"
-  if (scope === 'mine' || scope === 'me') {
+  if (!isBroadScope) {
+    // For all users (Admin, Manager, Coordinator, Executive): strictly see own follow-ups
     rows = rows.filter((r) => {
-      const assignees = getAssigneeIds(r);
-      const creators = getCreatorIds(r);
-      return assignees.has(userIdStr) || creators.has(userIdStr);
+      const ownerId = resolveFollowUpOwnerUserId(r);
+      return ownerId === userIdStr;
     });
-  } else if (scope === 'team') {
-    if (isMgr || isCoord) {
-      rows = rows.filter((r) => {
-        const assignees = getAssigneeIds(r);
-        const creators = getCreatorIds(r);
-        return [...assignees].some((id) => teamSet.has(id)) || [...creators].some((id) => teamSet.has(id));
-      });
+  } else {
+    // If explicit broad scope was requested (e.g. specialized admin/manager views):
+    if (!isAdmin) {
+      if (isMgr || isCoord) {
+        rows = rows.filter((r) => {
+          const ownerId = resolveFollowUpOwnerUserId(r);
+          return ownerId && teamSet.has(ownerId);
+        });
+      } else {
+        rows = rows.filter((r) => {
+          const ownerId = resolveFollowUpOwnerUserId(r);
+          return ownerId === userIdStr;
+        });
+      }
     }
-  } else if (scope === 'assigned_to_me') {
-    rows = rows.filter((r) => getAssigneeIds(r).has(userIdStr));
-  } else if (scope === 'created_by_me') {
-    rows = rows.filter((r) => getCreatorIds(r).has(userIdStr));
   }
 
   // 3. Separate Filter: assigned_to
   if (query.assigned_to && query.assigned_to !== 'all') {
     const target = String(query.assigned_to).trim();
     if (target === 'me') {
-      rows = rows.filter((r) => getAssigneeIds(r).has(userIdStr));
+      rows = rows.filter((r) => getPrimaryAssigneeId(r) === userIdStr);
     } else if (target === 'unassigned') {
-      rows = rows.filter((r) => getAssigneeIds(r).size === 0);
+      rows = rows.filter((r) => !getPrimaryAssigneeId(r));
     } else {
-      rows = rows.filter((r) => getAssigneeIds(r).has(target));
+      rows = rows.filter((r) => getPrimaryAssigneeId(r) === target);
     }
   }
 
@@ -453,6 +445,7 @@ async function getUrgentSummary(user, timeZone = 'Asia/Kolkata', scope = '') {
   const { LeadFollowUp, LeadReportingEdge } = getModels();
   const now = new Date();
 
+  const todayYmd = new Intl.DateTimeFormat('en-CA', { timeZone }).format(now);
   const parts = Object.fromEntries(
     new Intl.DateTimeFormat('en-US', {
       timeZone,
@@ -468,15 +461,13 @@ async function getUrgentSummary(user, timeZone = 'Asia/Kolkata', scope = '') {
       .map((p) => [p.type, p.value])
   );
 
-  const [y, m, d] = [Number(parts.year), Number(parts.month), Number(parts.day)];
   const currentMinutes = Number(parts.hour) * 60 + Number(parts.minute);
-  const startOfToday = new Date(Date.UTC(y, m - 1, d, 0, 0, 0));
-  const endOfToday = new Date(Date.UTC(y, m - 1, d, 23, 59, 59, 999));
+  const queryLimitDate = new Date(Date.now() + 86400000 * 2);
 
   const allPending = await LeadFollowUp.find({
     deletedAt: null,
-    status: 'pending',
-    follow_up_date: { $lte: endOfToday },
+    status: { $nin: ['completed', 'cancelled'] },
+    follow_up_date: { $lte: queryLimitDate },
     quotation: null,
     lead: { $ne: null },
   })
@@ -500,13 +491,13 @@ async function getUrgentSummary(user, timeZone = 'Asia/Kolkata', scope = '') {
   const userStr = String(user?._id || user?.id || '');
 
   const reqScope = String(scope || '').toLowerCase().trim();
-  const canSeeTeam = isAdmin || isMgr || isCoord;
   let effectiveScope = 'mine';
-  if (reqScope === 'organization' || reqScope === 'all') {
-    effectiveScope = isAdmin ? 'organization' : canSeeTeam ? 'team' : 'mine';
-  } else if (reqScope === 'team') {
-    effectiveScope = canSeeTeam ? 'team' : 'mine';
-  } else if (reqScope === 'mine' || reqScope === 'me') {
+  if (reqScope === 'organization' && isAdmin) {
+    effectiveScope = 'organization';
+  } else if (reqScope === 'team' && (isAdmin || isMgr || isCoord)) {
+    effectiveScope = 'team';
+  } else {
+    // Default when scope is not specified: strictly 'mine' for all roles (no hierarchy)
     effectiveScope = 'mine';
   }
 
@@ -541,32 +532,18 @@ async function getUrgentSummary(user, timeZone = 'Asia/Kolkata', scope = '') {
     }
   }
 
-  // Filter based on user scope (organization / team / mine), excluding deleted or closed leads
+  // Filter based on user scope, excluding deleted leads
   const filtered = allPending.filter((fu) => {
-    if (!fu.lead || fu.lead.deletedAt || ['won', 'lost', 'converted'].includes(fu.lead.status)) {
+    if (!fu.lead || fu.lead.deletedAt) {
       return false;
     }
     if (effectiveScope === 'organization') return true;
 
-    const ids = new Set();
-    const leadAssignee = fu.lead?.assigned_to?._id ? String(fu.lead.assigned_to._id) : (fu.lead?.assigned_to ? String(fu.lead.assigned_to) : null);
-    if (leadAssignee) ids.add(leadAssignee);
-    if (Array.isArray(fu.lead?.assigned_users)) {
-      fu.lead.assigned_users.forEach((u) => {
-        const uid = u?._id ? String(u._id) : (u ? String(u) : null);
-        if (uid) ids.add(uid);
-      });
-    }
-
-    const fuCreator = fu.created_by?._id ? String(fu.created_by._id) : (fu.created_by ? String(fu.created_by) : null);
-    if (fuCreator) ids.add(fuCreator);
-    const leadCreator = fu.lead?.created_by?._id ? String(fu.lead.created_by._id) : (fu.lead?.created_by ? String(fu.lead.created_by) : null);
-    if (leadCreator) ids.add(leadCreator);
-
+    const ownerId = resolveFollowUpOwnerUserId(fu);
     if (effectiveScope === 'team' && teamSet) {
-      return [...ids].some((id) => teamSet.has(id));
+      return ownerId && teamSet.has(ownerId);
     }
-    return ids.has(userStr);
+    return ownerId === userStr;
   });
 
   const filteredWithLastAction = await attachLatestLeadAction(filtered, LeadFollowUp);
@@ -576,8 +553,17 @@ async function getUrgentSummary(user, timeZone = 'Asia/Kolkata', scope = '') {
   const upcomingSoon = [];
 
   for (const item of filteredWithLastAction) {
-    const isPast = new Date(item.follow_up_date) < startOfToday;
-    if (isPast) {
+    const itemDate = item.follow_up_date ? new Date(item.follow_up_date) : null;
+    if (!itemDate || isNaN(itemDate.getTime())) continue;
+
+    const itemYmd = new Intl.DateTimeFormat('en-CA', { timeZone }).format(itemDate);
+
+    if (itemYmd > todayYmd) {
+      // Future follow-up (not overdue and not due today)
+      continue;
+    }
+
+    if (itemYmd < todayYmd) {
       overdue.push(item);
     } else {
       dueToday.push(item);

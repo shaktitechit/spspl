@@ -24,7 +24,7 @@ import {
   Plus,
 } from "lucide-react";
 import type { LeadFollowUpRecord } from "@/store/api";
-import { formatLeadDate, getFollowUpRoleBreakdown } from "../leadUtils";
+import { formatLeadDate, getFollowUpSalesRepName, toLocalYmd } from "../leadUtils";
 
 export type CalendarMonthGridProps = {
   followUps: LeadFollowUpRecord[];
@@ -50,10 +50,7 @@ export function CalendarMonthGrid({
   const year = currentDate.getFullYear();
   const month = currentDate.getMonth();
 
-  const todayStr = useMemo(() => {
-    const now = new Date();
-    return new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString().split("T")[0];
-  }, []);
+  const todayStr = useMemo(() => toLocalYmd(new Date()), []);
 
   const [selectedDateStr, setSelectedDateStr] = useState<string>(todayStr);
 
@@ -83,7 +80,7 @@ export function CalendarMonthGrid({
     for (let i = startDayIndex - 1; i >= 0; i--) {
       const dayNum = prevMonthLastDay - i;
       const d = new Date(year, month - 1, dayNum);
-      const dateStr = d.toISOString().split("T")[0];
+      const dateStr = toLocalYmd(d);
       cells.push({
         date: d,
         dateStr,
@@ -96,7 +93,7 @@ export function CalendarMonthGrid({
     // Current month days
     for (let i = 1; i <= totalDaysInMonth; i++) {
       const d = new Date(year, month, i);
-      const dateStr = d.toISOString().split("T")[0];
+      const dateStr = toLocalYmd(d);
       cells.push({
         date: d,
         dateStr,
@@ -111,7 +108,7 @@ export function CalendarMonthGrid({
     if (remaining > 0 && remaining < 7) {
       for (let i = 1; i <= remaining; i++) {
         const d = new Date(year, month + 1, i);
-        const dateStr = d.toISOString().split("T")[0];
+        const dateStr = toLocalYmd(d);
         cells.push({
           date: d,
           dateStr,
@@ -130,7 +127,8 @@ export function CalendarMonthGrid({
     const map: Record<string, LeadFollowUpRecord[]> = {};
     followUps.forEach((fu) => {
       if (!fu.follow_up_date) return;
-      const dateKey = fu.follow_up_date.split("T")[0];
+      const dateKey = toLocalYmd(fu.follow_up_date);
+      if (!dateKey) return;
       if (!map[dateKey]) map[dateKey] = [];
       map[dateKey].push(fu);
     });
@@ -324,10 +322,7 @@ export function CalendarMonthGrid({
                       (isQuotation ? quoteObj?.kind_attn : leadObj?.name) ||
                       (isQuotation ? quoteObj?.quotation_no : leadObj?.lead_no) ||
                       "Follow-up";
-                    const { roles } = getFollowUpRoleBreakdown(ev, currentUserId);
-                    const roleLabelText = roles
-                      .map((r) => (r === "primary" ? "Primary" : r === "secondary" ? "Secondary" : "Creator"))
-                      .join(", ");
+                    const ownerName = getFollowUpSalesRepName(ev);
 
                     return (
                       <button
@@ -348,7 +343,7 @@ export function CalendarMonthGrid({
                             ? "border-purple-200 bg-purple-50 text-purple-800 dark:border-purple-800/40 dark:bg-purple-950/30 dark:text-purple-300"
                             : "border-slate-200 bg-slate-50 text-slate-800 dark:border-white/10 dark:bg-slate-800 dark:text-slate-200"
                         }`}
-                        title={`${title} (${ev.type.toUpperCase()})${roleLabelText ? ` [${roleLabelText}]` : ""} - ${ev.notes || "No notes"}`}
+                        title={`${title} (${ev.type.toUpperCase()}) - Owner: ${ownerName} - ${ev.notes || "No notes"}`}
                       >
                         {getChannelIcon(ev.type)}
                         {hasQuotationAccess && isQuotation && (
@@ -357,24 +352,6 @@ export function CalendarMonthGrid({
                           </span>
                         )}
                         <span className="truncate flex-1">{title}</span>
-                        {roles.length > 0 && (
-                          <span className="shrink-0 flex items-center gap-0.5">
-                            {roles.map((r) => (
-                              <span
-                                key={r}
-                                className={`rounded-xs px-1 text-[8px] font-black uppercase ${
-                                  r === "primary"
-                                    ? "bg-blue-600 text-white"
-                                    : r === "secondary"
-                                    ? "bg-indigo-100 text-indigo-700 dark:bg-indigo-900/60 dark:text-indigo-200"
-                                    : "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200"
-                                }`}
-                              >
-                                {r === "primary" ? "P" : r === "secondary" ? "S" : "C"}
-                              </span>
-                            ))}
-                          </span>
-                        )}
                       </button>
                     );
                   })}
@@ -437,7 +414,6 @@ export function CalendarMonthGrid({
                 const targetLink = isQuotation
                   ? `/dashboard/quotations/${quoteObj?._id || ""}`
                   : `/dashboard/leads/${leadObj?._id || ""}`;
-                const { roles } = getFollowUpRoleBreakdown(ev, currentUserId);
 
                 return (
                   <div
@@ -468,25 +444,6 @@ export function CalendarMonthGrid({
                       </span>
                     </div>
 
-                    {roles.length > 0 && (
-                      <div className="flex flex-wrap gap-1">
-                        {roles.map((r) => (
-                          <span
-                            key={r}
-                            className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
-                              r === "primary"
-                                ? "bg-blue-600 text-white"
-                                : r === "secondary"
-                                ? "bg-indigo-100 text-indigo-700 dark:bg-indigo-900/60 dark:text-indigo-200"
-                                : "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200"
-                            }`}
-                          >
-                            {r === "primary" ? "Primary" : r === "secondary" ? "Secondary" : "Creator"}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-
                     <div className="flex items-start justify-between gap-2 text-slate-600 dark:text-slate-300">
                       <div className="min-w-0">
                         <p className="font-semibold text-slate-900 dark:text-white truncate">
@@ -495,6 +452,9 @@ export function CalendarMonthGrid({
                         {company && contactName && company !== contactName && (
                           <p className="text-[11px] text-slate-400 truncate">{contactName}</p>
                         )}
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          Owner: <span className="font-semibold text-blue-700 dark:text-blue-300">{getFollowUpSalesRepName(ev)}</span>
+                        </p>
                       </div>
 
                       <div className="flex shrink-0 items-center gap-1.5">

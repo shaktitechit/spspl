@@ -7,7 +7,7 @@
  */
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useState, useRef, useEffect } from "react";
 import { TrendingUp, GitBranch, Building2 } from "lucide-react";
 import {
   useGetLeadMonthlyTrendsQuery,
@@ -41,12 +41,40 @@ const DEPT_COLORS = [
 type Props = {
   assigned_to?: string;
   queryParams?: LeadReportQueryParams;
+  className?: string;
 };
 
-export function LeadTrendsLineChart({ assigned_to, queryParams: externalQueryParams }: Props) {
+export function LeadTrendsLineChart({
+  assigned_to,
+  queryParams: externalQueryParams,
+  className,
+}: Props) {
   const [mode, setMode] = useState<TrendMode>("pipeline");
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const [hiddenSeries, setHiddenSeries] = useState<Record<string, boolean>>({});
+
+  const chartContainerRef = useRef<HTMLDivElement>(null);
+  const [containerWidth, setContainerWidth] = useState<number>(1000);
+
+  useEffect(() => {
+    if (!chartContainerRef.current) return;
+    const el = chartContainerRef.current;
+    const updateWidth = () => {
+      if (el) {
+        const w = el.clientWidth;
+        if (w > 0) setContainerWidth(Math.round(w));
+      }
+    };
+    updateWidth();
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const w = entry.contentRect.width;
+        if (w > 0) setContainerWidth(Math.round(w));
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
 
   const queryParams = useMemo<LeadReportQueryParams | undefined>(() => {
     const merged: LeadReportQueryParams = {
@@ -233,12 +261,12 @@ export function LeadTrendsLineChart({ assigned_to, queryParams: externalQueryPar
     setHiddenSeries((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  // SVG Chart Geometry
-  const SVG_W = 860;
-  const SVG_H = 230;
-  const PAD_L = 42;
-  const PAD_R = 20;
-  const PAD_T = 16;
+  // SVG Chart Geometry - dynamically calculated based on measured container width for full-content width
+  const SVG_W = Math.max(containerWidth, 480);
+  const SVG_H = 240;
+  const PAD_L = 44;
+  const PAD_R = 24;
+  const PAD_T = 18;
   const PAD_B = 34;
   const PLOT_W = SVG_W - PAD_L - PAD_R;
   const PLOT_H = SVG_H - PAD_T - PAD_B;
@@ -270,7 +298,11 @@ export function LeadTrendsLineChart({ assigned_to, queryParams: externalQueryPar
   const isLoading = isTrendsFetching || isLeadsFetching;
 
   return (
-    <div className="flex h-full flex-col justify-between rounded-2xl border border-border bg-card p-3 sm:p-3.5 shadow-2xs space-y-2.5">
+    <div
+      className={`w-full flex flex-col justify-between rounded-2xl border border-border bg-card p-3 sm:p-4 shadow-2xs space-y-2.5 ${
+        className || ""
+      }`}
+    >
       {/* Header & Mode Switcher */}
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border/70">
         <div className="flex items-center gap-2">
@@ -365,10 +397,10 @@ export function LeadTrendsLineChart({ assigned_to, queryParams: externalQueryPar
           </p>
         </div>
       ) : (
-        <div className="w-full overflow-x-auto">
+        <div ref={chartContainerRef} className="w-full overflow-hidden">
           <svg
             viewBox={`0 0 ${SVG_W} ${SVG_H}`}
-            className="w-full h-52 min-w-[320px] select-none"
+            className="w-full h-56 min-w-[320px] select-none block"
             role="img"
             aria-label="Monthly lead trends line chart"
             onMouseLeave={() => setHoveredIdx(null)}
@@ -450,7 +482,11 @@ export function LeadTrendsLineChart({ assigned_to, queryParams: externalQueryPar
 
             {/* X-Axis Month Labels */}
             {monthlyData.map((m, idx) => {
-              const step = monthlyData.length > 12 ? Math.ceil(monthlyData.length / 10) : 1;
+              const maxLabels = Math.max(Math.floor(SVG_W / 65), 4);
+              const step =
+                monthlyData.length > maxLabels
+                  ? Math.ceil(monthlyData.length / maxLabels)
+                  : 1;
               if (idx % step !== 0 && idx !== monthlyData.length - 1) return null;
               return (
                 <text

@@ -22,7 +22,7 @@ import {
   ExternalLink,
 } from "lucide-react";
 import type { LeadFollowUpRecord } from "@/store/api";
-import { formatLeadDate, getFollowUpRoleBreakdown } from "../leadUtils";
+import { formatLeadDate, getFollowUpSalesRepName, toLocalYmd } from "../leadUtils";
 
 export type CalendarWeekTimelineProps = {
   followUps: LeadFollowUpRecord[];
@@ -41,23 +41,19 @@ export function CalendarWeekTimeline({
   hasQuotationAccess,
   currentUserId,
 }: CalendarWeekTimelineProps) {
-  const todayStr = useMemo(() => {
-    const now = new Date();
-    return new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString().split("T")[0];
-  }, []);
+  const todayStr = useMemo(() => toLocalYmd(new Date()), []);
 
   // Compute 7 days of the current week (Monday to Sunday)
   const weekDays = useMemo(() => {
     const d = new Date(currentDate);
     const day = d.getDay();
     const diff = d.getDate() - day + (day === 0 ? -6 : 1); // Monday
-    const monday = new Date(d.setDate(diff));
+    const monday = new Date(d.getFullYear(), d.getMonth(), diff);
 
     const days = [];
     for (let i = 0; i < 7; i++) {
-      const dayDate = new Date(monday);
-      dayDate.setDate(monday.getDate() + i);
-      const dateStr = dayDate.toISOString().split("T")[0];
+      const dayDate = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+      const dateStr = toLocalYmd(dayDate);
       days.push({
         date: dayDate,
         dateStr,
@@ -75,7 +71,8 @@ export function CalendarWeekTimeline({
     const map: Record<string, LeadFollowUpRecord[]> = {};
     followUps.forEach((fu) => {
       if (!fu.follow_up_date) return;
-      const dateKey = fu.follow_up_date.split("T")[0];
+      const dateKey = toLocalYmd(fu.follow_up_date);
+      if (!dateKey) return;
       if (!map[dateKey]) map[dateKey] = [];
       map[dateKey].push(fu);
     });
@@ -232,7 +229,6 @@ export function CalendarWeekTimeline({
                     const company =
                       (isQuotation ? quoteObj?.customer_name : leadObj?.company_name) || "";
                     const refNo = isQuotation ? quoteObj?.quotation_no : leadObj?.lead_no;
-                    const { roles } = getFollowUpRoleBreakdown(ev, currentUserId);
 
                     return (
                       <div
@@ -269,25 +265,9 @@ export function CalendarWeekTimeline({
                         {company && contactName && company !== contactName && (
                           <p className="text-[10px] text-slate-400 truncate">{contactName}</p>
                         )}
-
-                        {roles.length > 0 && (
-                          <div className="mt-1.5 flex flex-wrap gap-1">
-                            {roles.map((r) => (
-                              <span
-                                key={r}
-                                className={`rounded-md px-1.5 py-0.5 text-[9px] font-bold uppercase ${
-                                  r === "primary"
-                                    ? "bg-blue-600 text-white"
-                                    : r === "secondary"
-                                    ? "bg-indigo-100 text-indigo-700 dark:bg-indigo-900/60 dark:text-indigo-200"
-                                    : "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200"
-                                }`}
-                              >
-                                {r === "primary" ? "Primary" : r === "secondary" ? "Secondary" : "Creator"}
-                              </span>
-                            ))}
-                          </div>
-                        )}
+                        <p className="text-[10px] text-slate-500 dark:text-slate-400 mt-0.5">
+                          Owner: <span className="font-semibold text-blue-700 dark:text-blue-300">{getFollowUpSalesRepName(ev)}</span>
+                        </p>
 
                         {refNo && (
                           <div className="mt-1 flex items-center justify-between text-[10px]">

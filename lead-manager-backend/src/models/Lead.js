@@ -99,6 +99,7 @@ const leadSchema = new mongoose.Schema(
 
     industry: { type: String, trim: true },
     designation: { type: String, trim: true },
+    gst_no: { type: String, trim: true, uppercase: true },
     billing_address: leadAddressSchema,
 
     requirement: { type: String, trim: true },

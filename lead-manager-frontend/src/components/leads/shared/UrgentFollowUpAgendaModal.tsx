@@ -28,6 +28,7 @@ import {
 import {
   useGetUrgentFollowUpsSummaryQuery,
   useCompleteLeadFollowUpMutation,
+  useGetCompanyInfoQuery,
   type LeadFollowUpRecord,
   type LeadFollowUpType,
 } from "@/store/api";
@@ -39,6 +40,7 @@ import {
   isLeadExecutiveRole,
   formatLeadDate,
   splitLeadAssignees,
+  getFollowUpSalesRepName,
 } from "../leadUtils";
 import { formatCurrencyINR } from "@/components/quotations/quotationUtils";
 import { toast } from "@/lib/toast";
@@ -48,32 +50,41 @@ type Props = {
   onClose: () => void;
   portalHome?: string;
   defaultScope?: "organization" | "team" | "mine";
+  initialSummary?: {
+    total_urgent?: number;
+    overdue_count?: number;
+    today_count?: number;
+    overdue?: LeadFollowUpRecord[];
+    due_today?: LeadFollowUpRecord[];
+  } | null;
 };
 
 export function UrgentFollowUpAgendaModal({
   open,
   onClose,
   portalHome = "/lead_manager",
-  defaultScope,
+  defaultScope = "mine",
+  initialSummary,
 }: Props) {
-  const authUser = useAppSelector((state) => state.auth.user);
-  const isAdmin = isLeadAdmin(authUser, portalHome);
-  const isManager = isLeadManagerRole(authUser, portalHome);
-  const isCoordinator = isLeadCoordinatorRole(authUser, portalHome);
-  const isExecutive = isLeadExecutiveRole(authUser, portalHome);
-  const canSeeTeam = isAdmin || isManager || isCoordinator || !isExecutive;
+  const scopeFilter = "mine";
 
-  const resolvedDefaultScope: "organization" | "team" | "mine" =
-    defaultScope ?? (isAdmin ? "organization" : isManager || isCoordinator ? "team" : "mine");
-  const [scopeFilter, setScopeFilter] = useState<"organization" | "team" | "mine">(resolvedDefaultScope);
-
-  const { data: summary, isLoading, refetch } = useGetUrgentFollowUpsSummaryQuery(
+  const { data: querySummary, isLoading, refetch } = useGetUrgentFollowUpsSummaryQuery(
     { scope: scopeFilter },
     {
       skip: !open,
       pollingInterval: 30000,
     }
   );
+
+  const { data: companyData } = useGetCompanyInfoQuery(undefined, { skip: !open });
+  const dynamicCompanyName = (
+    companyData?.trade_name ||
+    companyData?.legal_name ||
+    process.env.NEXT_PUBLIC_COMPANY_NAME ||
+    ""
+  ).trim();
+
+  const summary = querySummary || initialSummary;
 
   const [activeTab, setActiveTab] = useState<"overdue" | "today" | "all">("overdue");
   const [searchQuery, setSearchQuery] = useState("");
@@ -86,14 +97,27 @@ export function UrgentFollowUpAgendaModal({
 
   const [completeLeadFollowUp, { isLoading: isCompleting }] = useCompleteLeadFollowUpMutation();
 
-  const leadOverdueList = useMemo(
-    () => (summary?.overdue || []).filter((item) => !item.quotation),
+  const leadOverdueList: LeadFollowUpRecord[] = useMemo(
+    () => summary?.overdue || [],
     [summary]
   );
-  const leadTodayList = useMemo(
-    () => (summary?.due_today || []).filter((item) => !item.quotation),
+  const leadTodayList: LeadFollowUpRecord[] = useMemo(
+    () => summary?.due_today || [],
     [summary]
   );
+
+  // Auto-switch to active category if overdue is empty but today has items
+  React.useEffect(() => {
+    if (open) {
+      if (leadOverdueList.length > 0) {
+        setActiveTab("overdue");
+      } else if (leadTodayList.length > 0) {
+        setActiveTab("today");
+      } else {
+        setActiveTab("all");
+      }
+    }
+  }, [open, leadOverdueList.length, leadTodayList.length]);
 
   const currentList = useMemo(() => {
     let list: LeadFollowUpRecord[] = [];
@@ -113,7 +137,7 @@ export function UrgentFollowUpAgendaModal({
   }, [leadOverdueList, leadTodayList, activeTab, searchQuery]);
 
   const overdueIdSet = useMemo(
-    () => new Set(leadOverdueList.map((i) => i._id)),
+    () => new Set(leadOverdueList.map((i: LeadFollowUpRecord) => i._id)),
     [leadOverdueList]
   );
 
@@ -143,8 +167,8 @@ export function UrgentFollowUpAgendaModal({
         typeof completingItem.lead === "object" && completingItem.lead !== null
           ? completingItem.lead._id
           : typeof completingItem.lead === "string"
-          ? completingItem.lead
-          : undefined;
+            ? completingItem.lead
+            : undefined;
 
       await completeLeadFollowUp({
         followUpId: completingItem._id,
@@ -178,7 +202,7 @@ export function UrgentFollowUpAgendaModal({
                   Action Required: Follow-Up Agenda
                 </h3>
                 <span className="rounded-full bg-primary/10 px-2.5 py-0.5 text-[11px] font-bold text-primary">
-                  {isAdmin ? "Admin Overview" : isManager ? "Manager Leads" : "Executive Leads"}
+                  My Follow-Up Agenda
                 </span>
               </div>
               <p className="text-xs text-slate-500">
@@ -238,75 +262,32 @@ export function UrgentFollowUpAgendaModal({
               <button
                 type="button"
                 onClick={() => setActiveTab("overdue")}
-                className={`rounded-lg px-3 py-1.5 transition cursor-pointer ${
-                  activeTab === "overdue"
-                    ? "bg-rose-600 text-white shadow-xs font-bold"
-                    : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
-                }`}
+                className={`rounded-lg px-3 py-1.5 transition cursor-pointer ${activeTab === "overdue"
+                  ? "bg-rose-600 text-white shadow-xs font-bold"
+                  : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+                  }`}
               >
                 Overdue ({leadOverdueList.length})
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab("today")}
-                className={`rounded-lg px-3 py-1.5 transition cursor-pointer ${
-                  activeTab === "today"
-                    ? "bg-blue-600 text-white shadow-xs font-bold"
-                    : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
-                }`}
+                className={`rounded-lg px-3 py-1.5 transition cursor-pointer ${activeTab === "today"
+                  ? "bg-blue-600 text-white shadow-xs font-bold"
+                  : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+                  }`}
               >
                 Today ({leadTodayList.length})
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab("all")}
-                className={`rounded-lg px-3 py-1.5 transition cursor-pointer ${
-                  activeTab === "all"
-                    ? "bg-slate-800 text-white shadow-xs font-bold dark:bg-slate-700"
-                    : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
-                }`}
+                className={`rounded-lg px-3 py-1.5 transition cursor-pointer ${activeTab === "all"
+                  ? "bg-slate-800 text-white shadow-xs font-bold dark:bg-slate-700"
+                  : "text-slate-600 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white"
+                  }`}
               >
                 All Items ({leadOverdueList.length + leadTodayList.length})
-              </button>
-            </div>
-
-            <div className="inline-flex items-center gap-1 rounded-xl border border-slate-200/80 bg-slate-100 p-1 text-xs font-semibold dark:border-white/10 dark:bg-slate-800/80">
-              {isAdmin && (
-                <button
-                  type="button"
-                  onClick={() => setScopeFilter("organization")}
-                  className={`rounded-lg px-3 py-1.5 transition cursor-pointer ${
-                    scopeFilter === "organization"
-                      ? "bg-white text-primary shadow-xs font-bold dark:bg-slate-700"
-                      : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
-                  }`}
-                >
-                  Organization
-                </button>
-              )}
-              {canSeeTeam && (
-                <button
-                  type="button"
-                  onClick={() => setScopeFilter("team")}
-                  className={`rounded-lg px-3 py-1.5 transition cursor-pointer ${
-                    scopeFilter === "team"
-                      ? "bg-white text-primary shadow-xs font-bold dark:bg-slate-700"
-                      : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
-                  }`}
-                >
-                  Team
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setScopeFilter("mine")}
-                className={`rounded-lg px-3 py-1.5 transition cursor-pointer ${
-                  scopeFilter === "mine"
-                    ? "bg-white text-primary shadow-xs font-bold dark:bg-slate-700"
-                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
-                }`}
-              >
-                My
               </button>
             </div>
           </div>
@@ -342,8 +323,7 @@ export function UrgentFollowUpAgendaModal({
                       <th className="px-4 py-3">Actions</th>
                       <th className="px-4 py-3">Ref No</th>
                       <th className="px-4 py-3">Customer / Organization</th>
-                      <th className="px-4 py-3">Primary Assignee</th>
-                      <th className="px-4 py-3">Secondary Assignees</th>
+                      <th className="px-4 py-3">Assignee (Owner)</th>
                       <th className="px-4 py-3">Created By</th>
                       <th className="px-4 py-3 min-w-[180px]">Requirements &amp; Scope</th>
                       <th className="px-4 py-3 min-w-[170px]">Products Requirements</th>
@@ -362,7 +342,7 @@ export function UrgentFollowUpAgendaModal({
                       const refNo = lead?.lead_no || "—";
                       const customerName = lead?.name || lead?.company_name || "Customer";
                       const companyName = lead?.company_name || "";
-                      const { primary: primaryAssignee, secondary: secondaryAssignees } = splitLeadAssignees(lead as any);
+                      const { primary: primaryAssignee } = splitLeadAssignees(lead as any);
                       const createdByName =
                         typeof (lead as any)?.created_by === "object" && (lead as any)?.created_by !== null
                           ? (lead as any).created_by.name || "—"
@@ -379,10 +359,11 @@ export function UrgentFollowUpAgendaModal({
                         lead?.phone || (lead as any)?.alternate_phone || lead?.contacts?.[0]?.phone || "";
 
                       const cleanPhone = phone.replace(/[^0-9]/g, "");
+                      const companySuffix = dynamicCompanyName ? ` with ${dynamicCompanyName}` : "";
                       const whatsappLink = cleanPhone
                         ? `https://wa.me/${cleanPhone.startsWith("91") ? cleanPhone : `91${cleanPhone}`}?text=${encodeURIComponent(
-                            `Hello, following up on your requirement with Shakti Enterprises.`
-                          )}`
+                          `Hello, following up on your requirement${companySuffix}.`
+                        )}`
                         : "";
 
                       const targetUrl = lead?._id ? `${portalHome}/leads/${lead._id}` : "#";
@@ -449,33 +430,11 @@ export function UrgentFollowUpAgendaModal({
                             )}
                           </td>
 
-                          {/* Primary Assignee */}
+                          {/* Assignee (Sole Owner) */}
                           <td className="px-4 py-3 whitespace-nowrap">
-                            {primaryAssignee ? (
-                              <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-800 dark:bg-slate-800 dark:text-slate-200">
-                                {primaryAssignee.name}
-                              </span>
-                            ) : (
-                              <span className="text-slate-400">—</span>
-                            )}
-                          </td>
-
-                          {/* Secondary Assignees */}
-                          <td className="px-4 py-3">
-                            {secondaryAssignees.length > 0 ? (
-                              <div className="flex flex-wrap gap-1 max-w-[180px]">
-                                {secondaryAssignees.map((assignee) => (
-                                  <span
-                                    key={assignee._id}
-                                    className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                                  >
-                                    {assignee.name}
-                                  </span>
-                                ))}
-                              </div>
-                            ) : (
-                              <span className="text-slate-400">—</span>
-                            )}
+                            <span className="inline-flex items-center rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-800 dark:bg-blue-950/60 dark:text-blue-300">
+                              {getFollowUpSalesRepName(item)}
+                            </span>
                           </td>
 
                           {/* Created By */}
@@ -542,11 +501,10 @@ export function UrgentFollowUpAgendaModal({
                           {/* Status */}
                           <td className="px-4 py-3 text-center whitespace-nowrap">
                             <span
-                              className={`inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold ${
-                                isOverdue
-                                  ? "bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800"
-                                  : "bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800"
-                              }`}
+                              className={`inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold ${isOverdue
+                                ? "bg-rose-50 text-rose-700 border border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800"
+                                : "bg-amber-50 text-amber-700 border border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800"
+                                }`}
                             >
                               {isOverdue ? "OVERDUE" : "DUE TODAY"}
                             </span>

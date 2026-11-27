@@ -31,7 +31,6 @@ import {
   UserPlus,
   Send,
   Loader2,
-  BarChart3,
 } from "lucide-react";
 
 import {
@@ -62,6 +61,7 @@ import {
   getFollowUpRoleBreakdown,
   isLeadAdmin,
   isLeadManagerRole,
+  toLocalYmd,
 } from "../leadUtils";
 import { CompleteFollowUpModal } from "./modals/CompleteFollowUpModal";
 import { SearchableMultiSelect, type MultiSelectOption } from "./LeadFilterDrawer";
@@ -154,7 +154,6 @@ export function LeadFollowUpsPage({ portalHome = "/dashboard", scope }: Props) {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [scopeFilter, setScopeFilter] = useState<"team" | "mine">("team");
   const [primaryAssigneeFilter, setPrimaryAssigneeFilter] = useState<string[]>([]);
-  const [secondaryAssigneeFilter, setSecondaryAssigneeFilter] = useState<string[]>([]);
   const [createdByFilter, setCreatedByFilter] = useState<string[]>([]);
   const [search, setSearch] = useState<string>("");
   const [viewMode, setViewMode] = useState<"calendar" | "week" | "agenda" | "table">("calendar");
@@ -225,11 +224,6 @@ export function LeadFollowUpsPage({ portalHome = "/dashboard", scope }: Props) {
     [userMultiOptions]
   );
 
-  const secondaryAssigneeOptions = useMemo<MultiSelectOption[]>(
-    () => [{ value: "me", label: "Assigned to Me" }, ...userMultiOptions],
-    [userMultiOptions]
-  );
-
   const createdByOptions = useMemo<MultiSelectOption[]>(
     () => [{ value: "me", label: "Created by Me" }, ...userMultiOptions],
     [userMultiOptions]
@@ -239,15 +233,7 @@ export function LeadFollowUpsPage({ portalHome = "/dashboard", scope }: Props) {
   const dateQueryParams = useMemo(() => {
     const now = new Date();
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const toYmd = (d: Date) => d.toISOString().split("T")[0];
-
-    const queryScope = isMyScope
-      ? "mine"
-      : scopeFilter === "mine"
-      ? "mine"
-      : isTeamScope
-      ? "team"
-      : undefined;
+    const toYmd = (d: Date) => toLocalYmd(d);
 
     const baseParams: {
       entity_type?: string;
@@ -256,7 +242,7 @@ export function LeadFollowUpsPage({ portalHome = "/dashboard", scope }: Props) {
       to_date?: string;
     } = {
       entity_type: "lead",
-      scope: queryScope,
+      scope: "mine",
     };
 
     if (datePreset === "today") {
@@ -288,17 +274,16 @@ export function LeadFollowUpsPage({ portalHome = "/dashboard", scope }: Props) {
     if (viewMode === "calendar" && datePreset === "all") {
       const y = calendarDate.getFullYear();
       const m = calendarDate.getMonth();
-      const first = new Date(y, m - 1, 20).toISOString().split("T")[0];
-      const last = new Date(y, m + 2, 10).toISOString().split("T")[0];
+      const first = toLocalYmd(new Date(y, m - 1, 20));
+      const last = toLocalYmd(new Date(y, m + 2, 10));
       return { ...baseParams, from_date: first, to_date: last };
     }
     if (viewMode === "week" && datePreset === "all") {
       const d = new Date(calendarDate);
       const day = d.getDay();
       const diff = d.getDate() - day + (day === 0 ? -6 : 1);
-      const monday = new Date(d.setDate(diff));
-      const sunday = new Date(monday);
-      sunday.setDate(monday.getDate() + 6);
+      const monday = new Date(d.getFullYear(), d.getMonth(), diff);
+      const sunday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 6);
       return { ...baseParams, from_date: toYmd(monday), to_date: toYmd(sunday) };
     }
     return baseParams;
@@ -308,9 +293,6 @@ export function LeadFollowUpsPage({ portalHome = "/dashboard", scope }: Props) {
     customTo,
     viewMode,
     calendarDate,
-    isMyScope,
-    isTeamScope,
-    scopeFilter,
   ]);
 
   const {
@@ -319,10 +301,7 @@ export function LeadFollowUpsPage({ portalHome = "/dashboard", scope }: Props) {
     refetch,
   } = useGetLeadFollowUpCalendarQuery(dateQueryParams);
 
-  const todayStr = useMemo(() => {
-    const now = new Date();
-    return new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString().split("T")[0];
-  }, []);
+  const todayStr = useMemo(() => toLocalYmd(new Date()), []);
 
   // Filter follow-ups on the client for instant search & multi-field matching
   const filteredFollowUps = useMemo(() => {
@@ -332,52 +311,16 @@ export function LeadFollowUpsPage({ portalHome = "/dashboard", scope }: Props) {
 
       const {
         primaryAssigneeId,
-        secondaryAssigneeIds,
         assigneeIds,
         creatorIds,
         isPrimary,
-        isSecondary,
         isCreator,
       } = getFollowUpRoleBreakdown(fu, myUserId);
 
-      // 1. View Scope filter: "my", "team", or "global"
-      const effectiveMineOnly = isMyScope || scopeFilter === "mine";
-      if (effectiveMineOnly && myUserId) {
-        const isMine = isPrimary || isSecondary || isCreator;
+      // 1. Follow-ups belong exclusively to the primary assignee (current user)
+      if (myUserId) {
+        const isMine = isPrimary || (!primaryAssigneeId && isCreator);
         if (!isMine) return false;
-      } else if (isTeamScope && teamUserIds && teamUserIds.size > 0) {
-        const inTeam =
-          assigneeIds.some((id) => teamUserIds.has(id)) ||
-          creatorIds.some((id) => teamUserIds.has(id)) ||
-          (myUserId ? isPrimary || isSecondary || isCreator : false);
-        if (!inTeam) return false;
-      }
-
-      const resolveUserFilterIds = (vals: string[]) =>
-        vals.map((v) => (v === "me" ? myUserId : v)).filter(Boolean);
-
-      // 2. Primary Assignee multi-select filter (team & global scopes)
-      if (canFilterRep && primaryAssigneeFilter.length > 0) {
-        const wantsUnassigned = primaryAssigneeFilter.includes("unassigned");
-        const targetIds = resolveUserFilterIds(primaryAssigneeFilter.filter((v) => v !== "unassigned"));
-        const matchesPrimary =
-          (wantsUnassigned && !primaryAssigneeId) ||
-          (Boolean(primaryAssigneeId) && targetIds.includes(primaryAssigneeId!));
-        if (!matchesPrimary) return false;
-      }
-
-      // 4. Secondary Assignees multi-select filter (team & global scopes)
-      if (canFilterRep && secondaryAssigneeFilter.length > 0) {
-        const targetIds = resolveUserFilterIds(secondaryAssigneeFilter);
-        const matchesSecondary = secondaryAssigneeIds.some((id) => targetIds.includes(id));
-        if (!matchesSecondary) return false;
-      }
-
-      // 5. Created By multi-select filter (team & global scopes)
-      if (canFilterRep && createdByFilter.length > 0) {
-        const targetIds = resolveUserFilterIds(createdByFilter);
-        const matchesCreator = creatorIds.some((id) => targetIds.includes(id));
-        if (!matchesCreator) return false;
       }
 
       const leadNo = leadObj?.lead_no || "";
@@ -387,7 +330,7 @@ export function LeadFollowUpsPage({ portalHome = "/dashboard", scope }: Props) {
       const email = leadObj?.email || "";
       const notes = fu.notes || "";
       const outcome = fu.outcome || "";
-      const fuDate = fu.follow_up_date ? fu.follow_up_date.split("T")[0] : "";
+      const fuDate = fu.follow_up_date ? toLocalYmd(fu.follow_up_date) : "";
       const isDone = fu.status === "completed";
       const isOverdue = !isDone && fuDate < todayStr;
 
@@ -429,7 +372,6 @@ export function LeadFollowUpsPage({ portalHome = "/dashboard", scope }: Props) {
     canFilterRep,
     scopeFilter,
     primaryAssigneeFilter,
-    secondaryAssigneeFilter,
     createdByFilter,
     search,
     todayStr,
@@ -444,7 +386,7 @@ export function LeadFollowUpsPage({ portalHome = "/dashboard", scope }: Props) {
     const completedList: LeadFollowUpRecord[] = [];
 
     for (const fu of filteredFollowUps) {
-      const fuDate = fu.follow_up_date ? fu.follow_up_date.split("T")[0] : "";
+      const fuDate = fu.follow_up_date ? toLocalYmd(fu.follow_up_date) : "";
       const isDone = fu.status === "completed";
 
       if (isDone) {
@@ -486,18 +428,10 @@ export function LeadFollowUpsPage({ portalHome = "/dashboard", scope }: Props) {
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white">
-            {isMyScope
-              ? "My Lead Follow-ups"
-              : isTeamScope
-              ? "Team Lead Follow-ups"
-              : "Organisation Lead Follow-ups"}
+            My Lead Follow-ups
           </h1>
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
-            {isMyScope
-              ? "Track your scheduled customer interactions, overdue touchpoints, and meeting outcomes."
-              : isTeamScope
-              ? "Monitor and manage follow-up schedules across your reporting team."
-              : "Organisation-wide follow-up schedule, team execution tracking, and reminder controls."}
+            Track, reschedule, and complete your scheduled calls, meetings, and lead actions as primary assignee.
           </p>
         </div>
 
@@ -535,11 +469,11 @@ export function LeadFollowUpsPage({ portalHome = "/dashboard", scope }: Props) {
             </>
           ) : null}
           <Link
-            href="/dashboard/leads/follow-ups/reports"
+            href="/dashboard/leads/follow-ups-management"
             className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-sm transition hover:bg-slate-50 dark:border-white/10 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
           >
-            <BarChart3 className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
-            <span>Follow-Up Reports</span>
+            <LayoutList className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+            <span>Follow-ups Management</span>
           </Link>
           <Link
             href={`${portalHome}/leads/new`}
@@ -553,44 +487,12 @@ export function LeadFollowUpsPage({ portalHome = "/dashboard", scope }: Props) {
 
       {/* ── VIEW SCOPE & VIEW SWITCHER STRIP ── */}
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-200 dark:border-white/10 pb-2">
-        {canFilterRep ? (
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-bold text-slate-500 dark:text-slate-400">View Scope:</span>
-            <div className="inline-flex items-center gap-1 p-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl text-xs font-semibold border border-slate-200/80 dark:border-white/10">
-              <button
-                type="button"
-                onClick={() => setScopeFilter("team")}
-                className={`px-3 py-1 rounded-lg transition-all ${
-                  scopeFilter === "team"
-                    ? "bg-white dark:bg-slate-700 text-primary shadow-xs font-bold"
-                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-                }`}
-              >
-                {isGlobalScope
-                  ? "Organisation Follow-ups (All Users)"
-                  : "Team Follow-ups (Assigned to or Created by Team)"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setScopeFilter("mine")}
-                className={`px-3 py-1 rounded-lg transition-all ${
-                  scopeFilter === "mine"
-                    ? "bg-white dark:bg-slate-700 text-primary shadow-xs font-bold"
-                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-                }`}
-              >
-                My Follow-ups (Assigned to Me or Created by Me)
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 font-semibold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 border border-blue-200/50">
-              <UserCheck className="h-3.5 w-3.5" />
-              My Follow-ups (Primary, Secondary, or Created by Me)
-            </span>
-          </div>
-        )}
+        <div className="flex items-center gap-2 text-xs font-medium text-slate-500 dark:text-slate-400">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 font-semibold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300 border border-blue-200/50">
+            <UserCheck className="h-3.5 w-3.5" />
+            My Follow-ups (Primary Assignee)
+          </span>
+        </div>
 
         {/* View Mode Switcher */}
         <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
@@ -696,11 +598,7 @@ export function LeadFollowUpsPage({ portalHome = "/dashboard", scope }: Props) {
         )}
 
         {/* All Filters in One Line */}
-        <div
-          className={`grid grid-cols-1 gap-2.5 items-end ${
-            canFilterRep ? "sm:grid-cols-2 lg:grid-cols-6" : "sm:grid-cols-3"
-          }`}
-        >
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 items-end">
           {/* Search */}
           <div>
             <label className="block text-[11px] font-bold uppercase tracking-wider text-muted mb-1">
@@ -755,32 +653,6 @@ export function LeadFollowUpsPage({ portalHome = "/dashboard", scope }: Props) {
               <option value="completed">Completed</option>
             </select>
           </div>
-
-          {canFilterRep && (
-            <>
-              <SearchableMultiSelect
-                label="Primary Assignee"
-                placeholder={isTeamScope ? "Team primary..." : "Primary..."}
-                options={primaryAssigneeOptions}
-                selected={primaryAssigneeFilter}
-                onChange={setPrimaryAssigneeFilter}
-              />
-              <SearchableMultiSelect
-                label="Secondary Assignees"
-                placeholder={isTeamScope ? "Team secondary..." : "Secondary..."}
-                options={secondaryAssigneeOptions}
-                selected={secondaryAssigneeFilter}
-                onChange={setSecondaryAssigneeFilter}
-              />
-              <SearchableMultiSelect
-                label="Created By"
-                placeholder={isTeamScope ? "Team creators..." : "Creators..."}
-                options={createdByOptions}
-                selected={createdByFilter}
-                onChange={setCreatedByFilter}
-              />
-            </>
-          )}
         </div>
       </div>
 
@@ -827,7 +699,6 @@ export function LeadFollowUpsPage({ portalHome = "/dashboard", scope }: Props) {
                 setSearch("");
                 setScopeFilter("team");
                 setPrimaryAssigneeFilter([]);
-                setSecondaryAssigneeFilter([]);
                 setCreatedByFilter([]);
               }}
               className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/10 dark:bg-slate-800 dark:text-slate-300"
@@ -947,12 +818,11 @@ export function LeadFollowUpsPage({ portalHome = "/dashboard", scope }: Props) {
                   const email = leadObj?.email;
                   const repName = getFollowUpSalesRepName(fu);
                   const isDone = fu.status === "completed";
-                  const fuDate = fu.follow_up_date ? fu.follow_up_date.split("T")[0] : "";
+                  const fuDate = fu.follow_up_date ? toLocalYmd(fu.follow_up_date) : "";
                   const isOverdue = !isDone && fuDate < todayStr;
                   const { roles } = getFollowUpRoleBreakdown(fu, myUserId);
                   const reps = getFollowUpSalesReps(fu);
-                  const primaryRep = reps.find((r) => r.isPrimary);
-                  const secondaryReps = reps.filter((r) => !r.isPrimary);
+                  const primaryRep = reps[0];
 
                   return (
                     <tr
@@ -1006,12 +876,10 @@ export function LeadFollowUpsPage({ portalHome = "/dashboard", scope }: Props) {
                                   className={`rounded px-1.5 py-0.5 text-[9px] font-bold uppercase ${
                                     r === "primary"
                                       ? "bg-blue-600 text-white"
-                                      : r === "secondary"
-                                      ? "bg-indigo-100 text-indigo-700 dark:bg-indigo-900/60 dark:text-indigo-200"
                                       : "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200"
                                   }`}
                                 >
-                                  {r === "primary" ? "Primary" : r === "secondary" ? "Secondary" : "Creator"}
+                                  {r === "primary" ? "Primary" : "Creator"}
                                 </span>
                               ))}
                             </div>
@@ -1058,22 +926,15 @@ export function LeadFollowUpsPage({ portalHome = "/dashboard", scope }: Props) {
                         {!phone && !email && <span className="text-slate-400">—</span>}
                       </td>
 
-                      {/* Assigned Rep */}
+                      {/* Assigned Rep (Owner) */}
                       <td className="px-4 py-3 whitespace-nowrap">
                         <div className="flex flex-col items-start gap-1">
                           {primaryRep ? (
                             <span className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 dark:bg-blue-950/40 dark:text-blue-300">
                               <UserCheck className="h-3 w-3 text-blue-500" />
                               {primaryRep.name}
-                              <span className="text-[9px] uppercase font-bold opacity-75">(Primary)</span>
                             </span>
-                          ) : null}
-                          {secondaryReps.length > 0 && (
-                            <span className="inline-flex items-center gap-1 rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-medium text-indigo-700 dark:bg-indigo-950/40 dark:text-indigo-300">
-                              +{secondaryReps.map((r) => r.name).join(", ")}
-                            </span>
-                          )}
-                          {!primaryRep && secondaryReps.length === 0 && (
+                          ) : (
                             <span className="text-slate-400 text-[11px]">Unassigned</span>
                           )}
                         </div>
@@ -1260,8 +1121,7 @@ function FollowUpCard({
   const isDone = followUp.status === "completed";
   const { roles } = getFollowUpRoleBreakdown(followUp, currentUserId);
   const reps = getFollowUpSalesReps(followUp);
-  const primaryRep = reps.find((r) => r.isPrimary);
-  const secondaryReps = reps.filter((r) => !r.isPrimary);
+  const primaryRep = reps[0];
 
   return (
     <div
@@ -1284,12 +1144,10 @@ function FollowUpCard({
                 className={`rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase ${
                   r === "primary"
                     ? "bg-blue-600 text-white"
-                    : r === "secondary"
-                    ? "bg-indigo-100 text-indigo-700 dark:bg-indigo-900/60 dark:text-indigo-200"
                     : "bg-slate-200 text-slate-700 dark:bg-slate-700 dark:text-slate-200"
                 }`}
               >
-                {r === "primary" ? "Primary" : r === "secondary" ? "Secondary" : "Creator"}
+                {r === "primary" ? "Primary" : "Creator"}
               </span>
             ))}
           </div>
@@ -1365,16 +1223,9 @@ function FollowUpCard({
           {primaryRep ? (
             <div className="flex items-center gap-1 text-[11px] text-blue-700 dark:text-blue-300 font-semibold">
               <UserCheck className="h-3 w-3 text-blue-500" />
-              <span>Primary: {primaryRep.name}</span>
+              <span>Assignee (Owner): {primaryRep.name}</span>
             </div>
-          ) : null}
-          {secondaryReps.length > 0 && (
-            <div className="flex items-center gap-1 text-[11px] text-indigo-700 dark:text-indigo-300 font-medium">
-              <Users className="h-3 w-3 text-indigo-500" />
-              <span>Secondary: {secondaryReps.map((r) => r.name).join(", ")}</span>
-            </div>
-          )}
-          {!primaryRep && secondaryReps.length === 0 && (
+          ) : (
             <div className="flex items-center gap-1 text-[11px] text-slate-400">
               <UserCheck className="h-3 w-3 text-slate-400" />
               <span>Unassigned</span>

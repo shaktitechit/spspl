@@ -222,6 +222,7 @@ async function invalidateLead(leadId) {
     `${PREFIX}:lead:followups:${id}`,
     `${PREFIX}:quot:by_lead:${id}`
   );
+  await delByPattern(`${PREFIX}:quot:by_lead:${id}*`);
   // Invalidate lead analytics reports
   await delByPattern(`${PREFIX}:reports:lead:*`);
 }
@@ -243,6 +244,9 @@ async function invalidateLeads(leadIds) {
     );
   }
   await del(keys);
+  for (const lid of leadIds) {
+    await delByPattern(`${PREFIX}:quot:by_lead:${String(lid)}*`);
+  }
   await delByPattern(`${PREFIX}:reports:lead:*`);
 }
 
@@ -268,6 +272,9 @@ async function invalidateQuotation(quotationId, leadId = null) {
   }
 
   await del(keys);
+  if (leadId) {
+    await delByPattern(`${PREFIX}:quot:by_lead:${String(leadId)}*`);
+  }
   // Invalidate quotation reports
   await delByPattern(`${PREFIX}:reports:quot:*`);
 }

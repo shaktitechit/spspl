@@ -25,6 +25,13 @@ function resolveSalesRepFromFollowUp(fu = {}) {
     const name = userDisplayName(lead.assigned_to);
     if (name) return name;
   }
+  if (Array.isArray(lead?.assigned_users) && lead.assigned_users.length > 0) {
+    const first = lead.assigned_users[0];
+    if (first && typeof first === 'object') {
+      const name = userDisplayName(first);
+      if (name) return name;
+    }
+  }
 
   const quotation = fu.quotation && typeof fu.quotation === 'object' ? fu.quotation : null;
   if (quotation?.sales_person_name && String(quotation.sales_person_name).trim()) {
@@ -80,51 +87,36 @@ function resolveSalesRepFromQuotation(quotation = {}) {
 
 /**
  * Assignee / owner user id for routing follow-up reminders.
+ * Strictly primary assignee (or first in assigned_users if unpopulated). Secondary assignees do not own follow-ups.
  * @param {object} fu
  * @returns {string|null}
  */
 function resolveFollowUpOwnerUserId(fu = {}) {
   const lead = fu.lead && typeof fu.lead === 'object' ? fu.lead : null;
-  const assigneeId = lead?.assigned_to ? refId(lead.assigned_to) : null;
+  let assigneeId = lead?.assigned_to ? refId(lead.assigned_to) : null;
+  if (!assigneeId && Array.isArray(lead?.assigned_users) && lead.assigned_users.length > 0) {
+    assigneeId = refId(lead.assigned_users[0]);
+  }
+  if (assigneeId) return assigneeId;
 
   const quotation = fu.quotation && typeof fu.quotation === 'object' ? fu.quotation : null;
   const qRepId = quotation?.sales_person_user ? refId(quotation.sales_person_user) : null;
-  const qCreatorId = quotation?.created_by ? refId(quotation.created_by) : null;
+  if (qRepId) return qRepId;
 
-  const fallbackId = fu.created_by ? refId(fu.created_by) : null;
-  return assigneeId || qRepId || qCreatorId || fallbackId;
+  // Only if completely unassigned, fallback to creator
+  const fallbackId = fu.created_by ? refId(fu.created_by) : (lead?.created_by ? refId(lead.created_by) : null);
+  return fallbackId || null;
 }
 
 /**
- * All assignee / owner user ids for routing follow-up reminders:
- * primary assignee (`lead.assigned_to`), secondary assignees (`lead.assigned_users`),
- * lead creator (`lead.created_by`), and follow-up creator (`fu.created_by`).
+ * All assignee / owner user ids for routing follow-up reminders.
+ * Follow-ups belong exclusively to the primary assignee. Secondary assignees do NOT receive follow-up digests.
  * @param {object} fu
  * @returns {string[]}
  */
 function resolveFollowUpAllUserIds(fu = {}) {
-  const set = new Set();
-  const lead = fu.lead && typeof fu.lead === 'object' ? fu.lead : null;
-  if (lead?.assigned_to) {
-    const id = refId(lead.assigned_to);
-    if (id) set.add(id);
-  }
-  if (Array.isArray(lead?.assigned_users)) {
-    for (const u of lead.assigned_users) {
-      const id = refId(u);
-      if (id) set.add(id);
-    }
-  }
-  if (lead?.created_by) {
-    const id = refId(lead.created_by);
-    if (id) set.add(id);
-  }
-  if (fu.created_by) {
-    const id = refId(fu.created_by);
-    if (id) set.add(id);
-  }
-
-  return Array.from(set);
+  const ownerId = resolveFollowUpOwnerUserId(fu);
+  return ownerId ? [ownerId] : [];
 }
 
 module.exports = {

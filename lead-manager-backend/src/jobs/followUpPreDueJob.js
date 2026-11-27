@@ -12,6 +12,7 @@ const {
   resolveSalesRepFromFollowUp,
   resolveFollowUpOwnerUserId,
 } = require('../utils/followUpSalesRep');
+const { getCompanyInfo } = require('../services/authService');
 
 function escapeHtml(value) {
   return String(value || '')
@@ -93,6 +94,16 @@ async function runPreDueFollowUpCheck(options = {}) {
     .populate('created_by', 'name email')
     .lean();
 
+  const companyInfo = await getCompanyInfo();
+  const companyName = (
+    companyInfo?.trade_name ||
+    companyInfo?.legal_name ||
+    companyInfo?.company_name ||
+    process.env.COMPANY_NAME ||
+    ''
+  ).trim();
+  const companySuffix = companyName ? ` with ${companyName}` : '';
+
   let sentCount = 0;
 
   for (const fu of candidates) {
@@ -152,8 +163,8 @@ async function runPreDueFollowUpCheck(options = {}) {
         const whatsappUrl = cleanPhone
           ? `https://wa.me/${cleanPhone.startsWith('91') ? cleanPhone : `91${cleanPhone}`}?text=${encodeURIComponent(
               isQuote
-                ? `Hello, following up on our quotation #${fu.quotation.quotation_no} from Shakti Enterprises.`
-                : `Hello, following up on your inquiry with Shakti Enterprises.`
+                ? `Hello, following up on our quotation #${fu.quotation.quotation_no}${companyName ? ` from ${companyName}` : ''}.`
+                : `Hello, following up on your inquiry${companySuffix}.`
             )}`
           : '';
 

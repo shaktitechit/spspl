@@ -8,6 +8,7 @@ import {
   BarChart3,
   BookOpen,
   CalendarDays,
+  LayoutList,
   CheckSquare,
   ChevronLeft,
   ChevronRight,
@@ -66,7 +67,12 @@ export function Sidebar({
         !pathname.includes("indiamart") &&
         !pathname.includes("follow-ups") &&
         !pathname.includes("reports")));
-  const isFollowUpsActive = pathname.startsWith("/dashboard/leads/follow-ups");
+  const isFollowUpsActive =
+    pathname.startsWith("/dashboard/leads/follow-ups") &&
+    !pathname.includes("follow-ups-management");
+  const isFollowUpsManagementActive =
+    pathname.startsWith("/dashboard/leads/follow-ups-management") ||
+    pathname.startsWith("/dashboard/follow-ups-management");
   const isReportsActive = pathname.startsWith("/dashboard/leads/reports");
   const isQuotationsActive =
     pathname.startsWith("/dashboard/quotations") &&
@@ -123,6 +129,13 @@ export function Sidebar({
           href: "/dashboard/leads/follow-ups",
           icon: CalendarDays,
           isActive: isFollowUpsActive,
+          show: true,
+        },
+        {
+          label: "Follow-Up Management",
+          href: "/dashboard/leads/follow-ups-management",
+          icon: LayoutList,
+          isActive: isFollowUpsManagementActive,
           show: true,
         },
         {

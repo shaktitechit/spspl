@@ -137,17 +137,47 @@ export function formatCurrencyINR(amount?: number | null): string {
   }).format(amount);
 }
 
+/**
+ * Convert a Date object or date string to local YYYY-MM-DD.
+ * Prevents UTC timezone shifting (e.g. 00:00 IST becoming 18:30 previous day UTC).
+ */
+export function toLocalYmd(input?: Date | string | null): string {
+  if (!input) return "";
+  if (typeof input === "string") {
+    const trimmed = input.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      return trimmed;
+    }
+  }
+  const d = typeof input === "string" ? new Date(input) : input;
+  if (isNaN(d.getTime())) return "";
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 export function formatLeadDate(dateStr?: string | null): string {
   if (!dateStr) return "—";
   try {
-    const d = new Date(dateStr);
+    const trimmed = String(dateStr).trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+      const [y, m, d] = trimmed.split("-").map(Number);
+      const localDate = new Date(y, m - 1, d);
+      return localDate.toLocaleDateString("en-IN", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      });
+    }
+    const d = new Date(trimmed);
     return d.toLocaleDateString("en-IN", {
       day: "2-digit",
       month: "short",
       year: "numeric",
     });
   } catch {
-    return dateStr;
+    return String(dateStr);
   }
 }
 
@@ -473,6 +503,10 @@ export type FollowUpSalesRep = {
 /**
  * Returns all assigned sales representatives for a follow-up (supporting multiple assignees on the lead).
  */
+/**
+ * Resolves the primary sales representative who owns this follow-up.
+ * Follow-up action items belong strictly to the primary assignee.
+ */
 export function getFollowUpSalesReps(fu: {
   lead?: {
     assigned_to?: { _id?: string; name?: string } | string | null;
@@ -485,71 +519,45 @@ export function getFollowUpSalesReps(fu: {
   created_by?: { _id?: string; name?: string } | string | null;
 }): FollowUpSalesRep[] {
   const result: FollowUpSalesRep[] = [];
-  const seenNames = new Set<string>();
 
   const leadObj = typeof fu.lead === "object" && fu.lead !== null ? fu.lead : null;
 
-  // Primary assignee on the lead
-  let primaryName = "";
-  let primaryId: string | undefined;
+  // 1. Primary assignee on the lead
   if (leadObj?.assigned_to && typeof leadObj.assigned_to === "object" && leadObj.assigned_to.name?.trim()) {
-    primaryName = leadObj.assigned_to.name.trim();
-    primaryId = leadObj.assigned_to._id;
+    return [
+      {
+        _id: leadObj.assigned_to._id,
+        name: leadObj.assigned_to.name.trim(),
+        isPrimary: true,
+      },
+    ];
   }
 
-  // 1. Check assigned_users on the lead (co-assignees or full assignees list)
+  // 2. Fallback to first user in assigned_users as primary assignee if assigned_to not populated
   if (Array.isArray(leadObj?.assigned_users) && leadObj.assigned_users.length > 0) {
-    leadObj.assigned_users.forEach((u) => {
-      if (u && typeof u === "object" && u.name?.trim()) {
-        const name = u.name.trim();
-        const lower = name.toLowerCase();
-        if (!seenNames.has(lower)) {
-          seenNames.add(lower);
-          result.push({
-            _id: u._id,
-            name,
-            isPrimary: Boolean(primaryName && lower === primaryName.toLowerCase()),
-          });
-        }
-      }
-    });
-  }
-
-  // 2. Ensure primary assigned_to is included if not already in assigned_users
-  if (primaryName && !seenNames.has(primaryName.toLowerCase())) {
-    seenNames.add(primaryName.toLowerCase());
-    result.unshift({
-      _id: primaryId,
-      name: primaryName,
-      isPrimary: true,
-    });
-  } else if (primaryName) {
-    // If it was already in assigned_users, ensure it is flagged as primary
-    const found = result.find((r) => r.name.toLowerCase() === primaryName.toLowerCase());
-    if (found) found.isPrimary = true;
+    const first = leadObj.assigned_users[0];
+    if (first && typeof first === "object" && first.name?.trim()) {
+      return [
+        {
+          _id: first._id,
+          name: first.name.trim(),
+          isPrimary: true,
+        },
+      ];
+    }
   }
 
   // 3. If quotation follow-up, check quotation sales person
   const quoteObj = typeof fu.quotation === "object" && fu.quotation !== null ? fu.quotation : null;
   if (quoteObj?.sales_person_name?.trim()) {
-    const name = quoteObj.sales_person_name.trim();
-    const lower = name.toLowerCase();
-    if (!seenNames.has(lower)) {
-      seenNames.add(lower);
-      result.push({ name, isPrimary: true });
-    }
+    return [{ name: quoteObj.sales_person_name.trim(), isPrimary: true }];
   }
   const sp = quoteObj?.sales_person_user;
   if (sp && typeof sp === "object" && sp.name?.trim()) {
-    const name = sp.name.trim();
-    const lower = name.toLowerCase();
-    if (!seenNames.has(lower)) {
-      seenNames.add(lower);
-      result.push({ _id: sp._id, name, isPrimary: true });
-    }
+    return [{ _id: sp._id, name: sp.name.trim(), isPrimary: true }];
   }
 
-  // 4. Fallback to follow-up creator if still empty
+  // 4. Fallback to follow-up creator if completely unassigned
   if (result.length === 0 && fu.created_by && typeof fu.created_by === "object" && fu.created_by.name?.trim()) {
     result.push({
       _id: (fu.created_by as any)._id,
@@ -651,11 +659,26 @@ export function getFollowUpRoleBreakdown(
         }
       | string
       | null;
+    quotation?:
+      | {
+          sales_person_user?: { _id?: string } | string | null;
+          created_by?: { _id?: string } | string | null;
+        }
+      | string
+      | null;
   },
   userId?: string | null
 ): FollowUpRoleBreakdown {
   const leadObj = typeof fu.lead === "object" && fu.lead !== null ? fu.lead : null;
-  const primaryAssigneeId = extractUserId(leadObj?.assigned_to);
+  const quoteObj = typeof fu.quotation === "object" && fu.quotation !== null ? fu.quotation : null;
+
+  let primaryAssigneeId = extractUserId(leadObj?.assigned_to);
+  if (!primaryAssigneeId && Array.isArray(leadObj?.assigned_users) && leadObj.assigned_users.length > 0) {
+    primaryAssigneeId = extractUserId(leadObj.assigned_users[0]);
+  }
+  if (!primaryAssigneeId && quoteObj?.sales_person_user) {
+    primaryAssigneeId = extractUserId(quoteObj.sales_person_user);
+  }
 
   const secondarySet = new Set<string>();
   if (Array.isArray(leadObj?.assigned_users)) {
@@ -667,15 +690,16 @@ export function getFollowUpRoleBreakdown(
     }
   }
   const secondaryAssigneeIds = Array.from(secondarySet);
-  const assigneeIds = primaryAssigneeId
-    ? [primaryAssigneeId, ...secondaryAssigneeIds]
-    : secondaryAssigneeIds;
+  // Follow-ups belong exclusively to the primary assignee
+  const assigneeIds = primaryAssigneeId ? [primaryAssigneeId] : [];
 
   const creatorSet = new Set<string>();
   const fuCreatorId = extractUserId(fu.created_by);
   if (fuCreatorId) creatorSet.add(fuCreatorId);
   const leadCreatorId = extractUserId(leadObj?.created_by);
   if (leadCreatorId) creatorSet.add(leadCreatorId);
+  const quoteCreatorId = extractUserId(quoteObj?.created_by);
+  if (quoteCreatorId) creatorSet.add(quoteCreatorId);
   const creatorIds = Array.from(creatorSet);
 
   const uid = userId ? String(userId) : "";
@@ -683,10 +707,10 @@ export function getFollowUpRoleBreakdown(
   const isSecondary = Boolean(uid && secondarySet.has(uid));
   const isCreator = Boolean(uid && creatorSet.has(uid));
 
+  // Follow-up task role badges: follow-ups are owned by primary assignee only
   const roles: FollowUpUserRole[] = [];
   if (isPrimary) roles.push("primary");
-  if (isSecondary) roles.push("secondary");
-  if (isCreator) roles.push("creator");
+  if (isCreator && !primaryAssigneeId) roles.push("creator");
 
   return {
     primaryAssigneeId,
@@ -698,6 +722,76 @@ export function getFollowUpRoleBreakdown(
     isCreator,
     roles,
   };
+}
+
+export type FollowUpUserEntity = {
+  _id?: string;
+  name?: string;
+  email?: string;
+  department?: string;
+};
+
+export type FollowUpAssigneesDetails = {
+  primaryUser: FollowUpUserEntity | null;
+  secondaryUsers: FollowUpUserEntity[];
+};
+
+/**
+ * Extracts populated user details for primary assignee and secondary assignees.
+ * Used for table columns and display chips.
+ */
+export function getFollowUpAssigneesDetails(fu: {
+  lead?: {
+    assigned_to?: FollowUpUserEntity | string | null;
+    assigned_users?: Array<FollowUpUserEntity | string>;
+    created_by?: FollowUpUserEntity | string | null;
+  } | string | null;
+  quotation?: {
+    sales_person_name?: string;
+    sales_person_user?: FollowUpUserEntity | string | null;
+    created_by?: FollowUpUserEntity | string | null;
+  } | string | null;
+  created_by?: FollowUpUserEntity | string | null;
+}): FollowUpAssigneesDetails {
+  const leadObj = typeof fu.lead === "object" && fu.lead !== null ? fu.lead : null;
+  const quoteObj = typeof fu.quotation === "object" && fu.quotation !== null ? fu.quotation : null;
+
+  // Resolve Primary User object
+  let primaryUser: FollowUpUserEntity | null = null;
+  if (leadObj?.assigned_to && typeof leadObj.assigned_to === "object") {
+    primaryUser = leadObj.assigned_to;
+  } else if (
+    Array.isArray(leadObj?.assigned_users) &&
+    leadObj.assigned_users.length > 0 &&
+    typeof leadObj.assigned_users[0] === "object"
+  ) {
+    primaryUser = leadObj.assigned_users[0];
+  } else if (quoteObj?.sales_person_user && typeof quoteObj.sales_person_user === "object") {
+    primaryUser = quoteObj.sales_person_user;
+  } else if (quoteObj?.sales_person_name) {
+    primaryUser = { name: quoteObj.sales_person_name };
+  } else if (fu.created_by && typeof fu.created_by === "object") {
+    primaryUser = fu.created_by;
+  } else if (leadObj?.created_by && typeof leadObj.created_by === "object") {
+    primaryUser = leadObj.created_by;
+  }
+
+  const primaryId = primaryUser?._id ? String(primaryUser._id) : "";
+
+  // Resolve Secondary Users list
+  const secondaryUsers: FollowUpUserEntity[] = [];
+  if (Array.isArray(leadObj?.assigned_users)) {
+    for (const u of leadObj.assigned_users) {
+      if (typeof u === "object" && u !== null) {
+        const uid = u._id ? String(u._id) : "";
+        if (uid && uid !== primaryId && !secondaryUsers.some((s) => String(s._id) === uid)) {
+          secondaryUsers.push(u);
+        }
+      }
+    }
+  }
+
+  return { primaryUser, secondaryUsers };
 }
 
 import { isAdmin, isCoordinator, isManager, isExecutive } from "@/utils/authStorage";

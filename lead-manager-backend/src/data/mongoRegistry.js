@@ -201,6 +201,7 @@ function registerModels() {
 
         industry: { type: String, trim: true },
         designation: { type: String, trim: true },
+        gst_no: { type: String, trim: true, uppercase: true },
         billing_address: {
           address_line_1: String,
           address_line_2: String,

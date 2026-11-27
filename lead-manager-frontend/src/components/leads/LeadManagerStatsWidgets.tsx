@@ -31,6 +31,7 @@ import {
 import {
   useGetLeadDashboardStatsQuery,
   useGetLeadFollowUpCalendarQuery,
+  useGetUrgentFollowUpsSummaryQuery,
   useListLeadsQuery,
   type LeadDepartmentBreakdown,
   type LeadFollowUpRecord,
@@ -53,7 +54,8 @@ import {
   LEAD_STATUS_CONFIG,
   canViewLeadPricing,
   getFollowUpSalesRepName,
-  getFollowUpSalesReps,
+  toLocalYmd,
+  getFollowUpRoleBreakdown,
 } from "./leadUtils";
 import { canViewQuotations } from "@/components/quotations/quotationUtils";
 import { useAppSelector } from "@/store/hooks";
@@ -213,59 +215,73 @@ export default function LeadManagerStatsWidgets({
   }, [data?.department_breakdown, data?.shared_department_leads, data?.totalLeads, leadsListData?.items]);
 
   const todayYmd = useMemo(() => {
-    const now = new Date();
-    const y = now.getFullYear();
-    const m = String(now.getMonth() + 1).padStart(2, "0");
-    const d = String(now.getDate()).padStart(2, "0");
-    return `${y}-${m}-${d}`;
+    return toLocalYmd(new Date());
   }, []);
 
-  // Fetch today's follow-up schedule (only for non-team/personal scope)
+  // Fetch today's follow-up schedule (strictly personal scope for all users)
   const { data: followUpsData = [], isFetching: isFollowUpsFetching } =
-    useGetLeadFollowUpCalendarQuery(
-      {
-        from_date: todayYmd,
-        to_date: todayYmd,
-        ...(effectiveAssignedTo ? { assigned_to: effectiveAssignedTo } : {}),
-      },
-      { skip: isTeamScope }
-    );
+    useGetLeadFollowUpCalendarQuery({
+      from_date: todayYmd,
+      to_date: todayYmd,
+      scope: "mine",
+    });
+
+  const { data: urgentSummary } =
+    useGetUrgentFollowUpsSummaryQuery({ scope: "mine" });
 
   const followUps = useMemo(() => {
     if (!Array.isArray(followUpsData)) return [];
-    if (isExecutive && currentUserId) {
-      return followUpsData.filter((fu) => {
-        const leadObj = typeof fu.lead === "object" && fu.lead !== null ? fu.lead : null;
-        const leadAssignee = leadObj?.assigned_to
-          ? typeof leadObj.assigned_to === "object"
-            ? String((leadObj.assigned_to as any)._id)
-            : String(leadObj.assigned_to)
+    return followUpsData.filter((fu) => {
+      const d = fu.follow_up_date ? toLocalYmd(fu.follow_up_date) : "";
+      if (d !== todayYmd) return false;
+      if (!currentUserId) return true;
+      const { primaryAssigneeId } = getFollowUpRoleBreakdown(fu);
+      if (primaryAssigneeId) {
+        return primaryAssigneeId === currentUserId;
+      }
+      const createdById = fu.created_by
+        ? typeof fu.created_by === "object"
+          ? String((fu.created_by as any)._id)
+          : String(fu.created_by)
+        : null;
+      return createdById === currentUserId;
+    });
+  }, [followUpsData, currentUserId, todayYmd]);
+
+  const myTodayCount = useMemo(() => {
+    if (followUps.length > 0) return followUps.length;
+    if (urgentSummary?.due_today && Array.isArray(urgentSummary.due_today)) {
+      return urgentSummary.due_today.filter((fu) => {
+        const { primaryAssigneeId } = getFollowUpRoleBreakdown(fu);
+        if (primaryAssigneeId) return primaryAssigneeId === currentUserId;
+        const createdById = fu.created_by
+          ? typeof fu.created_by === "object"
+            ? String((fu.created_by as any)._id)
+            : String(fu.created_by)
           : null;
-        if (leadAssignee === currentUserId) return true;
-
-        if (Array.isArray(leadObj?.assigned_users)) {
-          const inAssignedUsers = leadObj.assigned_users.some((u) => {
-            const uid = typeof u === "object" && u !== null ? String(u._id || (u as any).id) : String(u);
-            return uid === currentUserId;
-          });
-          if (inAssignedUsers) return true;
-        }
-
-        const quoteObj = typeof fu.quotation === "object" && fu.quotation !== null ? fu.quotation : null;
-        const quoteRep = quoteObj?.sales_person_user
-          ? typeof quoteObj.sales_person_user === "object"
-            ? String((quoteObj.sales_person_user as any)._id)
-            : String(quoteObj.sales_person_user)
-          : null;
-        if (quoteRep === currentUserId) return true;
-
-        return false;
-      });
+        return createdById === currentUserId;
+      }).length;
     }
-    return followUpsData;
-  }, [followUpsData, isExecutive, currentUserId]);
+    return 0;
+  }, [followUps.length, urgentSummary?.due_today, currentUserId]);
 
-  const overdueCount = data?.overdueFollowUps ?? 0;
+  const myOverdueCount = useMemo(() => {
+    if (!urgentSummary) return 0;
+    const overdueList = Array.isArray(urgentSummary.overdue) ? urgentSummary.overdue : [];
+    if (!currentUserId) return urgentSummary.overdue_count ?? overdueList.length;
+    return overdueList.filter((fu) => {
+      const { primaryAssigneeId } = getFollowUpRoleBreakdown(fu);
+      if (primaryAssigneeId) {
+        return primaryAssigneeId === currentUserId;
+      }
+      const createdById = fu.created_by
+        ? typeof fu.created_by === "object"
+          ? String((fu.created_by as any)._id)
+          : String(fu.created_by)
+        : null;
+      return createdById === currentUserId;
+    }).length;
+  }, [urgentSummary, currentUserId]);
 
   const cards: StatCard[] = [
     {
@@ -351,13 +367,13 @@ export default function LeadManagerStatsWidgets({
       : []),
     {
       key: "followups",
-      label: "Today's Follow-ups",
-      value: data?.followUpsToday ?? 0,
-      subValue: overdueCount > 0 ? `${overdueCount} overdue` : undefined,
+      label: "My Today's Follow-ups",
+      value: myTodayCount,
+      subValue: myOverdueCount > 0 ? `${myOverdueCount} overdue` : "0 overdue",
       href: `${portalHome}/leads/follow-ups`,
-      accent: overdueCount > 0 ? "bg-amber-500" : "bg-teal-500",
-      iconWrap: overdueCount > 0 ? "bg-amber-50 dark:bg-amber-950/30" : "bg-teal-50 dark:bg-teal-950/30",
-      iconTone: overdueCount > 0 ? "text-amber-600 dark:text-amber-400" : "text-teal-600 dark:text-teal-400",
+      accent: myOverdueCount > 0 ? "bg-rose-500" : "bg-teal-500",
+      iconWrap: myOverdueCount > 0 ? "bg-rose-50 dark:bg-rose-950/30" : "bg-teal-50 dark:bg-teal-950/30",
+      iconTone: myOverdueCount > 0 ? "text-rose-600 dark:text-rose-400" : "text-teal-600 dark:text-teal-400",
       Icon: Calendar,
     },
   ];
@@ -428,7 +444,7 @@ export default function LeadManagerStatsWidgets({
                   {subValue && (
                     <p
                       className={`text-[10px] font-medium truncate ${
-                        key === "followups" && overdueCount > 0
+                        key === "followups" && myOverdueCount > 0
                           ? "text-rose-600 dark:text-rose-400 font-semibold"
                           : "text-muted-foreground"
                       }`}
@@ -450,9 +466,15 @@ export default function LeadManagerStatsWidgets({
         )}
       </div>
 
-      {/* Below KPIs: Leads Linked by Department, Monthly Lead Trends & Commercials & Quotations */}
+      {/* Monthly Lead Trends Line Graph - Full Content Width */}
+      <LeadTrendsLineChart
+        assigned_to={effectiveAssignedTo}
+        queryParams={reportQueryParams}
+      />
+
+      {/* Below Trends: Leads Linked by Department & Commercials & Quotations */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 items-stretch">
-        <div className={showQuotationsModule ? "lg:col-span-3" : "lg:col-span-5"}>
+        <div className={showQuotationsModule ? "lg:col-span-5" : "lg:col-span-12"}>
           <DepartmentBarChart
             data={departmentBreakdown}
             totalLeads={data?.totalLeads ?? leadsListData?.total}
@@ -462,15 +484,8 @@ export default function LeadManagerStatsWidgets({
           />
         </div>
 
-        <div className={showQuotationsModule ? "lg:col-span-5" : "lg:col-span-7"}>
-          <LeadTrendsLineChart
-            assigned_to={effectiveAssignedTo}
-            queryParams={reportQueryParams}
-          />
-        </div>
-
         {showQuotationsModule && (
-          <div className="lg:col-span-4">
+          <div className="lg:col-span-7">
             <CommercialsQuotationsList
               portalHome={portalHome}
               queryParams={
@@ -486,8 +501,7 @@ export default function LeadManagerStatsWidgets({
         )}
       </div>
 
-      {/* Today's Follow-up Schedule Table (hidden for Organization & My Team variants) */}
-      {!isTeamScope && (
+      {/* Today's Follow-up Schedule Table */}
       <div className="rounded-2xl border border-border bg-card p-4 shadow-2xs">
         <div className="flex items-center justify-between border-b border-border/70 pb-3">
           <div className="flex items-center gap-2.5">
@@ -497,14 +511,19 @@ export default function LeadManagerStatsWidgets({
             <div>
               <div className="flex items-center gap-2">
                 <h4 className="text-xs font-bold text-foreground">
-                  Today&apos;s Follow-up Schedule
+                  My Today&apos;s Follow-up Schedule
                 </h4>
                 <span className="rounded-full border border-teal-500/20 bg-teal-500/5 px-2.5 py-0.5 text-[10px] font-semibold text-teal-700 dark:text-teal-300">
-                  {followUps.length} Scheduled
+                  {myTodayCount} Scheduled
                 </span>
+                {myOverdueCount > 0 && (
+                  <span className="rounded-full border border-rose-500/20 bg-rose-500/10 px-2.5 py-0.5 text-[10px] font-semibold text-rose-700 dark:text-rose-300">
+                    {myOverdueCount} Overdue
+                  </span>
+                )}
               </div>
               <p className="text-[11px] text-muted-foreground">
-                Actionable interactions scheduled for today ({new Date().toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" })})
+                Actionable interactions scheduled for today where you are primary assignee ({new Date().toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" })})
               </p>
             </div>
           </div>
@@ -592,7 +611,6 @@ export default function LeadManagerStatsWidgets({
                     const email = leadObj?.email || (quoteObj as { email?: string })?.email;
                     const typeLabel =
                       FOLLOWUP_TYPE_CONFIG[fu.type]?.label || fu.type;
-                    const reps = getFollowUpSalesReps(fu);
 
                     const isDone = fu.status === "completed";
 
@@ -668,48 +686,18 @@ export default function LeadManagerStatsWidgets({
                           {!phone && !email && <span className="text-muted-foreground">—</span>}
                         </td>
 
-                        {/* Executive / Sales Reps */}
+                        {/* Executive / Sales Rep (Owner) */}
                         <td className="px-3.5 py-2.5">
-                          {reps.length === 0 ? (
+                          {getFollowUpSalesRepName(fu) === "Unassigned" ? (
                             <span className="text-muted-foreground italic text-xs">Unassigned</span>
-                          ) : reps.length === 1 ? (
+                          ) : (
                             <span
                               className="inline-flex items-center gap-1.5 rounded-full border border-border/80 bg-surface-muted/60 px-2.5 py-0.5 text-[11px] font-medium text-foreground max-w-[160px] truncate"
-                              title={reps[0].name}
+                              title={getFollowUpSalesRepName(fu)}
                             >
-                              <UserCheck className="h-3 w-3 shrink-0 text-muted-foreground" />
-                              <span className="truncate">{reps[0].name}</span>
+                              <UserCheck className="h-3 w-3 shrink-0 text-primary" />
+                              <span className="truncate">{getFollowUpSalesRepName(fu)}</span>
                             </span>
-                          ) : (
-                            <div className="flex flex-col gap-1 max-w-[200px]">
-                              <div className="flex flex-wrap items-center gap-1">
-                                {reps.slice(0, 2).map((r, idx) => (
-                                  <span
-                                    key={r._id || r.name + idx}
-                                    className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium ${
-                                      r.isPrimary
-                                        ? "border-primary/30 bg-primary/10 text-primary font-semibold"
-                                        : "border-border/80 bg-surface-muted/70 text-foreground"
-                                    }`}
-                                    title={r.isPrimary ? `${r.name} (Primary Rep)` : r.name}
-                                  >
-                                    <UserCheck className="h-2.5 w-2.5 shrink-0 text-muted-foreground" />
-                                    <span className="truncate max-w-[95px]">{r.name}</span>
-                                  </span>
-                                ))}
-                                {reps.length > 2 && (
-                                  <span
-                                    className="rounded-full border border-primary/20 bg-primary/10 px-1.5 py-0.5 text-[9px] font-bold text-primary"
-                                    title={reps.slice(2).map((r) => r.name).join(", ")}
-                                  >
-                                    +{reps.length - 2}
-                                  </span>
-                                )}
-                              </div>
-                              <span className="text-[10px] font-semibold text-primary">
-                                {reps.length} reps assigned
-                              </span>
-                            </div>
                           )}
                         </td>
 
@@ -771,7 +759,6 @@ export default function LeadManagerStatsWidgets({
           </div>
         )}
       </div>
-      )}
     </div>
   );
 }

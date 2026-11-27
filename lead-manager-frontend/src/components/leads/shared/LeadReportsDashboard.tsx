@@ -25,6 +25,10 @@ import {
   ArrowRight,
   ShieldCheck,
   Target,
+  Calendar,
+  Clock,
+  AlertCircle,
+  CalendarClock,
 } from "lucide-react";
 import {
   downloadMultiSheetXlsx,
@@ -41,6 +45,8 @@ import {
   useGetLeadSourcePerformanceQuery,
   useGetLeadMonthlyTrendsQuery,
   useGetLeadProductBreakdownQuery,
+  useGetLeadFollowUpCalendarQuery,
+  useGetUrgentFollowUpsSummaryQuery,
   useListUsersQuery,
   type LeadReportQueryParams,
   type LeadMonthlyTrend,
@@ -54,6 +60,8 @@ import {
   canViewLeadPricing,
   isUserInLeadManagerPortal,
   getLeadManagerPortalRole,
+  toLocalYmd,
+  getFollowUpRoleBreakdown,
 } from "../leadUtils";
 import { PrimaryAssigneeReportTable } from "@/components/dashboard/PrimaryAssigneeReportTable";
 import { PrimaryAssigneeQuotationReportTable } from "@/components/dashboard/PrimaryAssigneeQuotationReportTable";
@@ -158,6 +166,72 @@ export function LeadReportsDashboard({ portalHome = "/dashboard", scope }: Props
     refetch: refetchProducts,
   } = useGetLeadProductBreakdownQuery(queryParams);
 
+  const currentUserId = authUser?._id ? String(authUser._id) : undefined;
+  const todayYmd = useMemo(() => toLocalYmd(new Date()), []);
+
+  const { data: followUpsData = [], refetch: refetchFollowUps } = useGetLeadFollowUpCalendarQuery({
+    from_date: todayYmd,
+    to_date: todayYmd,
+    scope: "mine",
+  });
+
+  const { data: urgentSummary, refetch: refetchUrgent } =
+    useGetUrgentFollowUpsSummaryQuery({ scope: "mine" });
+
+  const myFollowUps = useMemo(() => {
+    if (!Array.isArray(followUpsData)) return [];
+    return followUpsData.filter((fu) => {
+      const d = fu.follow_up_date ? toLocalYmd(fu.follow_up_date) : "";
+      if (d !== todayYmd) return false;
+      if (!currentUserId) return true;
+      const { primaryAssigneeId } = getFollowUpRoleBreakdown(fu);
+      if (primaryAssigneeId) {
+        return primaryAssigneeId === currentUserId;
+      }
+      const createdById = fu.created_by
+        ? typeof fu.created_by === "object"
+          ? String((fu.created_by as any)._id)
+          : String(fu.created_by)
+        : null;
+      return createdById === currentUserId;
+    });
+  }, [followUpsData, currentUserId, todayYmd]);
+
+  const myTodayCount = useMemo(() => {
+    if (myFollowUps.length > 0) return myFollowUps.length;
+    if (urgentSummary?.due_today && Array.isArray(urgentSummary.due_today)) {
+      return urgentSummary.due_today.filter((fu) => {
+        const { primaryAssigneeId } = getFollowUpRoleBreakdown(fu);
+        if (primaryAssigneeId) return primaryAssigneeId === currentUserId;
+        const createdById = fu.created_by
+          ? typeof fu.created_by === "object"
+            ? String((fu.created_by as any)._id)
+            : String(fu.created_by)
+          : null;
+        return createdById === currentUserId;
+      }).length;
+    }
+    return 0;
+  }, [myFollowUps.length, urgentSummary?.due_today, currentUserId]);
+
+  const myOverdueCount = useMemo(() => {
+    if (!urgentSummary) return 0;
+    const overdueList = Array.isArray(urgentSummary.overdue) ? urgentSummary.overdue : [];
+    if (!currentUserId) return urgentSummary.overdue_count ?? overdueList.length;
+    return overdueList.filter((fu) => {
+      const { primaryAssigneeId } = getFollowUpRoleBreakdown(fu);
+      if (primaryAssigneeId) {
+        return primaryAssigneeId === currentUserId;
+      }
+      const createdById = fu.created_by
+        ? typeof fu.created_by === "object"
+          ? String((fu.created_by as any)._id)
+          : String(fu.created_by)
+        : null;
+      return createdById === currentUserId;
+    }).length;
+  }, [urgentSummary, currentUserId]);
+
   const handleRefreshAll = () => {
     refetchStats();
     refetchFunnel();
@@ -165,6 +239,8 @@ export function LeadReportsDashboard({ portalHome = "/dashboard", scope }: Props
     refetchSource();
     refetchTrends();
     refetchProducts();
+    refetchFollowUps();
+    refetchUrgent();
   };
 
   const salesPerformance = Array.isArray(perfData) ? perfData : [];
@@ -194,8 +270,10 @@ export function LeadReportsDashboard({ portalHome = "/dashboard", scope }: Props
         { metric: "Lost Opportunities", count: stats?.lostLeads ?? 0, value: "—" },
         { metric: "Converted to Master Accounts", count: stats?.convertedLeads ?? 0, value: "—" },
         { metric: "Overall Win Rate %", count: `${stats?.win_rate ?? calcConvRate}%`, value: "—" },
-        { metric: "Today Scheduled Follow-ups", count: stats?.followUpsToday ?? 0, value: "—" },
-        { metric: "Overdue Follow-ups Alert", count: stats?.overdueFollowUps ?? 0, value: "—" },
+        { metric: "My Today Scheduled Follow-ups (Primary Assignee)", count: myTodayCount, value: "—" },
+        { metric: "My Overdue Follow-ups (Primary Assignee)", count: myOverdueCount, value: "—" },
+        { metric: "Pipeline Today Scheduled Follow-ups", count: stats?.followUpsToday ?? 0, value: "—" },
+        { metric: "Pipeline Overdue Follow-ups Alert", count: stats?.overdueFollowUps ?? 0, value: "—" },
       ];
       sheets.push({
         sheetName: "Pipeline Summary",
@@ -575,6 +653,127 @@ export function LeadReportsDashboard({ portalHome = "/dashboard", scope }: Props
           </div>
       </div>
 
+      {/* Follow-up & Pipeline KPI Summary Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+        {/* Card 1: My Today's Follow-ups */}
+        <Link
+          href={`${portalHome}/leads/follow-ups`}
+          className="group relative flex items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 shadow-2xs transition hover:border-teal-500/40 hover:bg-surface-muted/30"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-teal-500/10 text-teal-600 dark:bg-teal-500/20 dark:text-teal-400">
+              <Calendar className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-foreground truncate">
+                My Today&apos;s Follow-ups
+              </p>
+              <p className={`text-[10px] font-medium truncate ${
+                myOverdueCount > 0 ? "text-rose-600 dark:text-rose-400 font-semibold" : "text-muted-foreground"
+              }`}>
+                {myOverdueCount > 0 ? `${myOverdueCount} overdue` : "0 overdue"} · primary assignee
+              </p>
+            </div>
+          </div>
+          <span className="text-xl font-bold tracking-tight text-foreground tabular-nums shrink-0">
+            {myTodayCount}
+          </span>
+        </Link>
+
+        {/* Card 2: My Overdue Follow-ups */}
+        <Link
+          href={`${portalHome}/leads/follow-ups`}
+          className="group relative flex items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 shadow-2xs transition hover:border-rose-500/40 hover:bg-surface-muted/30"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
+              myOverdueCount > 0
+                ? "bg-rose-500/15 text-rose-600 dark:bg-rose-500/25 dark:text-rose-400"
+                : "bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400"
+            }`}>
+              <AlertCircle className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-foreground truncate">
+                My Overdue Follow-ups
+              </p>
+              <p className="text-[10px] text-muted-foreground truncate font-medium">
+                {myOverdueCount > 0 ? "Requires action" : "All on schedule"} · primary assignee
+              </p>
+            </div>
+          </div>
+          <span className={`text-xl font-bold tracking-tight tabular-nums shrink-0 ${
+            myOverdueCount > 0 ? "text-rose-600 dark:text-rose-400" : "text-foreground"
+          }`}>
+            {myOverdueCount}
+          </span>
+        </Link>
+
+        {/* Card 3: Total Pipeline Inquiries */}
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 shadow-2xs">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-sky-500/10 text-sky-600 dark:bg-sky-500/20 dark:text-sky-400">
+              <Users className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-foreground truncate">
+                Pipeline Inquiries
+              </p>
+              <p className="text-[10px] text-muted-foreground truncate font-medium">
+                {(stats?.newLeads ?? 0) + (stats?.assignedLeads ?? 0) + (stats?.followUpLeads ?? 0) + (stats?.quotationLeads ?? 0)} in-progress
+              </p>
+            </div>
+          </div>
+          <span className="text-xl font-bold tracking-tight text-foreground tabular-nums shrink-0">
+            {stats?.totalLeads ?? 0}
+          </span>
+        </div>
+
+        {/* Card 4: Won & Converted Deals */}
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 shadow-2xs">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:bg-emerald-500/20 dark:text-emerald-400">
+              <TrendingUp className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-foreground truncate">
+                Won &amp; Converted
+              </p>
+              <p className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold truncate">
+                {stats?.win_rate ?? 0}% Win Rate
+              </p>
+            </div>
+          </div>
+          <span className="text-xl font-bold tracking-tight text-emerald-600 dark:text-emerald-400 tabular-nums shrink-0">
+            {(stats?.wonLeads ?? 0) + (stats?.convertedLeads ?? 0)}
+          </span>
+        </div>
+
+        {/* Card 5: Pipeline Revenue or Quantity */}
+        <div className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card p-4 shadow-2xs">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-500/10 text-indigo-600 dark:bg-indigo-500/20 dark:text-indigo-400">
+              <Package className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-foreground truncate">
+                {showPricing ? "Pipeline Value" : "Pipeline Quantity"}
+              </p>
+              <p className="text-[10px] text-muted-foreground truncate font-medium">
+                {showPricing
+                  ? `Won: ${formatCurrencyINR(stats?.totalWonValue)}`
+                  : `${(stats?.totalPipelineQuantity ?? 0).toLocaleString()} units`}
+              </p>
+            </div>
+          </div>
+          <span className="text-base font-bold tracking-tight text-foreground tabular-nums shrink-0">
+            {showPricing
+              ? formatCurrencyINR(stats?.totalPipelineValue)
+              : (stats?.totalPipelineQuantity ?? 0).toLocaleString()}
+          </span>
+        </div>
+      </div>
+
       {/* Navigation Tab Bar */}
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 dark:border-white/10 pb-2">
         <button
@@ -749,17 +948,47 @@ export function LeadReportsDashboard({ portalHome = "/dashboard", scope }: Props
                   </p>
                 </div>
 
-                <div className="rounded-xl border border-amber-100 bg-amber-50/70 p-3.5 dark:border-amber-900/30 dark:bg-amber-950/20">
+                <div className={`rounded-xl border p-3.5 ${
+                  myOverdueCount > 0
+                    ? "border-rose-200 bg-rose-50/70 dark:border-rose-900/40 dark:bg-rose-950/20"
+                    : "border-amber-100 bg-amber-50/70 dark:border-amber-900/30 dark:bg-amber-950/20"
+                }`}>
                   <div className="flex items-center justify-between">
-                    <span className="text-xs font-bold text-amber-800 dark:text-amber-300">
-                      Overdue Follow-ups
+                    <span className={`text-xs font-bold ${
+                      myOverdueCount > 0 ? "text-rose-800 dark:text-rose-300" : "text-amber-800 dark:text-amber-300"
+                    }`}>
+                      My Overdue Follow-ups
                     </span>
-                    <span className="rounded-md bg-amber-200/80 px-2 py-0.5 text-[10px] font-black text-amber-900 dark:bg-amber-900 dark:text-amber-200">
-                      {stats?.overdueFollowUps ?? 0} Pending
+                    <span className={`rounded-md px-2 py-0.5 text-[10px] font-black ${
+                      myOverdueCount > 0
+                        ? "bg-rose-200/80 text-rose-900 dark:bg-rose-900 dark:text-rose-200"
+                        : "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300"
+                    }`}>
+                      {myOverdueCount} Pending
                     </span>
                   </div>
-                  <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-400">
-                    Leads with past follow-up dates requiring immediate sales attention.
+                  <p className="mt-1 text-[11px] text-muted-foreground">
+                    Action items where you are primary assignee requiring immediate sales contact.
+                  </p>
+                  {Boolean(stats?.overdueFollowUps && stats.overdueFollowUps !== myOverdueCount) && (
+                    <div className="mt-2 pt-2 border-t border-border/50 flex items-center justify-between text-[11px] text-muted-foreground">
+                      <span>Total pipeline overdue:</span>
+                      <span className="font-semibold text-foreground">{stats?.overdueFollowUps ?? 0}</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="rounded-xl border border-teal-100 bg-teal-50/70 p-3.5 dark:border-teal-900/30 dark:bg-teal-950/20">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold text-teal-800 dark:text-teal-300">
+                      My Today&apos;s Follow-ups
+                    </span>
+                    <span className="rounded-md bg-teal-200/80 px-2 py-0.5 text-[10px] font-black text-teal-900 dark:bg-teal-900 dark:text-teal-200">
+                      {myTodayCount} Scheduled
+                    </span>
+                  </div>
+                  <p className="mt-1 text-[11px] text-teal-700 dark:text-teal-400">
+                    Interactions scheduled for today where you are primary assignee.
                   </p>
                 </div>
 

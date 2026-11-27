@@ -20,6 +20,7 @@ const { getVisibleLeadUserIds, asObjectId } = require('../team/teamVisibility.se
 const authService = require('../../services/authService');
 const cacheService = require('../../services/cache.service');
 const fileManagement = require('../../services/fileManagement');
+const { assertCanAccessLead } = require('../leads/lead.service');
 const { generateOrderNo } = require('../../utils/generateOrderNo');
 const { resolveSalesRepFromQuotation } = require('../../utils/followUpSalesRep');
 const {
@@ -1181,26 +1182,25 @@ async function listAll(query = {}, user) {
  * List quotations for a lead.
  */
 async function listByLead(leadId, user) {
-  const cacheKey = `lm:quot:by_lead:${leadId}:${user?._id || 'all'}`;
-  const cached = await cacheService.get(cacheKey);
-  if (cached) {
-    return cached;
-  }
-
   const { Lead, LeadQuotation } = getModels();
 
   const lead = await Lead.findOne({ _id: leadId, deletedAt: null });
   if (!lead) throw new ApiError(404, 'Lead not found');
 
+  if (user) {
+    await assertCanAccessLead(lead, user, 'view quotations for');
+  }
+
+  const cacheKey = `lm:quot:by_lead:${lead._id}`;
+  const cached = await cacheService.get(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
   const filter = {
-    lead: leadId,
+    lead: lead._id,
     deletedAt: null,
   };
-
-  const visibilityFilter = await buildQuotationVisibilityFilter(user);
-  if (Object.keys(visibilityFilter).length > 0) {
-    filter.$and = [visibilityFilter];
-  }
 
   const quotations = await LeadQuotation.find(filter)
     .populate('created_by', 'name email department')

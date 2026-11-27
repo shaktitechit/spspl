@@ -238,7 +238,9 @@ export function LeadFormPage({
   const [createLead, { isLoading: creating }] = useCreateLeadMutation();
   const [updateLead, { isLoading: updating }] = useUpdateLeadMutation();
   const [checkDuplicates] = useCheckLeadDuplicatesMutation();
-  const isPartyLocked = Boolean(selectedPartyId);
+  const isPartyLocked = false;
+  const [confirmModalOpen, setConfirmModalOpen] = useState(false);
+  const [pendingPayload, setPendingPayload] = useState<LeadInputPayload | null>(null);
 
   // Form State
   const [name, setName] = useState<string>("");
@@ -301,15 +303,12 @@ export function LeadFormPage({
     }
   }, [statesData, state, stateId]);
 
-  // If stateId is set but does not belong to the currently loaded states for this country, clear it
+  // If stateId is set but does not belong to the currently loaded states for this country, clear the ID (keep state text)
   useEffect(() => {
     if (stateId && statesData.length > 0 && !isStatesLoading) {
       const exists = statesData.some((s) => (s._id || s.id) === stateId);
       if (!exists) {
         setStateId("");
-        setState("");
-        setCityId("");
-        setCity("");
       }
     }
   }, [statesData, stateId, isStatesLoading]);
@@ -326,13 +325,12 @@ export function LeadFormPage({
     }
   }, [citiesData, city, cityId]);
 
-  // If cityId is set but does not belong to the currently loaded cities for this state, clear it
+  // If cityId is set but does not belong to the currently loaded cities for this state, clear the ID (keep city text)
   useEffect(() => {
     if (cityId && citiesData.length > 0 && !isCitiesLoading) {
       const exists = citiesData.some((ci) => (ci._id || ci.id) === cityId);
       if (!exists) {
         setCityId("");
-        setCity("");
       }
     }
   }, [citiesData, cityId, isCitiesLoading]);
@@ -529,9 +527,12 @@ export function LeadFormPage({
             ? existingLead.party_id
             : "";
       setSelectedPartyId(leadPartyId);
-      if (typeof existingLead.party_id === "object" && existingLead.party_id !== null) {
-        setGstNo((existingLead.party_id as any).gst_no || (existingLead.party_id as any).gstin || "");
-      }
+      setGstNo(
+        existingLead.gst_no ||
+        (typeof existingLead.party_id === "object" && existingLead.party_id !== null
+          ? (existingLead.party_id as any).gst_no || (existingLead.party_id as any).gstin || ""
+          : "")
+      );
 
       if (Array.isArray(existingLead.contacts) && existingLead.contacts.length > 0) {
         setContacts(
@@ -1005,7 +1006,7 @@ export function LeadFormPage({
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
     if (!name.trim()) {
@@ -1075,6 +1076,7 @@ export function LeadFormPage({
       alternate_phone: alternatePhone.trim() || undefined,
       industry: industry.trim() || undefined,
       designation: designation.trim() || undefined,
+      gst_no: gstNo.trim() ? gstNo.trim().toUpperCase() : undefined,
       billing_address: {
         address_line_1: addressLine1.trim() || undefined,
         address_line_2: addressLine2.trim() || undefined,
@@ -1111,18 +1113,26 @@ export function LeadFormPage({
       notes: notes.trim() || undefined,
     };
 
+    setPendingPayload(payload);
+    setConfirmModalOpen(true);
+  };
+
+  const handleConfirmSubmit = async () => {
+    if (!pendingPayload) return;
     try {
       if (mode === "create") {
-        const created = await createLead(payload).unwrap();
+        const created = await createLead(pendingPayload).unwrap();
         toast.success(
           isCopyMode
             ? `Lead #${created.lead_no} created successfully (copied from Lead #${existingLead?.lead_no})`
             : `Lead #${created.lead_no} created successfully`
         );
+        setConfirmModalOpen(false);
         router.push(`${portalHome}/leads/${created._id}`);
       } else if (leadId) {
-        const updated = await updateLead({ id: leadId, body: payload }).unwrap();
+        const updated = await updateLead({ id: leadId, body: pendingPayload }).unwrap();
         toast.success(`Lead #${updated.lead_no} updated successfully`);
+        setConfirmModalOpen(false);
         router.push(`${portalHome}/leads/${updated._id}`);
       }
     } catch (err) {
@@ -1398,29 +1408,21 @@ export function LeadFormPage({
                         <span className="font-mono text-[10px] text-slate-500">({selectedParty.party_code})</span>
                       )}
                     </div>
-                    {selectedParty.contacts && selectedParty.contacts.length > 1 && (
-                      <div className="flex items-center gap-1 text-xs">
-                        <span className="text-slate-500">Switch:</span>
-                        <select
-                          value={name}
-                          onChange={(e) => handlePartyContactSwitch(e.target.value)}
-                          className="rounded border border-slate-200 bg-white px-2 py-0.5 text-xs dark:border-white/10 dark:bg-slate-800"
-                        >
-                          {selectedParty.contacts.map((c, i) => (
-                            <option key={i} value={c.name || ""}>
-                              {c.name} {c.department ? `(${c.department})` : ""}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => handlePartySelect(selectedParty)}
+                      title="Re-populate contact and billing details from Party Master"
+                      className="text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400 cursor-pointer"
+                    >
+                      Re-fill from Party Master
+                    </button>
                   </div>
                 )}
-                {isPartyLocked && (
-                  <div className="mt-1.5 flex items-center justify-between gap-1 rounded bg-blue-100/60 px-2.5 py-1 text-xs text-blue-900 dark:bg-blue-950/40 dark:text-blue-300">
+                {selectedParty && (
+                  <div className="mt-1.5 flex items-center justify-between gap-1 rounded bg-blue-50/80 px-2.5 py-1 text-xs text-blue-900 dark:bg-blue-950/40 dark:text-blue-300 border border-blue-100 dark:border-blue-900/40">
                     <span className="flex items-center gap-1.5 font-medium">
-                      <Lock className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
-                      Party &amp; address fields are locked to Master. Click &quot;Update&quot; to modify or &quot;Unlink&quot; to edit freely.
+                      <Building2 className="h-3.5 w-3.5 shrink-0 text-blue-600 dark:text-blue-400" />
+                      Linked to Party Master: <span className="font-semibold">{selectedParty.party_name}</span>. All fields are editable for this lead.
                     </span>
                   </div>
                 )}
@@ -2743,6 +2745,100 @@ export function LeadFormPage({
           </button>
         </div>
       </form>
+
+      {/* Confirmation Modal before Final Save / Update */}
+      {confirmModalOpen && pendingPayload && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl dark:border dark:border-white/10 dark:bg-slate-900 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-white/10">
+              <div className="flex items-center gap-2">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                  <Save className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                    {mode === "edit" ? `Confirm Update to Lead #${existingLead?.lead_no || ""}` : isCopyMode ? "Confirm Copied Lead Creation" : "Confirm Lead Creation"}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Please review summary details before saving to the database.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmModalOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="my-4 space-y-3 text-xs">
+              <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-3 dark:border-white/5 dark:bg-slate-800/40">
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <span className="text-slate-400">Contact Person:</span>
+                    <p className="font-semibold text-slate-800 dark:text-slate-200">{name}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Company / Org:</span>
+                    <p className="font-semibold text-slate-800 dark:text-slate-200">{companyName || "—"}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Phone &amp; Email:</span>
+                    <p className="font-semibold text-slate-800 dark:text-slate-200">{phone || "—"} {email ? `(${email})` : ""}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">GSTIN / Tax ID:</span>
+                    <p className="font-mono font-semibold text-slate-800 dark:text-slate-200">{gstNo || "—"}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Location:</span>
+                    <p className="font-semibold text-slate-800 dark:text-slate-200">{[city, state, country].filter(Boolean).join(", ") || "—"}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Pipeline:</span>
+                    <p className="font-semibold text-slate-800 dark:text-slate-200">
+                      {selectedDepartments.join(", ") || "No Dept"} • <span className="capitalize">{priority || "medium"}</span> Priority
+                    </p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Source:</span>
+                    <p className="font-semibold text-slate-800 dark:text-slate-200">{source}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Requirements / Value:</span>
+                    <p className="font-semibold text-slate-800 dark:text-slate-200">
+                      {products.length} Product{products.length === 1 ? "" : "s"} {isAdmin && productsEstimatedTotal > 0 ? `(${formatCurrencyINR(productsEstimatedTotal)})` : ""}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3 dark:border-white/10">
+              <button
+                type="button"
+                disabled={creating || updating}
+                onClick={() => setConfirmModalOpen(false)}
+                className="rounded-lg border border-slate-200 px-3.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-white/10 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={creating || updating}
+                onClick={handleConfirmSubmit}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-primary-hover disabled:opacity-50 cursor-pointer"
+              >
+                {(creating || updating) && <span className="h-3.5 w-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />}
+                <Save className="h-3.5 w-3.5" />
+                <span>{mode === "edit" ? "Confirm & Save Changes" : isCopyMode ? "Confirm & Create Copied Lead" : "Confirm & Create Lead"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Quick Add Party Modal */}
       <PartyDetailModal

@@ -44,6 +44,7 @@ const QUOTATION_FORM_STEPS = [
 import {
   useCreateLeadQuotationMutation,
   useUpdateLeadQuotationMutation,
+  useGetLeadQuotationQuery,
   useListTermsAndConditionsQuery,
   useGetLeadQuery,
   useGetCompanyInfoQuery,
@@ -91,6 +92,7 @@ import { isAdmin, isManager } from "@/utils/authStorage";
 type Props = {
   lead?: LeadRecord | null;
   quotation?: LeadQuotationRecord | null;
+  quotationId?: string;
   isCopy?: boolean;
   open: boolean;
   onClose: () => void;
@@ -804,17 +806,34 @@ function computeNextRefNo(existingQuotations: LeadQuotationRecord[]): string {
 export function QuotationFormModal({
   lead,
   quotation,
+  quotationId,
   isCopy = false,
   open,
   onClose,
   onSuccess,
 }: Props) {
-  const isEditing = Boolean(quotation?._id) && !isCopy;
-  const isCopyMode = Boolean(quotation?._id) && Boolean(isCopy);
+  const resolvedQuotationId = quotationId || quotation?._id || (quotation as any)?.id || "";
+  const {
+    data: freshQuotation,
+    isLoading: isLoadingQuotation,
+  } = useGetLeadQuotationQuery(resolvedQuotationId, {
+    skip: !open || !resolvedQuotationId,
+    refetchOnMountOrArgChange: true,
+  });
+  const effectiveQuotation = freshQuotation || quotation || null;
+  const isEditing = Boolean(effectiveQuotation?._id) && !isCopy;
+  const isCopyMode = Boolean(effectiveQuotation?._id) && Boolean(isCopy);
   const authUser = useAppSelector((state) => state.auth.user);
+  const [confirmModalOpen, setConfirmModalOpen] = useState(false);
+  const [pendingPayload, setPendingPayload] = useState<CreateQuotationPayload | null>(null);
 
   const [selectedPartyId, setSelectedPartyId] = useState<string>("");
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(1);
+  const stepTransitionTimeRef = useRef<number>(Date.now());
+  const handleStepChange = (nextStep: 1 | 2 | 3 | 4) => {
+    stepTransitionTimeRef.current = Date.now();
+    setCurrentStep(nextStep);
+  };
   const [syncedLeadSections, setSyncedLeadSections] = useState<string[]>([]);
   const [isSyncingLead, setIsSyncingLead] = useState(false);
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
@@ -879,7 +898,7 @@ export function QuotationFormModal({
   };
 
   useEffect(() => {
-    if (open) setCurrentStep(1);
+    if (open) handleStepChange(1);
   }, [open]);
 
   const { data: companyData } = useGetCompanyInfoQuery(undefined, { skip: !open });
@@ -1097,9 +1116,9 @@ export function QuotationFormModal({
 
   const effectiveLeadId =
     lead?._id ||
-    (typeof quotation?.lead === "object" && quotation.lead !== null
-      ? quotation.lead._id
-      : (quotation?.lead as string)) ||
+    (typeof effectiveQuotation?.lead === "object" && effectiveQuotation.lead !== null
+      ? effectiveQuotation.lead._id
+      : (effectiveQuotation?.lead as string)) ||
     selectedLeadId ||
     "";
   const {
@@ -1477,78 +1496,78 @@ export function QuotationFormModal({
     /* eslint-disable react-hooks/set-state-in-effect */
     if (!open) return;
 
-    if (quotation) {
-      setSelectedPartyId(quotation.party_id || "");
-      setSelectedLeadId(typeof quotation.lead === "object" && quotation.lead !== null ? quotation.lead._id : (quotation.lead || ""));
-      setRefNo(isCopyMode ? autoNextRefNo : (quotation.ref_no || ""));
-      setCustomerRef(quotation.customer_ref || "");
+    if (effectiveQuotation) {
+      setSelectedPartyId(effectiveQuotation.party_id || "");
+      setSelectedLeadId(typeof effectiveQuotation.lead === "object" && effectiveQuotation.lead !== null ? effectiveQuotation.lead._id : (effectiveQuotation.lead || ""));
+      setRefNo(isCopyMode ? autoNextRefNo : (effectiveQuotation.ref_no || ""));
+      setCustomerRef(effectiveQuotation.customer_ref || "");
       setQuotationDate(
         isCopyMode
           ? new Date().toISOString().split("T")[0]
-          : quotation.quotation_date
-            ? new Date(quotation.quotation_date).toISOString().split("T")[0]
+          : effectiveQuotation.quotation_date
+            ? new Date(effectiveQuotation.quotation_date).toISOString().split("T")[0]
             : new Date().toISOString().split("T")[0]
       );
-      setValidityDays(quotation.validity_days || 15);
-      setSubject(quotation.subject || "");
-      setCustomerName(quotation.customer_name || "");
-      setKindAttn(quotation.kind_attn || "");
-      setPhone(quotation.phone || "");
-      setCell(quotation.cell || "");
-      setEmail(quotation.email || "");
-      setGstin(quotation.gstin || "");
-      setShowKindAttn(quotation.show_kind_attn !== false);
-      setShowCustomerRef(quotation.show_customer_ref !== false);
-      setShowCell(quotation.show_cell !== false);
-      setShowPhone(quotation.show_phone !== false);
-      setShowEmail(quotation.show_email !== false);
-      setShowGstin(quotation.show_gstin !== false);
-      setAddressLine(quotation.address?.address_line_1 || "");
-      setCity(quotation.address?.city || "");
-      setState(quotation.address?.state || "");
-      setPincode(quotation.address?.pincode || "");
+      setValidityDays(effectiveQuotation.validity_days || 15);
+      setSubject(effectiveQuotation.subject || "");
+      setCustomerName(effectiveQuotation.customer_name || "");
+      setKindAttn(effectiveQuotation.kind_attn || "");
+      setPhone(effectiveQuotation.phone || "");
+      setCell(effectiveQuotation.cell || "");
+      setEmail(effectiveQuotation.email || "");
+      setGstin(effectiveQuotation.gstin || "");
+      setShowKindAttn(effectiveQuotation.show_kind_attn !== false);
+      setShowCustomerRef(effectiveQuotation.show_customer_ref !== false);
+      setShowCell(effectiveQuotation.show_cell !== false);
+      setShowPhone(effectiveQuotation.show_phone !== false);
+      setShowEmail(effectiveQuotation.show_email !== false);
+      setShowGstin(effectiveQuotation.show_gstin !== false);
+      setAddressLine(effectiveQuotation.address?.address_line_1 || "");
+      setCity(effectiveQuotation.address?.city || "");
+      setState(effectiveQuotation.address?.state || "");
+      setPincode(effectiveQuotation.address?.pincode || "");
 
       // Branch & company profile from quotation
-      const qBranchId = String((quotation as any).branch_id || (quotation as any).company_branch_id || "");
+      const qBranchId = String((effectiveQuotation as any).branch_id || (effectiveQuotation as any).company_branch_id || "");
       setSelectedBranchId(qBranchId);
-      setCompanyName(quotation.company_name || "");
-      setCompanyRegdAddress(quotation.company_regd_address || "");
-      setCompanyPhone(quotation.company_phone || "");
-      setCompanyEmail(quotation.company_email || "");
-      setCompanyGstin(quotation.company_gstin || "");
-      setBankName(quotation.bank_name || "");
-      setAccountName(quotation.account_name || "");
-      setAccountNumber(quotation.account_number || "");
-      setIfscCode(quotation.ifsc_code || "");
-      setBankBranchName(quotation.branch_name || "");
-      setAccountType(quotation.account_type || "");
+      setCompanyName(effectiveQuotation.company_name || "");
+      setCompanyRegdAddress(effectiveQuotation.company_regd_address || "");
+      setCompanyPhone(effectiveQuotation.company_phone || "");
+      setCompanyEmail(effectiveQuotation.company_email || "");
+      setCompanyGstin(effectiveQuotation.company_gstin || "");
+      setBankName(effectiveQuotation.bank_name || "");
+      setAccountName(effectiveQuotation.account_name || "");
+      setAccountNumber(effectiveQuotation.account_number || "");
+      setIfscCode(effectiveQuotation.ifsc_code || "");
+      setBankBranchName(effectiveQuotation.branch_name || "");
+      setAccountType(effectiveQuotation.account_type || "");
 
       // Signatory from quotation
       const qSignatoryId =
-        typeof quotation.signatory_user === "object" && quotation.signatory_user !== null
-          ? (quotation.signatory_user as any)?._id || ""
-          : (quotation.signatory_user as string) || "";
+        typeof effectiveQuotation.signatory_user === "object" && effectiveQuotation.signatory_user !== null
+          ? (effectiveQuotation.signatory_user as any)?._id || ""
+          : (effectiveQuotation.signatory_user as string) || "";
       setSignatoryUserId(qSignatoryId);
-      setSignatoryName(quotation.signatory_name || "");
-      setSignatoryPhone(quotation.signatory_phone || "");
-      setSignatoryEmail(quotation.signatory_email || "");
-      setSignatoryDesignation(quotation.signatory_designation || "");
-      setGstEnabled((quotation as any).gst_enabled !== false);
-      setShowMrp(Boolean((quotation as any).show_mrp));
+      setSignatoryName(effectiveQuotation.signatory_name || "");
+      setSignatoryPhone(effectiveQuotation.signatory_phone || "");
+      setSignatoryEmail(effectiveQuotation.signatory_email || "");
+      setSignatoryDesignation(effectiveQuotation.signatory_designation || "");
+      setGstEnabled((effectiveQuotation as any).gst_enabled !== false);
+      setShowMrp(Boolean((effectiveQuotation as any).show_mrp));
 
       // Sales Person from quotation
       const qSalesPersonId =
-        typeof (quotation as any).sales_person_user === "object" && (quotation as any).sales_person_user !== null
-          ? ((quotation as any).sales_person_user as any)?._id || ""
-          : ((quotation as any).sales_person_user as string) || "";
+        typeof (effectiveQuotation as any).sales_person_user === "object" && (effectiveQuotation as any).sales_person_user !== null
+          ? ((effectiveQuotation as any).sales_person_user as any)?._id || ""
+          : ((effectiveQuotation as any).sales_person_user as string) || "";
       setSalesPersonUserId(qSalesPersonId);
-      setSalesPersonName(quotation.sales_person_name || "");
-      setSalesPersonPhone(quotation.sales_person_phone || "");
-      setSalesPersonEmail(quotation.sales_person_email || "");
-      setSalesPersonDesignation(quotation.sales_person_designation || "Sales Executive");
+      setSalesPersonName(effectiveQuotation.sales_person_name || "");
+      setSalesPersonPhone(effectiveQuotation.sales_person_phone || "");
+      setSalesPersonEmail(effectiveQuotation.sales_person_email || "");
+      setSalesPersonDesignation(effectiveQuotation.sales_person_designation || "Sales Executive");
       setSecondarySalesPersons(
-        Array.isArray(quotation.secondary_sales_persons)
-          ? quotation.secondary_sales_persons
+        Array.isArray(effectiveQuotation.secondary_sales_persons)
+          ? effectiveQuotation.secondary_sales_persons
             .map((s) => {
               const uObj = typeof s.user === "object" && s.user !== null ? s.user : null;
               const uid = uObj?._id || (typeof s.user === "string" ? s.user : "");
@@ -1564,23 +1583,23 @@ export function QuotationFormModal({
           : []
       );
 
-      const qDepts = getLeadDepartments(quotation as any);
+      const qDepts = getLeadDepartments(effectiveQuotation as any);
       if (qDepts.length > 0) {
         setSelectedDepartments(qDepts);
       }
 
-      if (quotation.items && quotation.items.length > 0) {
+      if (effectiveQuotation.items && effectiveQuotation.items.length > 0) {
         setItems(
-          quotation.items.map((i) => {
-            const masterFields = resolveProductMasterFields(i.product, i.product_name);
+          effectiveQuotation.items.map((i) => {
+            const pId = typeof i.product === "object" && i.product !== null ? (i.product as any)._id : i.product;
             return {
-              product: i.product,
-              product_name: i.product_name,
-              description: i.description || masterFields.description,
-              hsn_code: i.hsn_code || masterFields.sku,
-              quantity: i.quantity || 1,
+              product: pId,
+              product_name: i.product_name || "",
+              description: i.description || "",
+              hsn_code: i.hsn_code || "",
+              quantity: parseQuotationLineQuantity(i.quantity, 1),
               unit: i.unit || "Nos",
-              mrp: (i as any).mrp != null ? Number((i as any).mrp) : masterFields.mrp,
+              mrp: (i as any).mrp != null ? Number((i as any).mrp) : undefined,
               rate: i.rate || 0,
               discount_percent: Number(i.discount_percent) || 0,
               discount_amount: Number(i.discount_amount) || 0,
@@ -1593,25 +1612,25 @@ export function QuotationFormModal({
         setItems([]);
       }
       setTerms(
-        quotation.terms_and_conditions && quotation.terms_and_conditions.length > 0
-          ? quotation.terms_and_conditions
+        effectiveQuotation.terms_and_conditions && effectiveQuotation.terms_and_conditions.length > 0
+          ? effectiveQuotation.terms_and_conditions
           : []
       );
-      if (quotation.catalogs && Array.isArray(quotation.catalogs)) {
-        const catIds = quotation.catalogs
+      if (effectiveQuotation.catalogs && Array.isArray(effectiveQuotation.catalogs)) {
+        const catIds = effectiveQuotation.catalogs
           .map((c: any) => (typeof c === "object" && c ? String(c._id || c.id) : String(c)))
           .filter(Boolean);
         setSelectedCatalogIds(catIds);
       } else {
         setSelectedCatalogIds([]);
       }
-      const existingMsg = (quotation as any).message || (quotation as any).quotation_message || "";
+      const existingMsg = (effectiveQuotation as any).message || (effectiveQuotation as any).quotation_message || "";
       if (existingMsg) {
         setMessage(existingMsg);
         isMessageCustomizedRef.current = !isDefaultIntroductoryNote(existingMsg);
         userClearedMessageRef.current = false;
       } else {
-        setMessage(buildDefaultIntroductoryNote(quotation.subject || ""));
+        setMessage(buildDefaultIntroductoryNote(effectiveQuotation.subject || ""));
         isMessageCustomizedRef.current = false;
         userClearedMessageRef.current = false;
       }
@@ -1643,7 +1662,7 @@ export function QuotationFormModal({
       setPhone(lead.phone || lead.contacts?.[0]?.phone || "");
       setCell(lead.alternate_phone || lead.phone || lead.contacts?.[0]?.phone || "");
       setEmail(lead.email || lead.contacts?.[0]?.email || "");
-      setGstin("");
+      setGstin(lead.gst_no || (lead as any).gstin || "");
       setShowKindAttn(true);
       setShowCustomerRef(true);
       setShowCell(true);
@@ -1759,101 +1778,11 @@ export function QuotationFormModal({
       isMessageCustomizedRef.current = false;
       userClearedMessageRef.current = false;
     }
-  }, [open, quotation, lead, autoNextRefNo, authUser]);
+  }, [open, effectiveQuotation, lead, autoNextRefNo, authUser]);
 
-  // Recheck parent lead changes when opening in Update mode & sync latest lead data
+  // Backfill empty HSN/SKU and description from product master once loaded (only for newly created quotes, never overwrite existing quotation items)
   useEffect(() => {
-    /* eslint-disable react-hooks/set-state-in-effect */
-    if (!open || !isEditing || !quotation || !resolvedLead) {
-      if (!open) setSyncedLeadSections([]);
-      return;
-    }
-
-    const changed: string[] = [];
-
-    // 1. Customer / Party & Address sync
-    const leadPartyId =
-      (resolvedLead.party_id && typeof resolvedLead.party_id === "object"
-        ? (resolvedLead.party_id as any)._id
-        : typeof resolvedLead.party_id === "string"
-          ? resolvedLead.party_id
-          : "") || "";
-    const leadOrg =
-      resolvedLead.company_name ||
-      resolvedLead.party_id?.party_name ||
-      `M/s. ${resolvedLead.name || "Customer"}`.trim();
-    const leadAttn = resolvedLead.name || resolvedLead.contacts?.[0]?.name || "";
-    const leadPhone = resolvedLead.phone || resolvedLead.contacts?.[0]?.phone || "";
-    const leadCell = resolvedLead.alternate_phone || resolvedLead.phone || resolvedLead.contacts?.[0]?.phone || "";
-    const leadEmail = resolvedLead.email || resolvedLead.contacts?.[0]?.email || "";
-    const leadAddr =
-      resolvedLead.billing_address?.address_line_1 ||
-      resolvedLead.party_id?.billing_address?.address_line_1 ||
-      "";
-    const leadCity = resolvedLead.billing_address?.city || resolvedLead.party_id?.district || "";
-    const leadState = resolvedLead.billing_address?.state || resolvedLead.party_id?.state || "";
-    const leadPincode = resolvedLead.billing_address?.pincode || "";
-
-    if (
-      leadPartyId !== String(quotation.party_id || "") ||
-      leadOrg !== String(quotation.customer_name || "") ||
-      leadAttn !== String(quotation.kind_attn || "") ||
-      leadPhone !== String(quotation.phone || "") ||
-      leadEmail !== String(quotation.email || "") ||
-      leadAddr !== String(quotation.address?.address_line_1 || "") ||
-      leadCity !== String(quotation.address?.city || "") ||
-      leadState !== String(quotation.address?.state || "") ||
-      leadPincode !== String(quotation.address?.pincode || "")
-    ) {
-      setSelectedPartyId(leadPartyId);
-      setCustomerName(leadOrg);
-      setKindAttn(leadAttn);
-      setPhone(leadPhone);
-      setCell(leadCell);
-      setEmail(leadEmail);
-      setAddressLine(leadAddr);
-      setCity(leadCity);
-      setState(leadState);
-      setPincode(leadPincode);
-      changed.push("Customer & Address");
-    }
-
-    // 3. Primary & Secondary Sales Representatives sync
-    const { primary: leadPrimary, secondary: leadSecondary } = splitLeadAssignees(resolvedLead as any);
-    const leadPrimaryId = leadPrimary?._id ? String(leadPrimary._id) : "";
-    const qPrimaryId =
-      typeof (quotation as any).sales_person_user === "object" && (quotation as any).sales_person_user !== null
-        ? String(((quotation as any).sales_person_user as any)?._id || "")
-        : String((quotation as any).sales_person_user || "");
-    const leadSecIds = leadSecondary.map((u) => String(u._id)).sort().join(",");
-    const qSecIds = (quotation.secondary_sales_persons || [])
-      .map((s) =>
-        typeof s.user === "object" && s.user !== null ? String((s.user as any)?._id || "") : String(s.user || "")
-      )
-      .filter(Boolean)
-      .sort()
-      .join(",");
-
-    if (leadPrimaryId !== qPrimaryId || leadSecIds !== qSecIds) {
-      applyLeadSalesPersons(resolvedLead);
-      changed.push("Sales Representatives");
-    }
-
-    // 4. Departments sync
-    const leadDepts = getLeadDepartments(resolvedLead as any);
-    const quoteDepts = getLeadDepartments(quotation as any);
-    if (leadDepts.length > 0 && leadDepts.slice().sort().join(",") !== quoteDepts.slice().sort().join(",")) {
-      setSelectedDepartments(leadDepts);
-      changed.push("Departments");
-    }
-
-    setSyncedLeadSections(changed);
-    /* eslint-enable react-hooks/set-state-in-effect */
-  }, [open, isEditing, quotation, resolvedLead]);
-
-  // Backfill empty HSN/SKU and description from product master once loaded
-  useEffect(() => {
-    if (!open || productMasterList.length === 0) return;
+    if (!open || isEditing || productMasterList.length === 0) return;
     /* eslint-disable react-hooks/set-state-in-effect */
     setItems((prev) => {
       let updated = false;
@@ -1872,7 +1801,7 @@ export function QuotationFormModal({
       return updated ? next : prev;
     });
     /* eslint-enable react-hooks/set-state-in-effect */
-  }, [open, productMasterList]);
+  }, [open, isEditing, productMasterList]);
 
   const handleSyncFromLead = async () => {
     if (!effectiveLeadId) return;
@@ -2020,23 +1949,23 @@ export function QuotationFormModal({
 
   // If editing an existing quote that didn't have branch_id explicitly set, match branch by code, gstin, or fallback to head office
   useEffect(() => {
-    if (quotation && !selectedBranchId && branches.length > 0 && open) {
-      const qAny = quotation as any;
+    if (effectiveQuotation && !selectedBranchId && branches.length > 0 && open) {
+      const qAny = effectiveQuotation as any;
       const match =
         branches.find((b) => b.branch_code && b.branch_code === qAny.branch_code) ||
-        branches.find((b) => b.taxation?.gstin && b.taxation.gstin === quotation.company_gstin) ||
+        branches.find((b) => b.taxation?.gstin && b.taxation.gstin === effectiveQuotation.company_gstin) ||
         branches.find((b) => b.is_head_office) ||
         branches[0];
       if (match) {
         setSelectedBranchId(match._id);
-        if (!companyName) setCompanyName(quotation.company_name || match.branch_name);
-        if (!companyRegdAddress) setCompanyRegdAddress(quotation.company_regd_address || formatBranchAddress(match));
-        if (!companyPhone) setCompanyPhone(quotation.company_phone || match.contact?.phone || "");
-        if (!companyEmail) setCompanyEmail(quotation.company_email || match.contact?.email || "");
-        if (!companyGstin) setCompanyGstin(quotation.company_gstin || match.taxation?.gstin || "");
+        if (!companyName && !effectiveQuotation.company_name) setCompanyName(match.branch_name);
+        if (!companyRegdAddress && !effectiveQuotation.company_regd_address) setCompanyRegdAddress(formatBranchAddress(match));
+        if (!companyPhone && !effectiveQuotation.company_phone) setCompanyPhone(match.contact?.phone || "");
+        if (!companyEmail && !effectiveQuotation.company_email) setCompanyEmail(match.contact?.email || "");
+        if (!companyGstin && !effectiveQuotation.company_gstin) setCompanyGstin(match.taxation?.gstin || "");
       }
     }
-  }, [quotation, selectedBranchId, branches, open]);
+  }, [effectiveQuotation, selectedBranchId, branches, open]);
 
   const handleSelectAdminUser = (userId: string) => {
     if (!userId) {
@@ -2495,8 +2424,20 @@ export function QuotationFormModal({
   };
 
   // Form Submit
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+
+    // Guard: Never initiate save while navigating intermediate steps (Steps 1-3).
+    // Advancing through the wizard should safely take the user to the final review tab (Step 4).
+    if (currentStep < 4) {
+      handleStepChange((currentStep + 1) as 1 | 2 | 3 | 4);
+      return;
+    }
+
+    // Debounce guard against rapid clicks when transitioning into Step 4
+    if (Date.now() - stepTransitionTimeRef.current < 400) {
+      return;
+    }
 
     if (!canManageQuotations(authUser)) {
       toast.error("Only admin, manager, and coordinator are allowed to create or edit quotations");
@@ -2509,33 +2450,53 @@ export function QuotationFormModal({
     }
 
     if (!customerName.trim()) {
-      toast.error("Customer name is required");
+      handleStepChange(1);
+      toast.error("Customer name is required (Step 1)");
+      return;
+    }
+
+    if (items.length === 0) {
+      handleStepChange(2);
+      toast.error("Please add at least one line item (Step 2)");
       return;
     }
 
     if (items.some((i) => !i.product_name.trim())) {
-      toast.error("All line items must have a product name");
+      handleStepChange(2);
+      toast.error("All line items must have a product name (Step 2)");
       return;
     }
 
     if (items.some((i) => !isValidQuotationLineQuantity(parseQuotationLineQuantity(i.quantity, NaN)))) {
-      toast.error("Each line needs a non-zero quantity (use negative qty for returns or replacements)");
+      handleStepChange(2);
+      toast.error("Each line needs a non-zero quantity (Step 2)");
       return;
     }
 
     if (!signatoryName.trim()) {
-      toast.error("Please select an authorized signatory from the signatory dropdown");
+      handleStepChange(3);
+      toast.error("Please select an authorized signatory from the signatory dropdown (Step 3)");
       return;
     }
 
     if (selectedDepartments.length === 0) {
-      toast.error("Please select at least one department for internal purpose");
+      handleStepChange(3);
+      toast.error("Please select at least one department for internal purpose (Step 3)");
       return;
     }
 
     const cleanedTerms = terms.map((t) => t.trim()).filter(Boolean);
 
+    const targetLeadId =
+      selectedLeadId ||
+      lead?._id ||
+      (typeof effectiveQuotation?.lead === "object" && effectiveQuotation.lead !== null
+        ? effectiveQuotation.lead._id
+        : (effectiveQuotation?.lead as string)) ||
+      "";
+
     const payload: CreateQuotationPayload = {
+      lead: targetLeadId || undefined,
       ref_no: refNo.trim() || undefined,
       customer_ref: customerRef.trim() || undefined,
       show_customer_ref: showCustomerRef,
@@ -2568,7 +2529,7 @@ export function QuotationFormModal({
         hsn_code: i.hsn_code.trim() || "",
         quantity: parseQuotationLineQuantity(i.quantity, 1),
         unit: i.unit.trim() || "Nos",
-        mrp: i.mrp != null ? Number(i.mrp) : resolveProductMasterFields(i.product, i.product_name).mrp,
+        mrp: i.mrp != null ? Number(i.mrp) : undefined,
         rate: Number(i.rate) || 0,
         discount_percent: Number(i.discount_percent) || 0,
         discount_amount: Number(i.discount_amount) || 0,
@@ -2613,29 +2574,44 @@ export function QuotationFormModal({
       amount_in_words: calculations.amount_in_words || numberToIndianWords(calculations.grandTotal),
     };
 
+    setPendingPayload(payload);
+    setConfirmModalOpen(true);
+  };
+
+  const handleConfirmSubmit = async () => {
+    if (!pendingPayload) return;
+
     const targetLeadId =
       selectedLeadId ||
       lead?._id ||
-      (typeof quotation?.lead === "object" && quotation.lead !== null
-        ? quotation.lead._id
-        : (quotation?.lead as string)) ||
+      (typeof effectiveQuotation?.lead === "object" && effectiveQuotation.lead !== null
+        ? effectiveQuotation.lead._id
+        : (effectiveQuotation?.lead as string)) ||
       "";
 
     try {
-      if (isEditing && quotation?._id) {
+      if (isEditing && effectiveQuotation?._id) {
         const res = await updateQuotation({
-          quotationId: quotation._id,
+          quotationId: effectiveQuotation._id,
           leadId: targetLeadId || undefined,
-          body: payload,
+          body: {
+            ...pendingPayload,
+            lead: targetLeadId || undefined,
+          },
         }).unwrap();
         toast.success(`Quotation ${res.quotation_no} updated successfully`);
+        setConfirmModalOpen(false);
         onSuccess?.(res);
       } else {
         const res = await createQuotation({
           leadId: targetLeadId || undefined,
-          body: payload,
+          body: {
+            ...pendingPayload,
+            lead: targetLeadId || undefined,
+          },
         }).unwrap();
         toast.success(`Quotation ${res.quotation_no} created successfully`);
+        setConfirmModalOpen(false);
         onSuccess?.(res);
       }
       onClose();
@@ -2744,7 +2720,7 @@ export function QuotationFormModal({
                   <React.Fragment key={step.id}>
                     <button
                       type="button"
-                      onClick={() => setCurrentStep(step.id)}
+                      onClick={() => handleStepChange(step.id)}
                       className={`inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold transition cursor-pointer ${isActive
                         ? "bg-primary text-white shadow-sm"
                         : isCompleted
@@ -4899,7 +4875,7 @@ export function QuotationFormModal({
               {currentStep > 1 && (
                 <button
                   type="button"
-                  onClick={() => setCurrentStep((s) => (s > 1 ? ((s - 1) as 1 | 2 | 3 | 4) : s))}
+                  onClick={() => handleStepChange((currentStep - 1) as 1 | 2 | 3 | 4)}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/10 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700 cursor-pointer"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
@@ -4909,10 +4885,10 @@ export function QuotationFormModal({
               {currentStep < 4 ? (
                 <button
                   type="button"
-                  onClick={() => setCurrentStep((s) => (s < 4 ? ((s + 1) as 1 | 2 | 3 | 4) : s))}
+                  onClick={() => handleStepChange((currentStep + 1) as 1 | 2 | 3 | 4)}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-primary-hover cursor-pointer"
                 >
-                  Next
+                  <span>Next</span>
                   <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               ) : (
@@ -4920,15 +4896,18 @@ export function QuotationFormModal({
                   type="submit"
                   disabled={isCreating || isUpdating || !canManageQuotations(authUser)}
                   title={!canManageQuotations(authUser) ? "Only admin, manager, and coordinator are allowed to create quotations" : undefined}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-5 py-2 text-xs font-bold text-white shadow-sm transition hover:bg-primary-hover disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                  className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-6 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
-                  {isCreating || isUpdating
-                    ? "Saving..."
-                    : isEditing
-                      ? "Update Quotation"
-                      : isCopyMode
-                        ? "Create Copied Quotation"
-                        : "Generate Quotation"}
+                  <CheckCircle2 className="h-4 w-4" />
+                  <span>
+                    {isCreating || isUpdating
+                      ? "Saving..."
+                      : isEditing
+                        ? "Update Quotation"
+                        : isCopyMode
+                          ? "Create Copied Quotation"
+                          : "Generate Quotation"}
+                  </span>
                 </button>
               )}
             </div>
@@ -5098,6 +5077,108 @@ export function QuotationFormModal({
           isOpen={Boolean(previewingCatalogDoc)}
           onClose={() => setPreviewingCatalogDoc(null)}
         />
+      )}
+
+      {/* Confirmation Modal before Final Save / Update */}
+      {confirmModalOpen && pendingPayload && (
+        <div className="fixed inset-0 z-[150] flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
+          <div className="w-full max-w-lg rounded-2xl bg-white p-5 shadow-2xl dark:border dark:border-white/10 dark:bg-slate-900 animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3 dark:border-white/10">
+              <div className="flex items-center gap-2">
+                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                  <FileText className="h-5 w-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-900 dark:text-white">
+                    {isEditing
+                      ? `Confirm Update to Quotation ${effectiveQuotation?.quotation_no || ""}`
+                      : isCopyMode
+                        ? "Confirm Copied Quotation"
+                        : "Confirm Quotation Creation"}
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Please review quotation proposal summary before submitting.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmModalOpen(false)}
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="my-4 space-y-3 text-xs">
+              <div className="rounded-xl border border-slate-100 bg-slate-50/70 p-3 dark:border-white/5 dark:bg-slate-800/40">
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <span className="text-slate-400">Proposal Subject:</span>
+                    <p className="font-semibold text-slate-800 dark:text-slate-200 truncate">{subject || "—"}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Customer / Organization:</span>
+                    <p className="font-semibold text-slate-800 dark:text-slate-200">{customerName || "—"}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Kind Attention:</span>
+                    <p className="font-semibold text-slate-800 dark:text-slate-200">{kindAttn || "—"}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Quotation Ref No:</span>
+                    <p className="font-mono font-semibold text-slate-800 dark:text-slate-200">{refNo || "—"}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Total Items:</span>
+                    <p className="font-semibold text-slate-800 dark:text-slate-200">{items.length} Line Item{items.length === 1 ? "" : "s"}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Grand Total:</span>
+                    <p className="text-sm font-bold text-primary">{formatCurrencyINR(calculations.grandTotal)}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Authorized Signatory:</span>
+                    <p className="font-semibold text-slate-800 dark:text-slate-200">{signatoryName || "—"}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Sales Representative:</span>
+                    <p className="font-semibold text-slate-800 dark:text-slate-200">{salesPersonName || "—"}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Validity:</span>
+                    <p className="font-semibold text-slate-800 dark:text-slate-200">{validityDays} Days {validityEndDate ? `(until ${validityEndDate})` : ""}</p>
+                  </div>
+                  <div>
+                    <span className="text-slate-400">Department:</span>
+                    <p className="font-semibold text-slate-800 dark:text-slate-200">{selectedDepartments.join(", ") || "—"}</p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-slate-100 pt-3 dark:border-white/10">
+              <button
+                type="button"
+                disabled={isCreating || isUpdating}
+                onClick={() => setConfirmModalOpen(false)}
+                className="rounded-lg border border-slate-200 px-3.5 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-white/10 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isCreating || isUpdating}
+                onClick={handleConfirmSubmit}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-primary-hover disabled:opacity-50 cursor-pointer"
+              >
+                {(isCreating || isUpdating) && <span className="h-3.5 w-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />}
+                <Check className="h-3.5 w-3.5" />
+                <span>{isEditing ? "Confirm & Update Quotation" : "Confirm & Create Quotation"}</span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
     </div>

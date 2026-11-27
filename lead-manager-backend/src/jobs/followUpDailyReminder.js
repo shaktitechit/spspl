@@ -15,6 +15,7 @@ const {
   resolveFollowUpOwnerUserId,
   resolveFollowUpAllUserIds,
 } = require('../utils/followUpSalesRep');
+const { getCompanyInfo } = require('../services/authService');
 
 const CLOSED_LEAD_STATUSES = new Set(['won', 'lost', 'converted']);
 const CLOSED_QUOTATION_STATUSES = new Set(['accepted', 'rejected', 'expired']);
@@ -210,7 +211,7 @@ function buildEmailSubject({ isOverdue, count, dateLabel, followUps }) {
   return truncateSubject(`${prefix}: ${snippets.slice(0, 3).join('; ')}${snippets.length > 3 ? '…' : ''} · ${dateLabel}`);
 }
 
-function buildFollowUpsRows(followUps, { timeZone, includeDate }) {
+function buildFollowUpsRows(followUps, { timeZone, includeDate, companyName = '' }) {
   return followUps
     .map((fu, idx) => {
       const isQuote = Boolean(fu.quotation);
@@ -228,11 +229,12 @@ function buildFollowUpsRows(followUps, { timeZone, includeDate }) {
 
       const phone = contactPhone(fu);
       const cleanPhone = phone.replace(/[^0-9]/g, '');
+      const companySuffix = companyName ? ` with ${companyName}` : '';
       const whatsappUrl = cleanPhone
         ? `https://wa.me/${cleanPhone.startsWith('91') ? cleanPhone : `91${cleanPhone}`}?text=${encodeURIComponent(
             isQuote
-              ? `Hello, following up on our proposal #${fu.quotation.quotation_no} from Shakti Enterprises.`
-              : `Hello, following up regarding your requirement with Shakti Enterprises.`
+              ? `Hello, following up on our proposal #${fu.quotation.quotation_no}${companyName ? ` from ${companyName}` : ''}.`
+              : `Hello, following up regarding your requirement${companySuffix}.`
           )}`
         : '';
 
@@ -359,6 +361,15 @@ async function sendGroupedDigest({
 }) {
   const { LeadFollowUp, User, FollowUpDigestLog, FollowUpReminderLog } = getModels();
 
+  const companyInfo = await getCompanyInfo();
+  const companyName = (
+    companyInfo?.trade_name ||
+    companyInfo?.legal_name ||
+    companyInfo?.company_name ||
+    process.env.COMPANY_NAME ||
+    ''
+  ).trim();
+
   const now = new Date();
   const digestDate = ymdInTz(now, timeZone);
   const dateLabel = new Intl.DateTimeFormat('en-IN', {
@@ -451,6 +462,7 @@ async function sendGroupedDigest({
     const followUpsRows = buildFollowUpsRows(followUps, {
       timeZone,
       includeDate: includeDateInLines || isOverdue,
+      companyName,
     });
 
     try {

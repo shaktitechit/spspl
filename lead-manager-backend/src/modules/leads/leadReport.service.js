@@ -8,6 +8,10 @@ const mongoose = require('mongoose');
 const { getModels } = require('../../data/mongoRegistry');
 const { isLeadAdmin, isLeadManager, isLeadCoordinator, isLeadExecutive } = require('./lead.service');
 const { getVisibleLeadUserIds } = require('../team/teamVisibility.service');
+const {
+  resolveSalesRepFromFollowUp,
+  resolveFollowUpOwnerUserId,
+} = require('../../utils/followUpSalesRep');
 
 function toObjectId(id) {
   if (!id) return null;
@@ -207,19 +211,9 @@ async function getDashboardStats(query = {}, user) {
   const q = await buildLeadReportFilter(query, user);
 
   const now = new Date();
-  const parts = Object.fromEntries(
-    new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Asia/Kolkata',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    })
-      .formatToParts(now)
-      .map((p) => [p.type, p.value])
-  );
-  const [y, m, d] = [Number(parts.year), Number(parts.month), Number(parts.day)];
-  const startOfToday = new Date(Date.UTC(y, m - 1, d, 0, 0, 0));
-  const endOfToday = new Date(Date.UTC(y, m - 1, d, 23, 59, 59, 999));
+  const todayYmd = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(now);
+  const startOfToday = new Date(`${todayYmd}T00:00:00.000+05:30`);
+  const endOfToday = new Date(`${todayYmd}T23:59:59.999+05:30`);
 
   const allLeads = await Lead.find(q)
     .select('status estimated_value products.quantity next_follow_up_at lead_no company_name name department departments assigned_to')
@@ -236,6 +230,8 @@ async function getDashboardStats(query = {}, user) {
   let convertedLeads = 0;
   let followUpsToday = 0;
   let overdueFollowUps = 0;
+  let myFollowUpsToday = 0;
+  let myOverdueFollowUps = 0;
   let totalPipelineValue = 0;
   let totalWonValue = 0;
   let totalPipelineQuantity = 0;
@@ -297,21 +293,51 @@ async function getDashboardStats(query = {}, user) {
     .map((l) => l._id);
 
   if (activeLeadIds.length > 0) {
+    const isExec = isLeadExecutive(user);
+    const userIdStr = user?._id ? String(user._id) : '';
     const pendingFollowUps = await LeadFollowUp.find({
       deletedAt: null,
-      status: 'pending',
+      status: { $nin: ['completed', 'cancelled'] },
       quotation: null,
       lead: { $in: activeLeadIds },
       follow_up_date: { $lte: endOfToday },
     })
-      .select('follow_up_date')
+      .populate({
+        path: 'lead',
+        select: 'assigned_to assigned_users created_by',
+      })
+      .populate({
+        path: 'quotation',
+        select: 'sales_person_user created_by',
+      })
       .lean();
 
     for (const fu of pendingFollowUps) {
-      const followUpDate = new Date(fu.follow_up_date);
-      if (followUpDate < startOfToday) {
+      const ownerId = resolveFollowUpOwnerUserId(fu);
+      const isMy = Boolean(userIdStr && ownerId === userIdStr);
+
+      const fDate = new Date(fu.follow_up_date);
+      const itemYmd = !isNaN(fDate.getTime())
+        ? new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(fDate)
+        : '';
+
+      if (isMy) {
+        if (itemYmd && itemYmd < todayYmd) {
+          myOverdueFollowUps++;
+        } else if (itemYmd && itemYmd === todayYmd) {
+          myFollowUpsToday++;
+        }
+      }
+
+      if (isExec && userIdStr) {
+        if (ownerId !== userIdStr) continue;
+      }
+      if (query.assigned_to && query.assigned_to !== 'all') {
+        if (ownerId !== String(query.assigned_to)) continue;
+      }
+      if (itemYmd && itemYmd < todayYmd) {
         overdueFollowUps++;
-      } else if (followUpDate <= endOfToday) {
+      } else if (itemYmd && itemYmd === todayYmd) {
         followUpsToday++;
       }
     }
@@ -350,6 +376,8 @@ async function getDashboardStats(query = {}, user) {
     qualifiedLeads,
     followUpsToday,
     overdueFollowUps,
+    myFollowUpsToday,
+    myOverdueFollowUps,
     totalPipelineValue,
     totalWonValue,
     totalPipelineQuantity,
@@ -919,9 +947,11 @@ async function getLeadSourcePerformance(query = {}, user) {
 async function getFollowUpAnalyticsReport(query = {}, user) {
   const { LeadFollowUp } = getModels();
 
+  const timeZone = query.tz || 'Asia/Kolkata';
   const now = new Date();
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
-  const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+  const todayYmd = new Intl.DateTimeFormat('en-CA', { timeZone }).format(now);
+  const startOfToday = new Date(`${todayYmd}T00:00:00.000+05:30`);
+  const endOfToday = new Date(`${todayYmd}T23:59:59.999+05:30`);
 
   const q = { deletedAt: null };
 
@@ -931,11 +961,17 @@ async function getFollowUpAnalyticsReport(query = {}, user) {
     const fromStr = query.from_date || query.from;
     const toStr = query.to_date || query.to;
     if (fromStr) {
-      const fromDate = new Date(`${fromStr}T00:00:00.000Z`);
+      const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(String(fromStr).trim());
+      const fromDate = isDateOnly
+        ? new Date(`${String(fromStr).trim()}T00:00:00.000+05:30`)
+        : new Date(fromStr);
       if (!isNaN(fromDate.getTime())) q.follow_up_date.$gte = fromDate;
     }
     if (toStr) {
-      const toDate = new Date(`${toStr}T23:59:59.999Z`);
+      const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(String(toStr).trim());
+      const toDate = isDateOnly
+        ? new Date(`${String(toStr).trim()}T23:59:59.999+05:30`)
+        : new Date(toStr);
       if (!isNaN(toDate.getTime())) q.follow_up_date.$lte = toDate;
     }
   } else if (query.period) {
@@ -943,23 +979,54 @@ async function getFollowUpAnalyticsReport(query = {}, user) {
     if (p === 'today') {
       q.follow_up_date = { $gte: startOfToday, $lte: endOfToday };
     } else if (p === 'this_week') {
-      const dayOfWeek = now.getDay();
-      const firstDay = new Date(now);
-      firstDay.setDate(now.getDate() - dayOfWeek);
-      firstDay.setHours(0, 0, 0, 0);
-      const lastDay = new Date(firstDay);
-      lastDay.setDate(firstDay.getDate() + 6);
-      lastDay.setHours(23, 59, 59, 999);
-      q.follow_up_date = { $gte: firstDay, $lte: lastDay };
+      const dayOfWeekStr = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short' }).format(now);
+      const daysMap = { Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6, Sun: 0 };
+      const dow = daysMap[dayOfWeekStr] ?? now.getDay();
+      const diffToMonday = dow === 0 ? -6 : 1 - dow;
+      const monDate = new Date(`${todayYmd}T00:00:00.000+05:30`);
+      monDate.setDate(monDate.getDate() + diffToMonday);
+      const sunDate = new Date(monDate);
+      sunDate.setDate(sunDate.getDate() + 6);
+      sunDate.setHours(23, 59, 59, 999);
+      q.follow_up_date = { $gte: monDate, $lte: sunDate };
     } else if (p === 'this_month') {
-      const firstDay = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
-      const lastDay = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
-      q.follow_up_date = { $gte: firstDay, $lte: lastDay };
+      const parts = Object.fromEntries(
+        new Intl.DateTimeFormat('en-CA', {
+          timeZone,
+          year: 'numeric',
+          month: '2-digit',
+        })
+          .formatToParts(now)
+          .map((pt) => [pt.type, pt.value])
+      );
+      const curYear = Number(parts.year);
+      const curMonth = Number(parts.month);
+      const startOfMonth = new Date(`${curYear}-${String(curMonth).padStart(2, '0')}-01T00:00:00.000+05:30`);
+      const nextYear = curMonth === 12 ? curYear + 1 : curYear;
+      const nextMonth = curMonth === 12 ? 1 : curMonth + 1;
+      const startOfNextMonth = new Date(`${nextYear}-${String(nextMonth).padStart(2, '0')}-01T00:00:00.000+05:30`);
+      const endOfMonth = new Date(startOfNextMonth.getTime() - 1);
+      q.follow_up_date = { $gte: startOfMonth, $lte: endOfMonth };
     } else if (p === 'this_quarter') {
-      const currentQuarter = Math.floor(now.getMonth() / 3);
-      const firstDay = new Date(now.getFullYear(), currentQuarter * 3, 1, 0, 0, 0, 0);
-      const lastDay = new Date(now.getFullYear(), currentQuarter * 3 + 3, 0, 23, 59, 59, 999);
-      q.follow_up_date = { $gte: firstDay, $lte: lastDay };
+      const parts = Object.fromEntries(
+        new Intl.DateTimeFormat('en-CA', {
+          timeZone,
+          year: 'numeric',
+          month: '2-digit',
+        })
+          .formatToParts(now)
+          .map((pt) => [pt.type, pt.value])
+      );
+      const curYear = Number(parts.year);
+      const curMonth = Number(parts.month) - 1;
+      const qStartMonth = Math.floor(curMonth / 3) * 3 + 1;
+      const qEndMonth = qStartMonth + 2;
+      const startOfQuarter = new Date(`${curYear}-${String(qStartMonth).padStart(2, '0')}-01T00:00:00.000+05:30`);
+      const qNextYear = qEndMonth === 12 ? curYear + 1 : curYear;
+      const qNextMonth = qEndMonth === 12 ? 1 : qEndMonth + 1;
+      const startOfAfterQuarter = new Date(`${qNextYear}-${String(qNextMonth).padStart(2, '0')}-01T00:00:00.000+05:30`);
+      const endOfQuarter = new Date(startOfAfterQuarter.getTime() - 1);
+      q.follow_up_date = { $gte: startOfQuarter, $lte: endOfQuarter };
     }
   }
 
@@ -984,22 +1051,8 @@ async function getFollowUpAnalyticsReport(query = {}, user) {
   teamSet.add(userIdStr);
 
   function followUpMatchesRepUser(fu, targetUserId) {
-    const leadAssignee = fu.lead?.assigned_to?._id
-      ? String(fu.lead.assigned_to._id)
-      : fu.lead?.assigned_to
-        ? String(fu.lead.assigned_to)
-        : null;
-    const inAssignedUsers = Array.isArray(fu.lead?.assigned_users) && fu.lead.assigned_users.some((u) => String(u?._id || u) === targetUserId);
-    const qRep = fu.quotation?.sales_person_user?._id
-      ? String(fu.quotation.sales_person_user._id)
-      : fu.quotation?.sales_person_user
-        ? String(fu.quotation.sales_person_user)
-        : null;
-    return (
-      leadAssignee === targetUserId ||
-      inAssignedUsers ||
-      qRep === targetUserId
-    );
+    const ownerId = resolveFollowUpOwnerUserId(fu);
+    return ownerId === String(targetUserId);
   }
 
   // Executives do NOT have quotation access - strictly filter to Leads follow-ups
@@ -1053,44 +1106,23 @@ async function getFollowUpAnalyticsReport(query = {}, user) {
 
   if (!isAdmin) {
     if (isMgr || isCoord) {
-      // Manager / Coordinator: own + reporting downline (by assigned OR created)
+      // Manager / Coordinator: own + reporting downline (by primary assignee / owner)
       filtered = rows.filter((fu) => {
-        if (fu.quotation) {
-          const qCreator = fu.quotation?.created_by?._id ? String(fu.quotation.created_by._id) : (fu.quotation?.created_by ? String(fu.quotation.created_by) : null);
-          const qRep = fu.quotation?.sales_person_user?._id ? String(fu.quotation.sales_person_user._id) : (fu.quotation?.sales_person_user ? String(fu.quotation.sales_person_user) : null);
-          const fuCreator = fu.created_by?._id ? String(fu.created_by._id) : (fu.created_by ? String(fu.created_by) : null);
-          return teamSet.has(qCreator) || teamSet.has(qRep) || teamSet.has(fuCreator);
-        }
-        if (fu.lead) {
-          const leadAssignee = fu.lead?.assigned_to?._id ? String(fu.lead.assigned_to._id) : (fu.lead?.assigned_to ? String(fu.lead.assigned_to) : null);
-          const inAssignedUsers = Array.isArray(fu.lead?.assigned_users) && fu.lead.assigned_users.some((u) => teamSet.has(String(u?._id || u)));
-          const leadCreator = fu.lead?.created_by?._id ? String(fu.lead.created_by._id) : (fu.lead?.created_by ? String(fu.lead.created_by) : null);
-          const fuCreator = fu.created_by?._id ? String(fu.created_by._id) : (fu.created_by ? String(fu.created_by) : null);
-          return teamSet.has(leadAssignee) || inAssignedUsers || teamSet.has(leadCreator) || teamSet.has(fuCreator);
-        }
-        return false;
+        const ownerId = resolveFollowUpOwnerUserId(fu);
+        return ownerId && teamSet.has(ownerId);
       });
     } else {
-      // Executive: strictly see follow-ups where assigned or created
+      // Executive: strictly see follow-ups where assigned or created (if unassigned)
       filtered = rows.filter((fu) => {
-        if (fu.quotation) {
-          const qRep = fu.quotation?.sales_person_user?._id ? String(fu.quotation.sales_person_user._id) : (fu.quotation?.sales_person_user ? String(fu.quotation.sales_person_user) : null);
-          const qCreator = fu.quotation?.created_by?._id ? String(fu.quotation.created_by._id) : (fu.quotation?.created_by ? String(fu.quotation.created_by) : null);
-          const fuCreator = fu.created_by?._id ? String(fu.created_by._id) : (fu.created_by ? String(fu.created_by) : null);
-          return qRep === userIdStr || qCreator === userIdStr || fuCreator === userIdStr;
-        }
-        const leadAssignee = fu.lead?.assigned_to?._id ? String(fu.lead.assigned_to._id) : (fu.lead?.assigned_to ? String(fu.lead.assigned_to) : null);
-        const inAssignedUsers = Array.isArray(fu.lead?.assigned_users) && fu.lead.assigned_users.some((u) => String(u?._id || u) === userIdStr);
-        const leadCreator = fu.lead?.created_by?._id ? String(fu.lead.created_by._id) : (fu.lead?.created_by ? String(fu.lead.created_by) : null);
-        const fuCreator = fu.created_by?._id ? String(fu.created_by._id) : (fu.created_by ? String(fu.created_by) : null);
-        return leadAssignee === userIdStr || inAssignedUsers || leadCreator === userIdStr || fuCreator === userIdStr;
+        const ownerId = resolveFollowUpOwnerUserId(fu);
+        return ownerId === userIdStr;
       });
     }
   }
 
   // View Scope: "mine" vs "team"
   if (scope === 'mine' || scope === 'me') {
-    filtered = filtered.filter((fu) => followUpMatchesRepUser(fu, userIdStr) || followUpMatchesCreatorUser(fu, userIdStr));
+    filtered = filtered.filter((fu) => resolveFollowUpOwnerUserId(fu) === userIdStr);
   }
 
   // Filter by assigned_to
@@ -1135,9 +1167,12 @@ async function getFollowUpAnalyticsReport(query = {}, user) {
 
   for (const item of filtered) {
     const fDate = new Date(item.follow_up_date);
-    const isPast = fDate < startOfToday;
-    const isToday = fDate >= startOfToday && fDate <= endOfToday;
-    const isFuture = fDate > endOfToday;
+    const itemYmd = !isNaN(fDate.getTime())
+      ? new Intl.DateTimeFormat('en-CA', { timeZone }).format(fDate)
+      : '';
+    const isPast = Boolean(itemYmd && itemYmd < todayYmd);
+    const isToday = Boolean(itemYmd && itemYmd === todayYmd);
+    const isFuture = Boolean(itemYmd && itemYmd > todayYmd);
 
     if (item.quotation) {
       quotationFollowupsCount++;
@@ -1149,7 +1184,7 @@ async function getFollowUpAnalyticsReport(query = {}, user) {
       completedCount++;
       if (item.completed_at) {
         const cDate = new Date(item.completed_at);
-        const dueLimit = new Date(fDate.getFullYear(), fDate.getMonth(), fDate.getDate(), 23, 59, 59, 999);
+        const dueLimit = new Date(`${itemYmd}T23:59:59.999+05:30`);
         if (cDate <= dueLimit) {
           onTimeCompletedCount++;
         }
@@ -1184,13 +1219,15 @@ async function getFollowUpAnalyticsReport(query = {}, user) {
       if (isPast) channelMap[cType].overdue++;
     }
 
-    // Rep stats — lead assignee or quotation sales rep first
+    // Rep stats — lead primary assignee or quotation sales rep first
+    const repName = resolveSalesRepFromFollowUp(item);
+    const ownerId = resolveFollowUpOwnerUserId(item);
     const repUser =
       item.lead?.assigned_to ||
       item.quotation?.sales_person_user ||
+      (Array.isArray(item.lead?.assigned_users) && item.lead.assigned_users[0]) ||
       item.created_by;
-    const repId = repUser?._id ? String(repUser._id) : 'unassigned';
-    const repName = repUser?.name || 'Unassigned';
+    const repId = ownerId || (repUser?._id ? String(repUser._id) : 'unassigned');
     const repEmail = repUser?.email || '—';
     const repDept = repUser?.department || 'Sales';
 
@@ -1280,8 +1317,12 @@ async function getFollowUpAnalyticsReport(query = {}, user) {
 
   // Build flattened detailed records
   const detailedRecords = filtered.map((fu) => {
-    const isPast = new Date(fu.follow_up_date) < startOfToday;
-    const isDueToday = new Date(fu.follow_up_date) >= startOfToday && new Date(fu.follow_up_date) <= endOfToday;
+    const fDate = new Date(fu.follow_up_date);
+    const itemYmd = !isNaN(fDate.getTime())
+      ? new Intl.DateTimeFormat('en-CA', { timeZone }).format(fDate)
+      : '';
+    const isPast = Boolean(itemYmd && itemYmd < todayYmd);
+    const isDueToday = Boolean(itemYmd && itemYmd === todayYmd);
     const isQuotation = Boolean(fu.quotation);
 
     const leadObj = fu.lead;
@@ -1304,7 +1345,7 @@ async function getFollowUpAnalyticsReport(query = {}, user) {
     const email = quoteObj?.email || leadObj?.email || (typeof leadObj?.party_id === 'object' ? leadObj.party_id?.email : '') || '—';
     const city = (typeof leadObj?.party_id === 'object' ? leadObj.party_id?.district : '') || '—';
 
-    const repName = fu.created_by?.name || leadObj?.assigned_to?.name || quoteObj?.sales_person_name || 'Unassigned';
+    const repName = resolveSalesRepFromFollowUp(fu);
 
     let displayStatus = fu.status;
     if (fu.status === 'pending' && isPast) displayStatus = 'overdue';
