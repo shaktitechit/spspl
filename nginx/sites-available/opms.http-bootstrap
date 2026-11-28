@@ -21,78 +21,63 @@
 # =============================================================================
 
 upstream opms_backend {
-    server 100.75.219.4:7001;
-    # server 127.0.0.1:7001 backup;
+    server 127.0.0.1:7001;
     keepalive 32;
 }
 upstream opms_frontend {
-    server 100.75.219.4:7002;
-    # server 127.0.0.1:7002 backup;
+    server 127.0.0.1:7002;
     keepalive 16;
 }
 upstream auth_service {
-    server 100.75.219.4:7003;
-    # server 127.0.0.1:7003 backup;
+    server 127.0.0.1:7003;
     keepalive 32;
 }
 upstream user_manager_frontend {
-    server 100.75.219.4:7004;
-    # server 127.0.0.1:7004 backup;
+    server 127.0.0.1:7004;
     keepalive 16;
 }
 upstream product_service {
-    server 100.75.219.4:7005;
-    # server 127.0.0.1:7005 backup;
+    server 127.0.0.1:7005;
     keepalive 32;
 }
 upstream party_service {
-    server 100.75.219.4:7006;
-    # server 127.0.0.1:7006 backup;
+    server 127.0.0.1:7006;
     keepalive 32;
 }
 upstream work_planner_backend {
-    server 100.75.219.4:7007;
-    # server 127.0.0.1:7007 backup;
+    server 127.0.0.1:7007;
     keepalive 32;
 }
 upstream work_planner_frontend {
-    server 100.75.219.4:7008;
-    # server 127.0.0.1:7008 backup;
+    server 127.0.0.1:7008;
     keepalive 16;
 }
 upstream lead_manager_backend {
-    server 100.75.219.4:7009;
-    # server 127.0.0.1:7009 backup;
+    server 127.0.0.1:7009;
     keepalive 32;
 }
 upstream lead_manager_frontend {
-    server 100.75.219.4:7010;
-    # server 127.0.0.1:7010 backup;
+    server 127.0.0.1:7010;
     keepalive 16;
 }
 upstream message_service {
-    server 100.75.219.4:7011;
-    # server 127.0.0.1:7011 backup;
+    server 127.0.0.1:7011;
     keepalive 32;
 }
 upstream notification_service {
-    server 100.75.219.4:7012;
-    # server 127.0.0.1:7012 backup;
+    server 127.0.0.1:7012;
     keepalive 32;
 }
 upstream app_frontend {
-    server 100.75.219.4:7013;
-    # server 127.0.0.1:7013 backup;
+    server 127.0.0.1:7013;
     keepalive 16;
 }
 upstream expense_backend {
-    server 100.75.219.4:7015;
-    # server 127.0.0.1:7015 backup;
+    server 127.0.0.1:7015;
     keepalive 32;
 }
 upstream expense_frontend {
-    server 100.75.219.4:7016;
-    # server 127.0.0.1:7016 backup;
+    server 127.0.0.1:7016;
     keepalive 16;
 }
 
