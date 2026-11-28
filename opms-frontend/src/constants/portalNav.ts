@@ -47,6 +47,14 @@ export const SALES_ANALYTICS_NAV_CHILDREN: readonly PortalNavChild[] = [
   { label: "Sales Person Analytics", segment: "sales-persons", icon: "UserRound" },
 ];
 
+export const REPORTS_NAV_CHILDREN: readonly PortalNavChild[] = [
+  {
+    label: "Projections & Achievements",
+    segment: "projections-achievements",
+    icon: "TrendingUp",
+  },
+];
+
 export const PORTAL_NAV: Record<PortalKey, readonly PortalNavLeaf[]> = {
   admin: [
     { segments: [], label: "Overview", icon: "LayoutDashboard" },
@@ -55,6 +63,12 @@ export const PORTAL_NAV: Record<PortalKey, readonly PortalNavLeaf[]> = {
       label: "Sales Analytics",
       icon: "BarChart3",
       children: SALES_ANALYTICS_NAV_CHILDREN,
+    },
+    {
+      segments: ["reports"],
+      label: "Reports",
+      icon: "FileBarChart",
+      children: REPORTS_NAV_CHILDREN,
     },
     {
       segments: ["orders"],
@@ -113,6 +127,12 @@ export const PORTAL_NAV: Record<PortalKey, readonly PortalNavLeaf[]> = {
       children: SALES_ANALYTICS_NAV_CHILDREN,
     },
     {
+      segments: ["reports"],
+      label: "Reports",
+      icon: "FileBarChart",
+      children: REPORTS_NAV_CHILDREN,
+    },
+    {
       segments: ["orders"],
       label: "Order Master",
       icon: "ClipboardCheck",
@@ -156,6 +176,12 @@ export const PORTAL_NAV: Record<PortalKey, readonly PortalNavLeaf[]> = {
       label: "Sales Analytics",
       icon: "BarChart3",
       children: SALES_ANALYTICS_NAV_CHILDREN,
+    },
+    {
+      segments: ["reports"],
+      label: "Reports",
+      icon: "FileBarChart",
+      children: REPORTS_NAV_CHILDREN,
     },
     {
       segments: ["orders"],
@@ -213,6 +239,12 @@ export const PORTAL_NAV: Record<PortalKey, readonly PortalNavLeaf[]> = {
       children: SALES_ANALYTICS_NAV_CHILDREN,
     },
     {
+      segments: ["reports"],
+      label: "Reports",
+      icon: "FileBarChart",
+      children: REPORTS_NAV_CHILDREN,
+    },
+    {
       segments: ["orders"],
       label: "Order Master",
       icon: "ClipboardList",
@@ -257,6 +289,12 @@ export const PORTAL_NAV: Record<PortalKey, readonly PortalNavLeaf[]> = {
       label: "Sales Analytics",
       icon: "BarChart3",
       children: SALES_ANALYTICS_NAV_CHILDREN,
+    },
+    {
+      segments: ["reports"],
+      label: "Reports",
+      icon: "FileBarChart",
+      children: REPORTS_NAV_CHILDREN,
     },
     {
       segments: ["orders"],
@@ -338,6 +376,11 @@ export function resolvePortalPageTitle(
     if (pathSegs[1] === "parties") return "Party Analytics";
     if (pathSegs[1] === "sales-persons") return "Sales Person Analytics";
     return "Sales Analytics";
+  }
+
+  if (pathSegs[0] === "reports") {
+    if (pathSegs[1] === "projections-achievements") return "Projections & Achievements";
+    return "Reports";
   }
 
   const hit = leaves.find(

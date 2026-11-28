@@ -166,6 +166,7 @@ export const medicaApi = createApi({
     "Quotation",
     "TermsAndConditions",
     "PortalSettings",
+    "ProjectionsAchievements",
   ],
   endpoints: () => ({}),
 });

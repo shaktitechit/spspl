@@ -48,6 +48,7 @@ const reminderRoutes = require('./modules/reminders/reminder.routes');
 const transportPlannerRoutes = require('./modules/transportPlanner/transportPlanner.routes');
 const termsAndConditionsRoutes = require('./modules/terms_and_conditions/terms_and_conditions.routes');
 const settingsRoutes = require('./modules/settings/settings.routes');
+const projectionsAchievementsRoutes = require('./modules/reports/projectionsAndAchievements/projectionsAndAchievements.routes');
 
 const app = express();
 app.use(cors(corsOptions));
@@ -133,6 +134,7 @@ app.use('/api/reminders', reminderRoutes);
 app.use('/api/transport-plans', transportPlannerRoutes);
 app.use('/api/terms-and-conditions', termsAndConditionsRoutes);
 app.use('/api/settings', settingsRoutes);
+app.use('/api/reports/projections-and-achievements', projectionsAchievementsRoutes);
 app.use('/api', filesRoutes);
 app.use('/api', proxyToNotificationService);
 

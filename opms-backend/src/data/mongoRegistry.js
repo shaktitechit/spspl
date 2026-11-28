@@ -2536,6 +2536,10 @@ function registerModels() {
       mongoose.models.PartyProductMapping || mongoose.model('PartyProductMapping', partyProductMappingSchema),
     PartyProductRate:
       mongoose.models.PartyProductRate || mongoose.model('PartyProductRate', partyProductRateSchema),
+    PartyProjection:
+      mongoose.models.PartyProjection || require('../models/PartyProjection').PartyProjection,
+    RepProjection:
+      mongoose.models.RepProjection || require('../models/RepProjection').RepProjection,
     CompanyInfo:
       mongoose.models.CompanyInfo ||
       mongoose.model(

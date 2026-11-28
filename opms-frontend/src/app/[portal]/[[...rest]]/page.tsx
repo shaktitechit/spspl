@@ -29,6 +29,7 @@ import {
   ProfilePage,
   UnbilledOrdersPage,
   SalesAnalyticsPage,
+  ProjectionsAchievementsPage,
 } from "@/components/portal";
 import CreateOrderPage from "@/components/portal/sales/CreateOrderPage";
 import CoordinatorCreateOrderPage from "@/components/portal/coordinator/CreateOrderPage";
@@ -238,6 +239,25 @@ export default function PortalCatchAllPage() {
           rateType={rateTypeId}
           salesPersonId={salesPersonId}
           productGroupId={productGroupId}
+        />
+      );
+    }
+  }
+
+  // ── REPORTS: PROJECTIONS & ACHIEVEMENTS ───────────────────────────────────
+  if (
+    restArr[0] === "reports" &&
+    (portal === "admin" ||
+      portal === "coordinator" ||
+      portal === "finance" ||
+      portal === "account" ||
+      portal === "super_admin")
+  ) {
+    if (restArr.length === 1 || restArr[1] === "projections-achievements") {
+      return (
+        <ProjectionsAchievementsPage
+          portalHome={`/${portal}`}
+          role={portal}
         />
       );
     }

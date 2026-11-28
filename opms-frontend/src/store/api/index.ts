@@ -49,4 +49,5 @@ export * from "./slices/partyStatesApi";
 export * from "./slices/partyCitiesApi";
 export * from "./slices/companyInfoApi";
 export * from "./slices/settingsApi";
+export * from "./slices/projectionsAchievementsApi";
 

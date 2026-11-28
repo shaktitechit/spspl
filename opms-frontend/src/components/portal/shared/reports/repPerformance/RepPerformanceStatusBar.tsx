@@ -1,0 +1,71 @@
+"use client";
+
+import React from "react";
+import { CheckCircle2, FileSpreadsheet, Info } from "lucide-react";
+import type { SelectedCellInfo } from "../types/projectionsAchievements.types";
+import { formatINR } from "../components/SheetCell";
+
+interface RepPerformanceStatusBarProps {
+  totalReps: number;
+  selectedCell: SelectedCellInfo | null;
+  onClearSelection: () => void;
+}
+
+export function RepPerformanceStatusBar({
+  totalReps,
+  selectedCell,
+  onClearSelection,
+}: RepPerformanceStatusBarProps) {
+  return (
+    <div className="flex flex-wrap items-center justify-between border-x border-b border-border bg-surface-muted/90 px-3 py-1.5 text-2xs font-mono text-slate-600 dark:text-slate-400 rounded-b-xl shadow-inner select-none">
+      {/* Left indicator */}
+      <div className="flex items-center gap-3">
+        <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 font-semibold">
+          <CheckCircle2 className="size-3" />
+          <span>Ready</span>
+        </div>
+        <span className="text-border">|</span>
+        <div className="flex items-center gap-1">
+          <FileSpreadsheet className="size-3 text-muted" />
+          <span>
+            {totalReps} Sales Representatives • 12 Months + Product Groups
+          </span>
+        </div>
+      </div>
+
+      {/* Right: Selected Cell inspection stats */}
+      {selectedCell ? (
+        <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1 text-slate-900 dark:text-slate-100 font-medium">
+            <span className="text-muted">Selected Rep:</span>
+            <span className="text-primary truncate max-w-[180px]">
+              {selectedCell.salesPersonName}
+            </span>
+            <span className="text-muted">[{selectedCell.columnLabel}]</span>
+          </div>
+
+          <span className="text-border">|</span>
+
+          <div className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-200">
+            <span>Qty: {selectedCell.metric.quantity.toLocaleString("en-IN")}</span>
+            <span className="text-muted">•</span>
+            <span>Value: {formatINR(selectedCell.metric.value)}</span>
+          </div>
+
+          <button
+            type="button"
+            onClick={onClearSelection}
+            className="ml-1 text-[10px] text-muted hover:text-slate-800 dark:hover:text-slate-200 underline"
+          >
+            Clear
+          </button>
+        </div>
+      ) : (
+        <div className="text-muted flex items-center gap-1">
+          <Info className="size-3" />
+          <span>Click any monthly or product group cell to inspect rep performance</span>
+        </div>
+      )}
+    </div>
+  );
+}
