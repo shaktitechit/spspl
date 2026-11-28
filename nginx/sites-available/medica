@@ -28,73 +28,59 @@
 # =============================================================================
 
 upstream medica_opms_backend {
-    server 100.75.219.4:5001;
-    # server 127.0.0.1:5001 backup;
+    server 127.0.0.1:5001;
     keepalive 32;
 }
 upstream medica_opms_frontend {
-    server 100.75.219.4:5002;
-    # server 127.0.0.1:5002 backup;
+    server 127.0.0.1:5002;
     keepalive 16;
 }
 upstream medica_auth_service {
-    server 100.75.219.4:5003;
-    # server 127.0.0.1:5003 backup;
+    server 127.0.0.1:5003;
     keepalive 32;
 }
 upstream medica_user_manager_frontend {
-    server 100.75.219.4:5004;
-    # server 127.0.0.1:5004 backup;
+    server 127.0.0.1:5004;
     keepalive 16;
 }
 upstream medica_product_service {
-    server 100.75.219.4:5005;
-    # server 127.0.0.1:5005 backup;
+    server 127.0.0.1:5005;
     keepalive 32;
 }
 upstream medica_party_service {
-    server 100.75.219.4:5006;
-    # server 127.0.0.1:5006 backup;
+    server 127.0.0.1:5006;
     keepalive 32;
 }
 upstream medica_work_planner_backend {
-    server 100.75.219.4:5007;
-    # server 127.0.0.1:5007 backup;
+    server 127.0.0.1:5007;
     keepalive 32;
 }
 upstream medica_work_planner_frontend {
-    server 100.75.219.4:5008;
-    # server 127.0.0.1:5008 backup;
+    server 127.0.0.1:5008;
     keepalive 16;
 }
 upstream medica_lead_manager_backend {
-    server 100.75.219.4:5009;
-    # server 127.0.0.1:5009 backup;
+    server 127.0.0.1:5009;
     keepalive 32;
 }
 upstream medica_lead_manager_frontend {
-    server 100.75.219.4:5010;
-    # server 127.0.0.1:5010 backup;
+    server 127.0.0.1:5010;
     keepalive 16;
 }
 upstream medica_notification_service {
-    server 100.75.219.4:5012;
-    # server 127.0.0.1:5012 backup;
+    server 127.0.0.1:5012;
     keepalive 32;
 }
 upstream medica_app_frontend {
-    server 100.75.219.4:5013;
-    # server 127.0.0.1:5013 backup;
+    server 127.0.0.1:5013;
     keepalive 16;
 }
 upstream medica_expense_backend {
-    server 100.75.219.4:5015;
-    # server 127.0.0.1:5015 backup;
+    server 127.0.0.1:5015;
     keepalive 32;
 }
 upstream medica_expense_frontend {
-    server 100.75.219.4:5016;
-    # server 127.0.0.1:5016 backup;
+    server 127.0.0.1:5016;
     keepalive 16;
 }
 
@@ -103,7 +89,6 @@ upstream medica_expense_frontend {
 # -----------------------------------------------------------------------------
 server {
     listen 80;
-    listen [::]:80;
     server_name
         opms.medicaent.in
         app.medicaent.in
@@ -135,7 +120,6 @@ server {
 
 server {
     listen 443 ssl;
-    listen [::]:443 ssl;
     server_name app.medicaent.in;
     include /etc/nginx/snippets/medica-ssl.conf;
     client_max_body_size 50m;
@@ -148,7 +132,6 @@ server {
 
 server {
     listen 443 ssl;
-    listen [::]:443 ssl;
     server_name opms.medicaent.in;
     include /etc/nginx/snippets/medica-ssl.conf;
     client_max_body_size 50m;
@@ -161,7 +144,6 @@ server {
 
 server {
     listen 443 ssl;
-    listen [::]:443 ssl;
     server_name users.medicaent.in;
     include /etc/nginx/snippets/medica-ssl.conf;
     client_max_body_size 50m;
@@ -174,7 +156,6 @@ server {
 
 server {
     listen 443 ssl;
-    listen [::]:443 ssl;
     server_name plans.medicaent.in;
     include /etc/nginx/snippets/medica-ssl.conf;
     client_max_body_size 50m;
@@ -187,7 +168,6 @@ server {
 
 server {
     listen 443 ssl;
-    listen [::]:443 ssl;
     server_name leads.medicaent.in;
     include /etc/nginx/snippets/medica-ssl.conf;
     client_max_body_size 50m;
@@ -200,7 +180,6 @@ server {
 
 server {
     listen 443 ssl;
-    listen [::]:443 ssl;
     server_name expense.medicaent.in;
     include /etc/nginx/snippets/medica-ssl.conf;
     client_max_body_size 50m;
@@ -217,7 +196,6 @@ server {
 
 server {
     listen 443 ssl;
-    listen [::]:443 ssl;
     server_name api.medicaent.in;
     include /etc/nginx/snippets/medica-ssl.conf;
     client_max_body_size 50m;
@@ -232,7 +210,6 @@ server {
 
 server {
     listen 443 ssl;
-    listen [::]:443 ssl;
     server_name auth.medicaent.in;
     include /etc/nginx/snippets/medica-ssl.conf;
     client_max_body_size 50m;
@@ -255,7 +232,6 @@ server {
 
 server {
     listen 443 ssl;
-    listen [::]:443 ssl;
     server_name api-products.medicaent.in;
     include /etc/nginx/snippets/medica-ssl.conf;
     client_max_body_size 50m;
@@ -268,7 +244,6 @@ server {
 
 server {
     listen 443 ssl;
-    listen [::]:443 ssl;
     server_name api-parties.medicaent.in;
     include /etc/nginx/snippets/medica-ssl.conf;
     client_max_body_size 50m;
@@ -281,7 +256,6 @@ server {
 
 server {
     listen 443 ssl;
-    listen [::]:443 ssl;
     server_name api-plans.medicaent.in;
     include /etc/nginx/snippets/medica-ssl.conf;
     client_max_body_size 50m;
@@ -299,7 +273,6 @@ server {
 
 server {
     listen 443 ssl;
-    listen [::]:443 ssl;
     server_name api-leads.medicaent.in;
     include /etc/nginx/snippets/medica-ssl.conf;
     client_max_body_size 50m;
@@ -318,7 +291,6 @@ server {
 
 server {
     listen 443 ssl;
-    listen [::]:443 ssl;
     server_name api-expense.medicaent.in;
     include /etc/nginx/snippets/medica-ssl.conf;
     client_max_body_size 50m;
