@@ -134,7 +134,7 @@ Create `/etc/spspl/office-ip-sync.env` (replace `YOUR_VPS_PUBLIC_IP` and `YOUR_T
 ```bash
 sudo mkdir -p /etc/spspl
 sudo tee /etc/spspl/office-ip-sync.env <<EOF
-VPS_WEBHOOK_URL=http://YOUR_VPS_PUBLIC_IP:8090/update-ip
+VPS_WEBHOOK_URL=http://YOUR_VPS_PUBLIC_IP/update-ip
 AUTH_TOKEN=YOUR_TOKEN_HERE
 CACHE_FILE=/var/run/spspl/last_office_ip
 LOG_FILE=/var/log/spspl/office-ip-sync.log

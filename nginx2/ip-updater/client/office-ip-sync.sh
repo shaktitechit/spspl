@@ -4,8 +4,6 @@
 # Detects router public IP changes and notifies the VPS NGINX2 edge proxy.
 # =============================================================================
 
-set -e
-
 CONFIG_FILE="/etc/spspl/office-ip-sync.env"
 if [ -f "$CONFIG_FILE" ]; then
     # shellcheck disable=SC1090
@@ -58,22 +56,29 @@ if [ "$CURRENT_IP" == "$LAST_IP" ] && [ "$FORCE_UPDATE" -eq 0 ]; then
     exit 0
 fi
 
-log "IP change detected! Old: '${LAST_IP:-none}', New: '$CURRENT_IP'. Sending update to VPS..."
+log "IP change detected! Old: '${LAST_IP:-none}', New: '$CURRENT_IP'. Sending update to VPS ($VPS_WEBHOOK_URL)..."
 
-# 3. Post to VPS Webhook
-RESPONSE=$(curl -s -w "\nHTTP_STATUS:%{http_code}" --max-time 10 \
+# 3. Post to VPS Webhook (capture response & curl exit code safely)
+CURL_OUTPUT=$(curl -s -S -w "\nHTTP_STATUS:%{http_code}" --max-time 10 \
     -X POST "$VPS_WEBHOOK_URL" \
     -H "Authorization: Bearer $AUTH_TOKEN" \
     -H "Content-Type: application/json" \
-    -d "{\"ip\": \"$CURRENT_IP\"}")
+    -d "{\"ip\": \"$CURRENT_IP\"}" 2>&1) || CURL_EXIT=$?
+CURL_EXIT=${CURL_EXIT:-0}
 
-HTTP_STATUS=$(echo "$RESPONSE" | grep "HTTP_STATUS:" | cut -d':' -f2)
-BODY=$(echo "$RESPONSE" | grep -v "HTTP_STATUS:")
+HTTP_STATUS=$(echo "$CURL_OUTPUT" | grep "HTTP_STATUS:" | cut -d':' -f2 | tr -d '[:space:]')
+BODY=$(echo "$CURL_OUTPUT" | grep -v "HTTP_STATUS:")
+
+if [ "$CURL_EXIT" -ne 0 ]; then
+    log "ERROR: Network failure connecting to VPS (curl exit code: $CURL_EXIT). Output: $CURL_OUTPUT"
+    exit 1
+fi
 
 if [ "$HTTP_STATUS" == "200" ]; then
     log "SUCCESS: VPS updated successfully. Response: $BODY"
     echo "$CURRENT_IP" > "$CACHE_FILE"
 else
-    log "ERROR: VPS update failed (HTTP $HTTP_STATUS). Response: $BODY"
+    log "ERROR: VPS returned non-200 status (HTTP $HTTP_STATUS). Response: $BODY"
     exit 1
 fi
+
