@@ -1,0 +1,11 @@
+[Unit]
+Description=Run Office IP Sync every 1 minute
+After=network.target
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

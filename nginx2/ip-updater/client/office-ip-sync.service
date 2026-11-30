@@ -1,0 +1,12 @@
+[Unit]
+Description=Check Office Dynamic IP and Update VPS NGINX2 Edge Proxy
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=root
+EnvironmentFile=-/etc/spspl/office-ip-sync.env
+ExecStart=/usr/local/bin/office-ip-sync.sh
+StandardOutput=journal
+StandardError=journal

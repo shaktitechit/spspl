@@ -1,0 +1,15 @@
+[Unit]
+Description=NGINX2 Office Dynamic IP Webhook Updater
+After=network.target nginx.service
+Wants=nginx.service
+
+[Service]
+Type=simple
+User=root
+EnvironmentFile=-/etc/nginx/update-office-ip.env
+ExecStart=/usr/bin/python3 /usr/local/bin/update-server.py
+Restart=always
+RestartSec=5s
+
+[Install]
+WantedBy=multi-user.target
