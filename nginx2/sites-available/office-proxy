@@ -1,9 +1,7 @@
 # =============================================================================
 # NGINX Edge Proxy Site for SPSPL and Medica
-# Drop into /etc/nginx/sites-available/office-proxy
-# Enable with: sudo ln -s /etc/nginx/sites-available/office-proxy /etc/nginx/sites-enabled/
-#
-# Leaves existing /etc/nginx/nginx.conf and all other VPS sites 100% UNTOUCHED.
+# Location: /etc/nginx/sites-available/office-proxy
+# Enable:   sudo ln -sfn /etc/nginx/sites-available/office-proxy /etc/nginx/sites-enabled/
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -45,7 +43,7 @@ server {
 
     client_max_body_size 100m;
 
-    # Forward Let's Encrypt ACME challenges directly to the Office Server where Certbot runs
+    # Forward Let's Encrypt ACME challenges directly to the Office Server if needed
     location ^~ /.well-known/acme-challenge/ {
         proxy_pass http://office_backend_http;
         proxy_http_version 1.1;
@@ -85,15 +83,11 @@ server {
 }
 
 # -----------------------------------------------------------------------------
-# 2. HTTPS (Port 443) — Reverse Proxy with SNI to Office Server
-#
-# NOTE: Enable this block after issuing certificates via Certbot on the VPS:
-#   sudo certbot --nginx -d opms.spspl.com -d ...
+# 2. HTTPS (Port 443) — SPSPL Domains (Uses opms.spspl.com certificate)
 # -----------------------------------------------------------------------------
 server {
     listen 443 ssl;
     server_name
-        # SPSPL Hostnames
         opms.spspl.com
         app.spspl.com
         users.spspl.com
@@ -108,8 +102,44 @@ server {
         api-leads.spspl.com
         api-expense.spspl.com
         api-message.spspl.com
-        api-notification.spspl.com
-        # Medica Hostnames
+        api-notification.spspl.com;
+
+    ssl_certificate /etc/letsencrypt/live/opms.spspl.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/opms.spspl.com/privkey.pem;
+    include /etc/letsencrypt/options-ssl-nginx.conf;
+    ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
+
+    client_max_body_size 100m;
+
+    location / {
+        proxy_pass https://office_backend_https;
+        proxy_http_version 1.1;
+
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # Pass SNI to Office Server
+        proxy_ssl_server_name on;
+        proxy_ssl_name $host;
+
+        # WebSocket & SSE support
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
+    }
+}
+
+# -----------------------------------------------------------------------------
+# 3. HTTPS (Port 443) — Medica Domains (Uses opms.medicaent.in certificate)
+# -----------------------------------------------------------------------------
+server {
+    listen 443 ssl;
+    server_name
         opms.medicaent.in
         app.medicaent.in
         users.medicaent.in
@@ -124,9 +154,8 @@ server {
         api-leads.medicaent.in
         api-expense.medicaent.in;
 
-    # SSL Certificates (managed by Certbot on this VPS)
-    ssl_certificate /etc/letsencrypt/live/opms.spspl.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/opms.spspl.com/privkey.pem;
+    ssl_certificate /etc/letsencrypt/live/opms.medicaent.in/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/opms.medicaent.in/privkey.pem;
     include /etc/letsencrypt/options-ssl-nginx.conf;
     ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
 
@@ -136,13 +165,12 @@ server {
         proxy_pass https://office_backend_https;
         proxy_http_version 1.1;
 
-        # Forward proper headers
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
 
-        # Essential: Pass the SNI hostname to the Office Server so it selects the correct cert
+        # Pass SNI to Office Server
         proxy_ssl_server_name on;
         proxy_ssl_name $host;
 
