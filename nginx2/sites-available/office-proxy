@@ -45,10 +45,14 @@ server {
 
     client_max_body_size 100m;
 
-    # Allow Let's Encrypt renewal directly on the VPS if desired
+    # Forward Let's Encrypt ACME challenges directly to the Office Server where Certbot runs
     location ^~ /.well-known/acme-challenge/ {
-        root /var/www/html;
-        allow all;
+        proxy_pass http://office_backend_http;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
     }
 
     # Webhook endpoint for Office Dynamic IP updater (via standard Port 80)
