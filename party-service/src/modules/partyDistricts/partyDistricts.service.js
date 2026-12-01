@@ -13,9 +13,7 @@ const {
   extractBulkDeleteIds,
   parseActiveFlag,
   isObjectIdString,
-  aggregateActiveRefCounts,
-  formatBlockerReason,
-  pluralize,
+  cascadeSoftDeleteDistricts,
 } = require('../parties/partyGeoBulk.util');
 
 function escapeRegex(value) {
@@ -201,23 +199,12 @@ async function update(id, body, user) {
 }
 
 async function softDelete(id, user) {
-  const { PartyDistrict, PartyCity, Party } = getModels();
-  const record = await PartyDistrict.findOne({ _id: id, deletedAt: null });
+  const models = getModels();
+  const { PartyDistrict } = models;
+  const record = await PartyDistrict.findOne({ _id: id, deletedAt: null }).select('_id name').lean();
   if (!record) throw new ApiError(404, 'District not found');
 
-  const childCities = await PartyCity.countDocuments({ district: id, deletedAt: null });
-  if (childCities > 0) {
-    throw new ApiError(409, 'Cannot delete district while cities/towns exist under it');
-  }
-
-  const partyRefs = await Party.countDocuments({ district_id: id, deletedAt: null });
-  if (partyRefs > 0) {
-    throw new ApiError(409, 'Cannot delete district while parties reference it');
-  }
-
-  record.deletedAt = new Date();
-  record.updated_by = user?._id;
-  await record.save();
+  await cascadeSoftDeleteDistricts(models, [record._id], user);
 
   await activityService.create({
     actor: user?._id,
@@ -474,7 +461,8 @@ async function bulkDelete(body, user) {
     };
   }
 
-  const { PartyDistrict, PartyCity, Party } = getModels();
+  const models = getModels();
+  const { PartyDistrict } = models;
   const docs = await PartyDistrict.find({ _id: { $in: validObjectIds }, deletedAt: null })
     .select('_id name')
     .lean();
@@ -486,42 +474,11 @@ async function bulkDelete(body, user) {
   ];
 
   const foundObjectIds = docs.map((d) => d._id);
-  const [cityCounts, partyCounts] = await Promise.all([
-    aggregateActiveRefCounts(PartyCity, 'district', foundObjectIds),
-    aggregateActiveRefCounts(Party, 'district_id', foundObjectIds),
-  ]);
+  const deletedIds = docs.map((d) => String(d._id));
+  const deletedNames = docs.map((d) => d.name);
 
-  const deletableObjectIds = [];
-  const deletedIds = [];
-  const deletedNames = [];
-  const blocked = [];
-
-  for (const doc of docs) {
-    const idStr = String(doc._id);
-    const cCount = cityCounts.get(idStr) || 0;
-    const pCount = partyCounts.get(idStr) || 0;
-
-    if (cCount > 0 || pCount > 0) {
-      const parts = [];
-      if (cCount > 0) parts.push(pluralize(cCount, 'city/town', 'cities/towns'));
-      if (pCount > 0) parts.push(pluralize(pCount, 'party', 'parties'));
-      blocked.push({
-        id: idStr,
-        name: doc.name,
-        reason: formatBlockerReason(parts, 'district'),
-      });
-    } else {
-      deletableObjectIds.push(doc._id);
-      deletedIds.push(idStr);
-      deletedNames.push(doc.name);
-    }
-  }
-
-  if (deletableObjectIds.length > 0) {
-    await PartyDistrict.updateMany(
-      { _id: { $in: deletableObjectIds }, deletedAt: null },
-      { $set: { deletedAt: new Date(), updated_by: user?._id } }
-    );
+  if (foundObjectIds.length > 0) {
+    await cascadeSoftDeleteDistricts(models, foundObjectIds, user);
 
     if (user) {
       const preview =
@@ -541,8 +498,8 @@ async function bulkDelete(body, user) {
   return {
     deletedCount: deletedIds.length,
     deletedIds,
-    blockedCount: blocked.length,
-    blocked,
+    blockedCount: 0,
+    blocked: [],
     notFoundIds,
   };
 }

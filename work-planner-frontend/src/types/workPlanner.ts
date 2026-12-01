@@ -550,9 +550,11 @@ export type WorkPlanVisitRecord = {
   address?: string;
   country?: string;
   state?: string;
+  district?: string;
   city?: string;
   country_id?: string;
   state_id?: string;
+  district_id?: string;
   city_id?: string;
   planned_start_time?: string;
   planned_end_time?: string;
@@ -659,10 +661,14 @@ export type WorkPlanRecord = {
   location?: string;
   country_id?: string;
   state_id?: string;
+  district_id?: string;
+  district_ids?: string[];
   city_id?: string;
   city_ids?: string[];
   country?: string;
   state?: string;
+  district?: string;
+  districts?: string[];
   city?: string;
   cities?: string[];
   is_discussed_with_manager?: boolean;

@@ -1013,6 +1013,12 @@ async function create(body, user) {
       location: body.location?.trim() || undefined,
       country_id: (body.country_id && mongoose.Types.ObjectId.isValid(body.country_id)) ? body.country_id : undefined,
       state_id: (body.state_id && mongoose.Types.ObjectId.isValid(body.state_id)) ? body.state_id : undefined,
+      district_id: (body.district_id && mongoose.Types.ObjectId.isValid(body.district_id))
+        ? body.district_id
+        : (Array.isArray(body.district_ids) && body.district_ids[0] && mongoose.Types.ObjectId.isValid(body.district_ids[0]))
+          ? body.district_ids[0]
+          : undefined,
+      district_ids: Array.isArray(body.district_ids) ? body.district_ids.filter((id) => mongoose.Types.ObjectId.isValid(id)) : undefined,
       city_id: (body.city_id && mongoose.Types.ObjectId.isValid(body.city_id))
         ? body.city_id
         : (Array.isArray(body.city_ids) && body.city_ids[0] && mongoose.Types.ObjectId.isValid(body.city_ids[0]))
@@ -1021,6 +1027,8 @@ async function create(body, user) {
       city_ids: Array.isArray(body.city_ids) ? body.city_ids.filter((id) => mongoose.Types.ObjectId.isValid(id)) : undefined,
       country: body.country?.trim() || undefined,
       state: body.state?.trim() || undefined,
+      district: body.district?.trim() || (Array.isArray(body.districts) && body.districts.length > 0 ? body.districts.join(', ') : undefined),
+      districts: Array.isArray(body.districts) ? body.districts.map((s) => String(s).trim()).filter(Boolean) : undefined,
       city: body.city?.trim() || (Array.isArray(body.cities) && body.cities.length > 0 ? body.cities.join(', ') : undefined),
       cities: Array.isArray(body.cities) ? body.cities.map((s) => String(s).trim()).filter(Boolean) : undefined,
       plan_type: body.plan_type?.trim() || 'Visits',
@@ -1092,6 +1100,16 @@ async function update(id, body, user) {
   if (body.state_id !== undefined) {
     plan.state_id = (body.state_id && mongoose.Types.ObjectId.isValid(body.state_id)) ? body.state_id : null;
   }
+  if (body.district_id !== undefined || body.district_ids !== undefined) {
+    if (body.district_id !== undefined) {
+      plan.district_id = (body.district_id && mongoose.Types.ObjectId.isValid(body.district_id)) ? body.district_id : null;
+    } else if (Array.isArray(body.district_ids) && body.district_ids.length > 0 && mongoose.Types.ObjectId.isValid(body.district_ids[0])) {
+      plan.district_id = body.district_ids[0];
+    }
+    if (Array.isArray(body.district_ids)) {
+      plan.district_ids = body.district_ids.filter((id) => mongoose.Types.ObjectId.isValid(id));
+    }
+  }
   if (body.city_id !== undefined || body.city_ids !== undefined) {
     if (body.city_id !== undefined) {
       plan.city_id = (body.city_id && mongoose.Types.ObjectId.isValid(body.city_id)) ? body.city_id : null;
@@ -1107,6 +1125,16 @@ async function update(id, body, user) {
   }
   if (body.state !== undefined) {
     plan.state = typeof body.state === 'string' ? body.state.trim() : body.state;
+  }
+  if (body.district !== undefined || body.districts !== undefined) {
+    if (body.district !== undefined) {
+      plan.district = typeof body.district === 'string' ? body.district.trim() : body.district;
+    } else if (Array.isArray(body.districts) && body.districts.length > 0) {
+      plan.district = body.districts.join(', ');
+    }
+    if (Array.isArray(body.districts)) {
+      plan.districts = body.districts.map((s) => String(s).trim()).filter(Boolean);
+    }
   }
   if (body.city !== undefined || body.cities !== undefined) {
     if (body.city !== undefined) {
@@ -1474,9 +1502,11 @@ async function addStandaloneVisit(body, user) {
       address: body.address?.trim() || undefined,
       country: body.country?.trim() || undefined,
       state: body.state?.trim() || undefined,
+      district: body.district?.trim() || undefined,
       city: body.city?.trim() || undefined,
       country_id: (body.country_id && mongoose.Types.ObjectId.isValid(body.country_id)) ? body.country_id : undefined,
       state_id: (body.state_id && mongoose.Types.ObjectId.isValid(body.state_id)) ? body.state_id : undefined,
+      district_id: (body.district_id && mongoose.Types.ObjectId.isValid(body.district_id)) ? body.district_id : undefined,
       city_id: (body.city_id && mongoose.Types.ObjectId.isValid(body.city_id)) ? body.city_id : undefined,
       gst_no: body.gst_no?.trim()?.toUpperCase() || undefined,
       planned_start_time: toValidDate(body.planned_start_time, planDate),
@@ -1533,9 +1563,11 @@ async function addStandaloneVisit(body, user) {
     address: body.address?.trim() || undefined,
     country: body.country?.trim() || undefined,
     state: body.state?.trim() || undefined,
+    district: body.district?.trim() || undefined,
     city: body.city?.trim() || undefined,
     country_id: (body.country_id && mongoose.Types.ObjectId.isValid(body.country_id)) ? body.country_id : undefined,
     state_id: (body.state_id && mongoose.Types.ObjectId.isValid(body.state_id)) ? body.state_id : undefined,
+    district_id: (body.district_id && mongoose.Types.ObjectId.isValid(body.district_id)) ? body.district_id : undefined,
     city_id: (body.city_id && mongoose.Types.ObjectId.isValid(body.city_id)) ? body.city_id : undefined,
     gst_no: body.gst_no?.trim()?.toUpperCase() || undefined,
     planned_start_time: toValidDate(body.planned_start_time, planDate),
@@ -1603,6 +1635,7 @@ async function updateStandaloneVisit(visitId, body, user) {
   if (body.address !== undefined) visit.address = body.address?.trim() || undefined;
   if (body.country !== undefined) visit.country = body.country?.trim() || undefined;
   if (body.state !== undefined) visit.state = body.state?.trim() || undefined;
+  if (body.district !== undefined) visit.district = body.district?.trim() || undefined;
   if (body.city !== undefined) visit.city = body.city?.trim() || undefined;
   if (body.country_id !== undefined) {
     visit.country_id = (body.country_id && mongoose.Types.ObjectId.isValid(body.country_id)) ? body.country_id : undefined;
@@ -1610,13 +1643,16 @@ async function updateStandaloneVisit(visitId, body, user) {
   if (body.state_id !== undefined) {
     visit.state_id = (body.state_id && mongoose.Types.ObjectId.isValid(body.state_id)) ? body.state_id : undefined;
   }
+  if (body.district_id !== undefined) {
+    visit.district_id = (body.district_id && mongoose.Types.ObjectId.isValid(body.district_id)) ? body.district_id : undefined;
+  }
   if (body.city_id !== undefined) {
     visit.city_id = (body.city_id && mongoose.Types.ObjectId.isValid(body.city_id)) ? body.city_id : undefined;
   }
   if (body.gst_no !== undefined) visit.gst_no = body.gst_no?.trim()?.toUpperCase() || undefined;
 
   // If party details were provided, check/sync Party Master
-  if (body.party || body.party_name || body.contact_person || body.contact_number || body.contact_email || body.gst_no || body.address || body.contacts || body.country || body.state || body.city || body.country_id || body.state_id || body.city_id) {
+  if (body.party || body.party_name || body.contact_person || body.contact_number || body.contact_email || body.gst_no || body.address || body.contacts || body.country || body.state || body.district || body.city || body.country_id || body.state_id || body.district_id || body.city_id) {
     const partySyncResult = await syncPartyMasterForVisit({
       ...visit.toObject(),
       ...body,
@@ -1688,6 +1724,15 @@ async function updateStandaloneVisit(visitId, body, user) {
         contact_email: visit.contact_email,
         contacts: visit.contacts,
         address: visit.address,
+        country: visit.country,
+        state: visit.state,
+        district: visit.district,
+        city: visit.city,
+        country_id: visit.country_id,
+        state_id: visit.state_id,
+        district_id: visit.district_id,
+        city_id: visit.city_id,
+        gst_no: visit.gst_no,
         purpose: visit.purpose,
         notes: body.remarks || body.pending_remarks || visit.notes,
         manager_remarks: body.manager_remarks || visit.manager_remarks,
@@ -1813,9 +1858,11 @@ async function addVisit(planId, body, user) {
     address: body.address?.trim() || undefined,
     country: body.country?.trim() || undefined,
     state: body.state?.trim() || undefined,
+    district: body.district?.trim() || undefined,
     city: body.city?.trim() || undefined,
     country_id: (body.country_id && mongoose.Types.ObjectId.isValid(body.country_id)) ? body.country_id : undefined,
     state_id: (body.state_id && mongoose.Types.ObjectId.isValid(body.state_id)) ? body.state_id : undefined,
+    district_id: (body.district_id && mongoose.Types.ObjectId.isValid(body.district_id)) ? body.district_id : undefined,
     city_id: (body.city_id && mongoose.Types.ObjectId.isValid(body.city_id)) ? body.city_id : undefined,
     gst_no: body.gst_no?.trim()?.toUpperCase() || undefined,
     planned_start_time: toValidDate(body.planned_start_time, plan.plan_date),
@@ -1896,6 +1943,34 @@ async function updateVisit(planId, visitId, body, user) {
   }
   if (body.contacts !== undefined) visit.contacts = body.contacts;
   if (body.address !== undefined) visit.address = body.address?.trim() || undefined;
+  if (body.country !== undefined) visit.country = body.country?.trim() || undefined;
+  if (body.state !== undefined) visit.state = body.state?.trim() || undefined;
+  if (body.district !== undefined) visit.district = body.district?.trim() || undefined;
+  if (body.city !== undefined) visit.city = body.city?.trim() || undefined;
+  if (body.country_id !== undefined) {
+    visit.country_id = (body.country_id && mongoose.Types.ObjectId.isValid(body.country_id)) ? body.country_id : undefined;
+  }
+  if (body.state_id !== undefined) {
+    visit.state_id = (body.state_id && mongoose.Types.ObjectId.isValid(body.state_id)) ? body.state_id : undefined;
+  }
+  if (body.district_id !== undefined) {
+    visit.district_id = (body.district_id && mongoose.Types.ObjectId.isValid(body.district_id)) ? body.district_id : undefined;
+  }
+  if (body.city_id !== undefined) {
+    visit.city_id = (body.city_id && mongoose.Types.ObjectId.isValid(body.city_id)) ? body.city_id : undefined;
+  }
+  if (body.gst_no !== undefined) visit.gst_no = body.gst_no?.trim()?.toUpperCase() || undefined;
+
+  // If party/geo details were provided, check/sync Party Master
+  if (body.party || body.party_name || body.contact_person || body.contact_number || body.contact_email || body.gst_no || body.address || body.contacts || body.country || body.state || body.district || body.city || body.country_id || body.state_id || body.district_id || body.city_id) {
+    const partySyncResult = await syncPartyMasterForVisit({
+      ...visit.toObject(),
+      ...body,
+    }, user);
+    if (partySyncResult?._id) {
+      visit.party = partySyncResult._id;
+    }
+  }
   if (body.sequence !== undefined) visit.sequence = Number(body.sequence);
   if (body.planned_start_time !== undefined) {
     visit.planned_start_time = toValidDate(body.planned_start_time, plan.plan_date);
@@ -1959,6 +2034,15 @@ async function updateVisit(planId, visitId, body, user) {
         contact_email: visit.contact_email,
         contacts: visit.contacts,
         address: visit.address,
+        country: visit.country,
+        state: visit.state,
+        district: visit.district,
+        city: visit.city,
+        country_id: visit.country_id,
+        state_id: visit.state_id,
+        district_id: visit.district_id,
+        city_id: visit.city_id,
+        gst_no: visit.gst_no,
         purpose: visit.purpose,
         notes: body.remarks || body.pending_remarks || visit.notes,
         manager_remarks: body.manager_remarks || visit.manager_remarks,
@@ -4298,10 +4382,24 @@ async function saveWorkPlanDraft(body, user) {
     location: body.location !== undefined ? body.location : undefined,
     country_id: (body.country_id && mongoose.Types.ObjectId.isValid(body.country_id)) ? body.country_id : (body.country_id === null ? null : undefined),
     state_id: (body.state_id && mongoose.Types.ObjectId.isValid(body.state_id)) ? body.state_id : (body.state_id === null ? null : undefined),
-    city_id: (body.city_id && mongoose.Types.ObjectId.isValid(body.city_id)) ? body.city_id : (body.city_id === null ? null : undefined),
+    district_id: (body.district_id && mongoose.Types.ObjectId.isValid(body.district_id))
+      ? body.district_id
+      : (Array.isArray(body.district_ids) && body.district_ids[0] && mongoose.Types.ObjectId.isValid(body.district_ids[0]))
+        ? body.district_ids[0]
+        : (body.district_id === null ? null : undefined),
+    district_ids: Array.isArray(body.district_ids) ? body.district_ids.filter((id) => mongoose.Types.ObjectId.isValid(id)) : undefined,
+    city_id: (body.city_id && mongoose.Types.ObjectId.isValid(body.city_id))
+      ? body.city_id
+      : (Array.isArray(body.city_ids) && body.city_ids[0] && mongoose.Types.ObjectId.isValid(body.city_ids[0]))
+        ? body.city_ids[0]
+        : (body.city_id === null ? null : undefined),
+    city_ids: Array.isArray(body.city_ids) ? body.city_ids.filter((id) => mongoose.Types.ObjectId.isValid(id)) : undefined,
     country: body.country !== undefined ? body.country : undefined,
     state: body.state !== undefined ? body.state : undefined,
-    city: body.city !== undefined ? body.city : undefined,
+    district: body.district !== undefined ? body.district : (Array.isArray(body.districts) && body.districts.length > 0 ? body.districts.join(', ') : undefined),
+    districts: Array.isArray(body.districts) ? body.districts.map((s) => String(s).trim()).filter(Boolean) : undefined,
+    city: body.city !== undefined ? body.city : (Array.isArray(body.cities) && body.cities.length > 0 ? body.cities.join(', ') : undefined),
+    cities: Array.isArray(body.cities) ? body.cities.map((s) => String(s).trim()).filter(Boolean) : undefined,
     is_discussed_with_manager: body.is_discussed_with_manager !== undefined ? body.is_discussed_with_manager : null,
     discussed_manager_id: body.discussed_manager_id || undefined,
     discussed_manager_name: body.discussed_manager_name || undefined,

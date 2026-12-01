@@ -14,9 +14,7 @@ const {
   extractBulkDeleteIds,
   parseActiveFlag,
   isObjectIdString,
-  aggregateActiveRefCounts,
-  formatBlockerReason,
-  pluralize,
+  cascadeSoftDeleteCities,
 } = require('../parties/partyGeoBulk.util');
 
 function escapeRegex(value) {
@@ -278,18 +276,12 @@ async function update(id, body, user) {
 }
 
 async function softDelete(id, user) {
-  const { PartyCity, Party } = getModels();
-  const record = await PartyCity.findOne({ _id: id, deletedAt: null });
+  const models = getModels();
+  const { PartyCity } = models;
+  const record = await PartyCity.findOne({ _id: id, deletedAt: null }).select('_id name').lean();
   if (!record) throw new ApiError(404, 'City / Town not found');
 
-  const partyRefs = await Party.countDocuments({ city_id: id, deletedAt: null });
-  if (partyRefs > 0) {
-    throw new ApiError(409, 'Cannot delete city/town while parties reference it');
-  }
-
-  record.deletedAt = new Date();
-  record.updated_by = user?._id;
-  await record.save();
+  await cascadeSoftDeleteCities(models, [record._id], user);
 
   await activityService.create({
     actor: user?._id,
@@ -672,7 +664,8 @@ async function bulkDelete(body, user) {
     };
   }
 
-  const { PartyCity, Party } = getModels();
+  const models = getModels();
+  const { PartyCity } = models;
   const docs = await PartyCity.find({ _id: { $in: validObjectIds }, deletedAt: null })
     .select('_id name')
     .lean();
@@ -684,35 +677,11 @@ async function bulkDelete(body, user) {
   ];
 
   const foundObjectIds = docs.map((d) => d._id);
-  const partyCounts = await aggregateActiveRefCounts(Party, 'city_id', foundObjectIds);
+  const deletedIds = docs.map((d) => String(d._id));
+  const deletedNames = docs.map((d) => d.name);
 
-  const deletableObjectIds = [];
-  const deletedIds = [];
-  const deletedNames = [];
-  const blocked = [];
-
-  for (const doc of docs) {
-    const idStr = String(doc._id);
-    const pCount = partyCounts.get(idStr) || 0;
-
-    if (pCount > 0) {
-      blocked.push({
-        id: idStr,
-        name: doc.name,
-        reason: formatBlockerReason([pluralize(pCount, 'party', 'parties')], 'city/town'),
-      });
-    } else {
-      deletableObjectIds.push(doc._id);
-      deletedIds.push(idStr);
-      deletedNames.push(doc.name);
-    }
-  }
-
-  if (deletableObjectIds.length > 0) {
-    await PartyCity.updateMany(
-      { _id: { $in: deletableObjectIds }, deletedAt: null },
-      { $set: { deletedAt: new Date(), updated_by: user?._id } }
-    );
+  if (foundObjectIds.length > 0) {
+    await cascadeSoftDeleteCities(models, foundObjectIds, user);
 
     if (user) {
       const preview =
@@ -732,8 +701,8 @@ async function bulkDelete(body, user) {
   return {
     deletedCount: deletedIds.length,
     deletedIds,
-    blockedCount: blocked.length,
-    blocked,
+    blockedCount: 0,
+    blocked: [],
     notFoundIds,
   };
 }

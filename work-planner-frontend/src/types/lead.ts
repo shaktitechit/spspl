@@ -23,9 +23,14 @@ export type LeadAddress = {
   address_line_1?: string;
   address_line_2?: string;
   city?: string;
+  district?: string;
   state?: string;
   pincode?: string;
   country?: string;
+  country_id?: string;
+  state_id?: string;
+  district_id?: string;
+  city_id?: string;
 };
 
 export type LeadRecord = {
@@ -41,6 +46,7 @@ export type LeadRecord = {
   designation?: string;
   billing_address?: LeadAddress;
   city?: string;
+  district?: string;
   state?: string;
   country?: string;
   status?: LeadStatus | string;

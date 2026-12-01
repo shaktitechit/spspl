@@ -87,6 +87,7 @@ export const partyCitiesApi = medicaApi.injectEndpoints({
         "PartyCities",
         { type: "PartyCities", id },
         { type: "PartyCities", id: "LIST" },
+        "Parties",
       ],
     }),
     bulkCreatePartyCities: build.mutation<
@@ -106,7 +107,7 @@ export const partyCitiesApi = medicaApi.injectEndpoints({
       }),
       transformResponse: (raw: ApiEnvelope<GeoBulkDeleteResult>) =>
         unwrapEnvelope(raw) as GeoBulkDeleteResult,
-      invalidatesTags: ["PartyCities", { type: "PartyCities", id: "LIST" }],
+      invalidatesTags: ["PartyCities", { type: "PartyCities", id: "LIST" }, "Parties"],
     }),
   }),
 });

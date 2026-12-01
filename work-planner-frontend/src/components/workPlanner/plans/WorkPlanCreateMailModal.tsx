@@ -502,7 +502,7 @@ export function WorkPlanCreateMailModal({
                   <td style="padding: 8px; border: 1px solid #cbd5e1; font-weight: bold;">${idx + 1}</td>
                   <td style="padding: 8px; border: 1px solid #cbd5e1; font-weight: bold; color: #0f172a;">${v.party_name || "N/A"}</td>
                   <td style="padding: 8px; border: 1px solid #cbd5e1;">${v.contact_person || "—"}<br/><small style="color:#64748b">${v.contact_number || ""}</small></td>
-                  <td style="padding: 8px; border: 1px solid #cbd5e1;">${v.address || "—"}</td>
+                  <td style="padding: 8px; border: 1px solid #cbd5e1;">${[v.address, v.city, v.district, v.state].filter((part, i, arr) => Boolean(part && String(part).trim()) && arr.findIndex((x) => String(x || "").trim().toLowerCase() === String(part || "").trim().toLowerCase()) === i).join(", ") || "—"}</td>
                   <td style="padding: 8px; border: 1px solid #cbd5e1;"><span style="${getBadgeStyle(v.status)}; padding: 2px 6px; border-radius: 4px; font-weight: bold; font-size: 11px;">${String(v.status || "created").replace(/_/g, " ").toUpperCase()}</span></td>
                   <td style="padding: 8px; border: 1px solid #cbd5e1;">${v.planned_start_time || "Full Day"}</td>
                 </tr>

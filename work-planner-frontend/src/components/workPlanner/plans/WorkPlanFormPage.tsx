@@ -58,8 +58,10 @@ import {
 import {
   useGetPartyCountriesQuery,
   useGetPartyStatesQuery,
+  useGetPartyDistrictsQuery,
   useGetPartyCitiesQuery,
 } from "@/store/api/partyApiSlice";
+import { cityDistrictId, dedupeGeoParts } from "@/lib/partyGeo";
 import {
   isWpAdmin,
   isWpManager,
@@ -87,6 +89,7 @@ import { WorkFormModal } from "../tasks-visits/WorkFormModal";
 import { SearchableSelect } from "@/components/portal/shared/parties/components/SearchableSelect";
 import PartyCountryDetailModal from "@/components/portal/shared/parties/modals/PartyCountryDetailModal";
 import PartyStateDetailModal from "@/components/portal/shared/parties/modals/PartyStateDetailModal";
+import PartyDistrictDetailModal from "@/components/portal/shared/parties/modals/PartyDistrictDetailModal";
 import PartyCityDetailModal from "@/components/portal/shared/parties/modals/PartyCityDetailModal";
 import { WorkPlanCreateMailModal, type CreateEmailPayload } from "./WorkPlanCreateMailModal";
 import { SelectPreviousPendingItemsModal } from "./SelectPreviousPendingItemsModal";
@@ -317,6 +320,13 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
   const [countryName, setCountryName] = useState("");
   const [stateId, setStateId] = useState("");
   const [stateName, setStateName] = useState("");
+  const [districtId, setDistrictId] = useState("");
+  const [districtName, setDistrictName] = useState("");
+  const [selectedDistrictIds, setSelectedDistrictIds] = useState<string[]>([]);
+  const [selectedDistrictNames, setSelectedDistrictNames] = useState<string[]>([]);
+  const [isDistrictDropdownOpen, setIsDistrictDropdownOpen] = useState(false);
+  const [districtSearchQuery, setDistrictSearchQuery] = useState("");
+  const districtDropdownRef = useRef<HTMLDivElement>(null);
   const [cityId, setCityId] = useState("");
   const [cityName, setCityName] = useState("");
   const [selectedCityIds, setSelectedCityIds] = useState<string[]>([]);
@@ -325,9 +335,12 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
   const [citySearchQuery, setCitySearchQuery] = useState("");
   const cityDropdownRef = useRef<HTMLDivElement>(null);
 
-  // Click outside to close city dropdown
+  // Click outside to close district & city dropdowns
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
+      if (districtDropdownRef.current && !districtDropdownRef.current.contains(event.target as Node)) {
+        setIsDistrictDropdownOpen(false);
+      }
       if (cityDropdownRef.current && !cityDropdownRef.current.contains(event.target as Node)) {
         setIsCityDropdownOpen(false);
       }
@@ -350,13 +363,41 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
     { skip: !requiresGeo || !countryId }
   );
 
+  const {
+    data: districtsData = [],
+    isLoading: isDistrictsLoading,
+    isFetching: isDistrictsFetching,
+  } = useGetPartyDistrictsQuery(
+    stateId ? { state_id: stateId, limit: 2000, status: "active" } : undefined,
+    { skip: !requiresGeo || !stateId }
+  );
+
+  const hasDistrictsForState = Boolean(stateId && districtsData.length > 0);
+
   const { data: citiesData = [], isLoading: isCitiesLoading } = useGetPartyCitiesQuery(
     stateId ? { state_id: stateId, limit: 5000, status: "active" } : undefined,
     { skip: !requiresGeo || !stateId }
   );
 
+  const availableCitiesData = useMemo(() => {
+    if (!hasDistrictsForState) return citiesData;
+    if (selectedDistrictIds.length === 0) return [];
+    const allowed = new Set(selectedDistrictIds);
+    return citiesData.filter((ci) => allowed.has(cityDistrictId(ci as any)));
+  }, [citiesData, hasDistrictsForState, selectedDistrictIds]);
+
+  const districtNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const d of districtsData) {
+      const id = d._id || d.id || "";
+      if (id) map.set(id, d.name);
+    }
+    return map;
+  }, [districtsData]);
+
   const [countryModalOpen, setCountryModalOpen] = useState(false);
   const [stateModalOpen, setStateModalOpen] = useState(false);
+  const [districtModalOpen, setDistrictModalOpen] = useState(false);
   const [cityModalOpen, setCityModalOpen] = useState(false);
   const [geoInitialName, setGeoInitialName] = useState("");
 
@@ -369,6 +410,10 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
       setCountryName(cName);
       setStateId("");
       setStateName("");
+      setDistrictId("");
+      setDistrictName("");
+      setSelectedDistrictIds([]);
+      setSelectedDistrictNames([]);
       setCityId("");
       setCityName("");
       setSelectedCityIds([]);
@@ -385,12 +430,33 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
     if (sId) {
       setStateId(sId);
       setStateName(sName);
+      setDistrictId("");
+      setDistrictName("");
+      setSelectedDistrictIds([]);
+      setSelectedDistrictNames([]);
       setCityId("");
       setCityName("");
       setSelectedCityIds([]);
       setSelectedCityNames([]);
     }
     setStateModalOpen(false);
+    setGeoInitialName("");
+  };
+
+  const handleDistrictCreated = (newDistrict: any) => {
+    if (!newDistrict) return;
+    const dId = newDistrict._id || newDistrict.id || "";
+    const dName = newDistrict.name || "";
+    if (dId && dName) {
+      setSelectedDistrictIds((prev) => (prev.includes(dId) ? prev : [...prev, dId]));
+      setSelectedDistrictNames((prev) => (prev.includes(dName) ? prev : [...prev, dName]));
+      if (!districtId) setDistrictId(dId);
+      setDistrictName((prev) => {
+        const list = prev ? prev.split(",").map((s) => s.trim()).filter(Boolean) : [];
+        return list.includes(dName) ? prev : [...list, dName].join(", ");
+      });
+    }
+    setDistrictModalOpen(false);
     setGeoInitialName("");
   };
 
@@ -466,6 +532,10 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
       if (!exists) {
         setStateId("");
         setStateName("");
+        setDistrictId("");
+        setDistrictName("");
+        setSelectedDistrictIds([]);
+        setSelectedDistrictNames([]);
         setCityId("");
         setCityName("");
         setSelectedCityIds([]);
@@ -474,17 +544,117 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
     }
   }, [statesData, stateId, isStatesLoading]);
 
-  // Match city names to city IDs when citiesData loads
+  // Match district names to district IDs when districtsData loads
   useEffect(() => {
-    if (citiesData.length > 0) {
+    if (districtsData.length > 0) {
+      if (selectedDistrictNames.length > 0 && selectedDistrictIds.length < selectedDistrictNames.length) {
+        const resolvedIds: string[] = [];
+        for (const name of selectedDistrictNames) {
+          const match = districtsData.find(
+            (d) => d.name.trim().toLowerCase() === name.trim().toLowerCase()
+          );
+          if (match) {
+            const id = match._id || match.id || "";
+            if (id && !resolvedIds.includes(id)) resolvedIds.push(id);
+          }
+        }
+        if (resolvedIds.length > 0) {
+          setSelectedDistrictIds(resolvedIds);
+          if (!districtId) setDistrictId(resolvedIds[0]);
+        }
+      } else if (districtName && selectedDistrictNames.length === 0) {
+        const names = districtName.split(",").map((s) => s.trim()).filter(Boolean);
+        if (names.length > 0) {
+          setSelectedDistrictNames(names);
+          const resolvedIds = districtsData
+            .filter((d) => names.some((n) => n.toLowerCase() === d.name.trim().toLowerCase()))
+            .map((d) => d._id || d.id || "")
+            .filter(Boolean);
+          if (resolvedIds.length > 0) {
+            setSelectedDistrictIds(resolvedIds);
+            if (!districtId) setDistrictId(resolvedIds[0]);
+          }
+        }
+      }
+    }
+  }, [districtsData, districtName, selectedDistrictNames, selectedDistrictIds, districtId]);
+
+  // Auto-infer districts for legacy plans that only saved cities (no district yet)
+  useEffect(() => {
+    if (
+      hasDistrictsForState &&
+      selectedDistrictIds.length === 0 &&
+      selectedDistrictNames.length === 0 &&
+      !districtName &&
+      (selectedCityIds.length > 0 || selectedCityNames.length > 0) &&
+      citiesData.length > 0
+    ) {
+      const inferredIds: string[] = [];
+      const inferredNames: string[] = [];
+      for (const ci of citiesData) {
+        const ciId = ci._id || ci.id || "";
+        const matchesCity =
+          selectedCityIds.includes(ciId) ||
+          selectedCityNames.some((n) => n.trim().toLowerCase() === ci.name.trim().toLowerCase());
+        if (!matchesCity) continue;
+        const dId = cityDistrictId(ci as any);
+        if (dId && !inferredIds.includes(dId)) {
+          const dName = districtNameById.get(dId);
+          if (dName) {
+            inferredIds.push(dId);
+            inferredNames.push(dName);
+          }
+        }
+      }
+      if (inferredIds.length > 0) {
+        setSelectedDistrictIds(inferredIds);
+        setSelectedDistrictNames(inferredNames);
+        setDistrictId(inferredIds[0]);
+        setDistrictName(inferredNames.join(", "));
+      }
+    }
+  }, [
+    hasDistrictsForState,
+    selectedDistrictIds.length,
+    selectedDistrictNames.length,
+    districtName,
+    selectedCityIds,
+    selectedCityNames,
+    citiesData,
+    districtNameById,
+  ]);
+
+  // If selectedDistrictIds do not belong to the currently loaded districts for this state, filter them
+  useEffect(() => {
+    if (selectedDistrictIds.length > 0 && districtsData.length > 0 && !isDistrictsLoading && !isDistrictsFetching) {
+      const validIds = selectedDistrictIds.filter((did) =>
+        districtsData.some((d) => d._id === did || d.id === did)
+      );
+      if (validIds.length !== selectedDistrictIds.length) {
+        setSelectedDistrictIds(validIds);
+        const validNames = districtsData
+          .filter((d) => validIds.includes(d._id || d.id || ""))
+          .map((d) => d.name);
+        setSelectedDistrictNames(validNames);
+        setDistrictId(validIds[0] || "");
+        setDistrictName(validNames.join(", "));
+      }
+    }
+  }, [districtsData, selectedDistrictIds, isDistrictsLoading, isDistrictsFetching]);
+
+  // Match city names to city IDs when availableCitiesData loads
+  useEffect(() => {
+    const cityPool = availableCitiesData.length > 0 ? availableCitiesData : citiesData;
+    if (cityPool.length > 0) {
       if (selectedCityNames.length > 0 && selectedCityIds.length < selectedCityNames.length) {
         const resolvedIds: string[] = [];
         for (const name of selectedCityNames) {
-          const match = citiesData.find(
+          const match = cityPool.find(
             (ci) => ci.name.trim().toLowerCase() === name.trim().toLowerCase()
           );
           if (match) {
-            resolvedIds.push(match._id || match.id || "");
+            const id = match._id || match.id || "";
+            if (id && !resolvedIds.includes(id)) resolvedIds.push(id);
           }
         }
         if (resolvedIds.length > 0) {
@@ -495,7 +665,7 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
         const names = cityName.split(",").map((s) => s.trim()).filter(Boolean);
         if (names.length > 0) {
           setSelectedCityNames(names);
-          const resolvedIds = citiesData
+          const resolvedIds = cityPool
             .filter((ci) => names.some((n) => n.toLowerCase() === ci.name.trim().toLowerCase()))
             .map((ci) => ci._id || ci.id || "")
             .filter(Boolean);
@@ -506,17 +676,24 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
         }
       }
     }
-  }, [citiesData, cityName, selectedCityNames, selectedCityIds, cityId]);
+  }, [availableCitiesData, citiesData, cityName, selectedCityNames, selectedCityIds, cityId]);
 
-  // If selectedCityIds are set but do not belong to the currently loaded cities for this state, filter them
+  // If selectedCityIds do not belong to the currently loaded cities for selected district(s)/state, filter them
   useEffect(() => {
-    if (selectedCityIds.length > 0 && citiesData.length > 0 && !isCitiesLoading) {
+    if (
+      selectedCityIds.length > 0 &&
+      !isCitiesLoading &&
+      !isDistrictsLoading &&
+      !isDistrictsFetching &&
+      ((!hasDistrictsForState && citiesData.length > 0) ||
+        (hasDistrictsForState && selectedDistrictIds.length > 0 && citiesData.length > 0))
+    ) {
       const validIds = selectedCityIds.filter((cid) =>
-        citiesData.some((ci) => ci._id === cid || ci.id === cid)
+        availableCitiesData.some((ci) => ci._id === cid || ci.id === cid)
       );
       if (validIds.length !== selectedCityIds.length) {
         setSelectedCityIds(validIds);
-        const validNames = citiesData
+        const validNames = availableCitiesData
           .filter((ci) => validIds.includes(ci._id || ci.id || ""))
           .map((ci) => ci.name);
         setSelectedCityNames(validNames);
@@ -524,7 +701,16 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
         setCityName(validNames.join(", "));
       }
     }
-  }, [citiesData, selectedCityIds, isCitiesLoading]);
+  }, [
+    availableCitiesData,
+    citiesData.length,
+    selectedCityIds,
+    selectedDistrictIds.length,
+    hasDistrictsForState,
+    isCitiesLoading,
+    isDistrictsLoading,
+    isDistrictsFetching,
+  ]);
 
   // Local state arrays for embedded visits and tasks
   const [visits, setVisits] = useState<Array<Record<string, any>>>([]);
@@ -837,6 +1023,33 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
     return list;
   }, [adminRole, usersData, myTeamData, sessionUser]);
 
+  const applyPlanDistricts = (
+    planDistrictId?: string,
+    planDistrictName?: string,
+    planDistrictIds?: string[],
+    planDistricts?: string[]
+  ) => {
+    const dId = planDistrictId || "";
+    const dName = planDistrictName || "";
+    setDistrictId(dId);
+    setDistrictName(dName);
+    const ids =
+      Array.isArray(planDistrictIds) && planDistrictIds.length > 0
+        ? planDistrictIds.map(String)
+        : dId
+        ? [dId]
+        : [];
+    let names =
+      Array.isArray(planDistricts) && planDistricts.length > 0
+        ? planDistricts.map(String)
+        : [];
+    if (names.length === 0 && dName) {
+      names = dName.split(",").map((s) => s.trim()).filter(Boolean);
+    }
+    setSelectedDistrictIds(ids);
+    setSelectedDistrictNames(names);
+  };
+
   const applyPlanCities = (planCityId?: string, planCityName?: string, planCityIds?: string[], planCities?: string[]) => {
     const cId = planCityId || "";
     const cName = planCityName || "";
@@ -868,6 +1081,7 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
           setCountryName(plan.country || "");
           setStateId(plan.state_id || "");
           setStateName(plan.state || "");
+          applyPlanDistricts(plan.district_id, plan.district, plan.district_ids, plan.districts);
           applyPlanCities(plan.city_id, plan.city, plan.city_ids, plan.cities);
           setRemarks(plan.remarks || "");
           if (plan.sales_user) {
@@ -940,6 +1154,7 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
           setCountryName(plan.country || "");
           setStateId(plan.state_id || "");
           setStateName(plan.state || "");
+          applyPlanDistricts(plan.district_id, plan.district, plan.district_ids, plan.districts);
           applyPlanCities(plan.city_id, plan.city, plan.city_ids, plan.cities);
           setRemarks(plan.remarks || "");
           if (plan.sales_user) {
@@ -1106,6 +1321,7 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
             setCountryName(fullPlan.country || "");
             setStateId(fullPlan.state_id || "");
             setStateName(fullPlan.state || "");
+            applyPlanDistricts(fullPlan.district_id, fullPlan.district, fullPlan.district_ids, fullPlan.districts);
             applyPlanCities(fullPlan.city_id, fullPlan.city, fullPlan.city_ids, fullPlan.cities);
             setRemarks(fullPlan.remarks || "");
 
@@ -1222,6 +1438,10 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
           setCountryName("");
           setStateId("");
           setStateName("");
+          setDistrictId("");
+          setDistrictName("");
+          setSelectedDistrictIds([]);
+          setSelectedDistrictNames([]);
           setCityId("");
           setCityName("");
           setSelectedCityIds([]);
@@ -1781,6 +2001,18 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
             planDate: String(cloudDraft.plan_date).slice(0, 10),
             planType: cloudDraft.plan_type || "",
             location: cloudDraft.location || "",
+            countryId: cloudDraft.country_id ? String(cloudDraft.country_id) : undefined,
+            countryName: cloudDraft.country || undefined,
+            stateId: cloudDraft.state_id ? String(cloudDraft.state_id) : undefined,
+            stateName: cloudDraft.state || undefined,
+            districtId: cloudDraft.district_id ? String(cloudDraft.district_id) : undefined,
+            districtName: cloudDraft.district || undefined,
+            selectedDistrictIds: Array.isArray(cloudDraft.district_ids) ? cloudDraft.district_ids.map(String) : undefined,
+            selectedDistrictNames: Array.isArray(cloudDraft.districts) ? cloudDraft.districts.map(String) : undefined,
+            cityId: cloudDraft.city_id ? String(cloudDraft.city_id) : undefined,
+            cityName: cloudDraft.city || undefined,
+            selectedCityIds: Array.isArray(cloudDraft.city_ids) ? cloudDraft.city_ids.map(String) : undefined,
+            selectedCityNames: Array.isArray(cloudDraft.cities) ? cloudDraft.cities.map(String) : undefined,
             remarks: cloudDraft.remarks || "",
             isDiscussedWithManager: cloudDraft.is_discussed_with_manager !== undefined ? cloudDraft.is_discussed_with_manager : null,
             discussedManagerId: String(cloudDraft.discussed_manager_id?._id || cloudDraft.discussed_manager_id || ""),
@@ -1840,9 +2072,13 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
       location,
       country_id: countryId || undefined,
       state_id: stateId || undefined,
+      district_id: districtId || (selectedDistrictIds[0] || undefined),
       city_id: cityId || (selectedCityIds[0] || undefined),
       country: countryName || undefined,
       state: stateName || undefined,
+      district: districtName || (selectedDistrictNames.join(", ") || undefined),
+      districts: selectedDistrictNames.length ? selectedDistrictNames : (districtName ? [districtName] : undefined),
+      district_ids: selectedDistrictIds.length ? selectedDistrictIds : (districtId ? [districtId] : undefined),
       city: cityName || (selectedCityNames.join(", ") || undefined),
       city_ids: selectedCityIds.length ? selectedCityIds : (cityId ? [cityId] : undefined),
       cities: selectedCityNames.length ? selectedCityNames : (cityName ? [cityName] : undefined),
@@ -1864,6 +2100,10 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
       countryName,
       stateId,
       stateName,
+      districtId,
+      districtName,
+      selectedDistrictIds,
+      selectedDistrictNames,
       cityId,
       cityName,
       selectedCityIds,
@@ -1919,6 +2159,10 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
     countryName,
     stateId,
     stateName,
+    districtId,
+    districtName,
+    selectedDistrictIds,
+    selectedDistrictNames,
     cityId,
     cityName,
     selectedCityIds,
@@ -1942,6 +2186,10 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
           countryName,
           stateId,
           stateName,
+          districtId,
+          districtName,
+          selectedDistrictIds,
+          selectedDistrictNames,
           cityId,
           cityName,
           selectedCityIds,
@@ -1970,6 +2218,10 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
     countryName,
     stateId,
     stateName,
+    districtId,
+    districtName,
+    selectedDistrictIds,
+    selectedDistrictNames,
     cityId,
     cityName,
     selectedCityIds,
@@ -1992,6 +2244,10 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
     if (availableDraft.countryName !== undefined) setCountryName(availableDraft.countryName);
     if (availableDraft.stateId !== undefined) setStateId(availableDraft.stateId);
     if (availableDraft.stateName !== undefined) setStateName(availableDraft.stateName);
+    if (availableDraft.districtId !== undefined) setDistrictId(availableDraft.districtId);
+    if (availableDraft.districtName !== undefined) setDistrictName(availableDraft.districtName);
+    if (Array.isArray(availableDraft.selectedDistrictIds)) setSelectedDistrictIds(availableDraft.selectedDistrictIds);
+    if (Array.isArray(availableDraft.selectedDistrictNames)) setSelectedDistrictNames(availableDraft.selectedDistrictNames);
     if (availableDraft.cityId !== undefined) setCityId(availableDraft.cityId);
     if (availableDraft.cityName !== undefined) setCityName(availableDraft.cityName);
     if (Array.isArray(availableDraft.selectedCityIds)) setSelectedCityIds(availableDraft.selectedCityIds);
@@ -2041,9 +2297,13 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
       location,
       country_id: countryId || undefined,
       state_id: stateId || undefined,
+      district_id: districtId || (selectedDistrictIds[0] || undefined),
       city_id: cityId || (selectedCityIds[0] || undefined),
       country: countryName || undefined,
       state: stateName || undefined,
+      district: districtName || (selectedDistrictNames.join(", ") || undefined),
+      district_ids: selectedDistrictIds.length ? selectedDistrictIds : (districtId ? [districtId] : undefined),
+      districts: selectedDistrictNames.length ? selectedDistrictNames : (districtName ? [districtName] : undefined),
       city: cityName || (selectedCityNames.join(", ") || undefined),
       city_ids: selectedCityIds.length ? selectedCityIds : (cityId ? [cityId] : undefined),
       cities: selectedCityNames.length ? selectedCityNames : (cityName ? [cityName] : undefined),
@@ -2064,6 +2324,10 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
       countryName: countryName || undefined,
       stateId: stateId || undefined,
       stateName: stateName || undefined,
+      districtId: districtId || undefined,
+      districtName: districtName || undefined,
+      selectedDistrictIds,
+      selectedDistrictNames,
       cityId: cityId || undefined,
       cityName: cityName || undefined,
       selectedCityIds,
@@ -2114,18 +2378,25 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
         toast.error("State / Province is required for visits plan");
         return;
       }
+      if (hasDistrictsForState && (!districtId && !districtName.trim()) && selectedDistrictIds.length === 0) {
+        toast.error("District is required for visits plan");
+        return;
+      }
       if ((!cityId || !cityName.trim()) && selectedCityIds.length === 0) {
-        toast.error("City / District is required for visits plan");
+        toast.error("City / Town is required for visits plan");
         return;
       }
     }
 
     const effectiveLocation =
       location.trim() ||
-      (requiresGeo && (selectedCityNames.length > 0 ? selectedCityNames.join(", ") : cityName)
-        ? [selectedCityNames.length > 0 ? selectedCityNames.join(", ") : cityName, stateName, countryName]
-            .filter(Boolean)
-            .join(", ")
+      (requiresGeo && (selectedCityNames.length > 0 || cityName || selectedDistrictNames.length > 0 || districtName)
+        ? dedupeGeoParts([
+            ...(selectedCityNames.length > 0 ? selectedCityNames : cityName ? [cityName] : []),
+            ...(selectedDistrictNames.length > 0 ? selectedDistrictNames : districtName ? [districtName] : []),
+            stateName,
+            countryName,
+          ]).join(", ")
         : "");
     if (!leaveType && !effectiveLocation) {
       toast.error("Work location / city is required");
@@ -2192,9 +2463,13 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
           ? {
               country_id: countryId || undefined,
               state_id: stateId || undefined,
+              district_id: districtId || (selectedDistrictIds[0] || undefined),
+              district_ids: selectedDistrictIds.length ? selectedDistrictIds : (districtId ? [districtId] : undefined),
               city_id: cityId || (selectedCityIds[0] || undefined),
               country: countryName || undefined,
               state: stateName || undefined,
+              district: districtName || (selectedDistrictNames.join(", ") || undefined),
+              districts: selectedDistrictNames.length ? selectedDistrictNames : (districtName ? [districtName] : undefined),
               city: cityName || (selectedCityNames.join(", ") || undefined),
               city_ids: selectedCityIds.length ? selectedCityIds : (cityId ? [cityId] : undefined),
               cities: selectedCityNames.length ? selectedCityNames : (cityName ? [cityName] : undefined),
@@ -2224,9 +2499,13 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
         location: effectiveLocation,
         country_id: countryId || undefined,
         state_id: stateId || undefined,
+        district_id: districtId || (selectedDistrictIds[0] || undefined),
+        district_ids: selectedDistrictIds.length ? selectedDistrictIds : (districtId ? [districtId] : undefined),
         city_id: cityId || (selectedCityIds[0] || undefined),
         country: countryName || undefined,
         state: stateName || undefined,
+        district: districtName || (selectedDistrictNames.join(", ") || undefined),
+        districts: selectedDistrictNames.length ? selectedDistrictNames : (districtName ? [districtName] : undefined),
         city: cityName || (selectedCityNames.join(", ") || undefined),
         city_ids: selectedCityIds.length ? selectedCityIds : (cityId ? [cityId] : undefined),
         cities: selectedCityNames.length ? selectedCityNames : (cityName ? [cityName] : undefined),
@@ -2250,6 +2529,14 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
           contact_email: v.contact_email,
           contacts: v.contacts,
           address: v.address,
+          country: v.country,
+          state: v.state,
+          district: v.district,
+          city: v.city,
+          country_id: v.country_id,
+          state_id: v.state_id,
+          district_id: v.district_id,
+          city_id: v.city_id,
           planned_start_time: v.planned_start_time,
           status: v.status || "created",
           created_by_role: v.created_by_role,
@@ -2314,6 +2601,15 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
                   : `${(v.contact_person || "contact").toLowerCase().replace(/[^a-z0-9]/g, "") || "contact"}@client.com`,
               contacts: v.contacts,
               address: v.address || undefined,
+              country: v.country || undefined,
+              state: v.state || undefined,
+              district: v.district || undefined,
+              city: v.city || undefined,
+              country_id: v.country_id || undefined,
+              state_id: v.state_id || undefined,
+              district_id: v.district_id || undefined,
+              city_id: v.city_id || undefined,
+              gst_no: v.gst_no || undefined,
               purpose: v.purpose || undefined,
               notes: v.notes || undefined,
               planned_start_time: v.planned_start_time || undefined,
@@ -2398,6 +2694,15 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
                   : `${(v.contact_person || "contact").toLowerCase().replace(/[^a-z0-9]/g, "") || "contact"}@client.com`,
               contacts: v.contacts,
               address: v.address || undefined,
+              country: v.country || undefined,
+              state: v.state || undefined,
+              district: v.district || undefined,
+              city: v.city || undefined,
+              country_id: v.country_id || undefined,
+              state_id: v.state_id || undefined,
+              district_id: v.district_id || undefined,
+              city_id: v.city_id || undefined,
+              gst_no: v.gst_no || undefined,
               purpose: v.purpose || undefined,
               notes: v.notes || undefined,
               planned_start_time: v.planned_start_time || undefined,
@@ -2930,7 +3235,7 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
               </span>
             </div>
 
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
               {/* Country */}
               <SearchableSelect
                 label="Country"
@@ -2954,6 +3259,10 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
                   setCountryName(opt?.name || "");
                   setStateId("");
                   setStateName("");
+                  setDistrictId("");
+                  setDistrictName("");
+                  setSelectedDistrictIds([]);
+                  setSelectedDistrictNames([]);
                   setCityId("");
                   setCityName("");
                   setSelectedCityIds([]);
@@ -2982,6 +3291,10 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
                   const sId = opt?.id || "";
                   setStateId(sId);
                   setStateName(opt?.name || "");
+                  setDistrictId("");
+                  setDistrictName("");
+                  setSelectedDistrictIds([]);
+                  setSelectedDistrictNames([]);
                   setCityId("");
                   setCityName("");
                   setSelectedCityIds([]);
@@ -2989,14 +3302,288 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
                 }}
               />
 
-              {/* City / District (Multi-Select) */}
-              <div className="relative" ref={cityDropdownRef}>
+              {/* District (Multi-Select) */}
+              <div className="relative" ref={districtDropdownRef}>
                 <div className="flex items-center justify-between mb-1">
                   <label className="block text-[11px] font-medium text-muted">
-                    City / District <span className="text-rose-500">*</span>
+                    District {hasDistrictsForState && <span className="text-rose-500">*</span>}
                   </label>
                   <div className="flex items-center gap-2">
                     {stateId && !isPlanCompleted && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setGeoInitialName("");
+                          setDistrictModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline cursor-pointer"
+                      >
+                        <Plus className="h-3 w-3" />
+                        <span>Quick Add</span>
+                      </button>
+                    )}
+                    {selectedDistrictIds.length > 0 && !isPlanCompleted && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedDistrictIds([]);
+                          setSelectedDistrictNames([]);
+                          setDistrictId("");
+                          setDistrictName("");
+                          setSelectedCityIds([]);
+                          setSelectedCityNames([]);
+                          setCityId("");
+                          setCityName("");
+                        }}
+                        className="text-[10px] text-muted hover:text-rose-500 transition cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* District Dropdown Trigger Button */}
+                <button
+                  type="button"
+                  disabled={isPlanCompleted || !stateId || isDistrictsLoading}
+                  onClick={() => setIsDistrictDropdownOpen((prev) => !prev)}
+                  className="flex min-h-[38px] w-full items-center justify-between rounded-lg border border-border bg-surface-muted px-3 py-1.5 text-xs font-medium text-foreground outline-none hover:border-primary/50 focus:border-primary disabled:opacity-60 disabled:cursor-not-allowed transition text-left"
+                >
+                  <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-0 pr-2">
+                    {!stateId ? (
+                      <span className="text-muted">Select State first</span>
+                    ) : isDistrictsLoading ? (
+                      <span className="text-muted">Loading districts...</span>
+                    ) : districtsData.length === 0 ? (
+                      <span className="text-muted">No districts</span>
+                    ) : selectedDistrictNames.length === 0 ? (
+                      <span className="text-muted">Select district(s)...</span>
+                    ) : (
+                      <>
+                        <span className="inline-flex items-center gap-1 rounded bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
+                          {selectedDistrictNames[0]}
+                        </span>
+                        {selectedDistrictNames.length > 1 && (
+                          <span className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.5 text-[11px] font-semibold text-primary">
+                            +{selectedDistrictNames.length - 1} more
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </div>
+                  <ChevronDown
+                    className={`h-4 w-4 shrink-0 text-muted transition-transform duration-200 ${
+                      isDistrictDropdownOpen ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+
+                {/* District Dropdown Menu Popover */}
+                {isDistrictDropdownOpen && (
+                  <div className="absolute left-0 right-0 top-full z-50 mt-1 max-h-72 w-full rounded-xl border border-border bg-card shadow-xl overflow-hidden flex flex-col">
+                    <div className="p-2 border-b border-border bg-surface-muted/50">
+                      <div className="relative">
+                        <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-muted" />
+                        <input
+                          type="text"
+                          placeholder="Search districts..."
+                          value={districtSearchQuery}
+                          onChange={(e) => setDistrictSearchQuery(e.target.value)}
+                          className="w-full rounded-md border border-border bg-card pl-8 pr-7 py-1 text-xs text-foreground outline-none focus:border-primary"
+                          autoFocus
+                        />
+                        {districtSearchQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setDistrictSearchQuery("")}
+                            className="absolute right-2 top-1.5 text-muted hover:text-foreground"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-between mt-1.5 px-0.5 text-[11px]">
+                        <span className="text-muted">
+                          {
+                            districtsData.filter((d) =>
+                              d.name.toLowerCase().includes(districtSearchQuery.toLowerCase().trim())
+                            ).length
+                          }{" "}
+                          districts
+                        </span>
+                        <div className="flex items-center gap-2">
+                          {stateId && !isPlanCompleted && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setGeoInitialName(districtSearchQuery.trim());
+                                  setDistrictModalOpen(true);
+                                }}
+                                className="text-primary hover:underline font-semibold cursor-pointer inline-flex items-center gap-0.5"
+                              >
+                                <Plus className="h-3 w-3" />
+                                Add
+                              </button>
+                              <span className="text-muted">•</span>
+                            </>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const matching = districtsData.filter((d) =>
+                                d.name.toLowerCase().includes(districtSearchQuery.toLowerCase().trim())
+                              );
+                              const newIds = Array.from(new Set([...selectedDistrictIds, ...matching.map((d) => d._id || d.id || "")]));
+                              const newNames = districtsData.filter((d) => newIds.includes(d._id || d.id || "")).map((d) => d.name);
+                              setSelectedDistrictIds(newIds);
+                              setSelectedDistrictNames(newNames);
+                              if (newIds[0]) setDistrictId(newIds[0]);
+                              if (newNames.length) setDistrictName(newNames.join(", "));
+                            }}
+                            className="text-primary hover:underline font-semibold cursor-pointer"
+                          >
+                            Select All
+                          </button>
+                          <span className="text-muted">•</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedDistrictIds([]);
+                              setSelectedDistrictNames([]);
+                              setDistrictId("");
+                              setDistrictName("");
+                              setSelectedCityIds([]);
+                              setSelectedCityNames([]);
+                              setCityId("");
+                              setCityName("");
+                            }}
+                            className="text-rose-500 hover:underline cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="overflow-y-auto max-h-48 p-1">
+                      {districtsData
+                        .filter((d) =>
+                          d.name.toLowerCase().includes(districtSearchQuery.toLowerCase().trim())
+                        )
+                        .map((d) => {
+                          const id = d._id || d.id || "";
+                          const isChecked = selectedDistrictIds.includes(id);
+                          return (
+                            <label
+                              key={id}
+                              className={`flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs cursor-pointer hover:bg-surface-muted transition select-none ${
+                                isChecked ? "bg-primary/10 text-primary font-medium" : "text-foreground"
+                              }`}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                onChange={(e) => {
+                                  const nextIds = e.target.checked
+                                    ? [...selectedDistrictIds, id]
+                                    : selectedDistrictIds.filter((did) => did !== id);
+                                  const nextNames = districtsData
+                                    .filter((item) => nextIds.includes(item._id || item.id || ""))
+                                    .map((item) => item.name);
+                                  setSelectedDistrictIds(nextIds);
+                                  setSelectedDistrictNames(nextNames);
+                                  setDistrictId(nextIds[0] || "");
+                                  setDistrictName(nextNames.join(", "));
+                                  if (nextIds.length === 0) {
+                                    setSelectedCityIds([]);
+                                    setSelectedCityNames([]);
+                                    setCityId("");
+                                    setCityName("");
+                                  }
+                                }}
+                                className="rounded border-border text-primary focus:ring-primary h-3.5 w-3.5"
+                              />
+                              <span className="flex-1 truncate">{d.name}</span>
+                              {isChecked && <Check className="h-3.5 w-3.5 text-primary shrink-0" />}
+                            </label>
+                          );
+                        })}
+                      {districtsData.filter((d) =>
+                        d.name.toLowerCase().includes(districtSearchQuery.toLowerCase().trim())
+                      ).length === 0 && (
+                        <div className="p-3 text-center text-xs text-muted">
+                          <p className="mb-2">No districts matching &quot;{districtSearchQuery}&quot;</p>
+                          {stateId && !isPlanCompleted && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setGeoInitialName(districtSearchQuery.trim());
+                                setDistrictModalOpen(true);
+                              }}
+                              className="inline-flex items-center gap-1 rounded bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/20 transition cursor-pointer"
+                            >
+                              <Plus className="h-3 w-3" />
+                              <span>Add &quot;{districtSearchQuery.trim() || "New District"}&quot;</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Selected district badges */}
+                {selectedDistrictNames.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    {selectedDistrictNames.map((name, idx) => {
+                      const dId = selectedDistrictIds[idx];
+                      return (
+                        <span
+                          key={dId || name}
+                          className="inline-flex items-center gap-1 rounded-md border border-primary/25 bg-primary/10 pl-2 pr-1 py-0.5 text-[11px] font-medium text-primary shadow-2xs"
+                        >
+                          <span>{name}</span>
+                          {!isPlanCompleted && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const nextIds = selectedDistrictIds.filter((_, i) => i !== idx);
+                                const nextNames = selectedDistrictNames.filter((_, i) => i !== idx);
+                                setSelectedDistrictIds(nextIds);
+                                setSelectedDistrictNames(nextNames);
+                                setDistrictId(nextIds[0] || "");
+                                setDistrictName(nextNames.join(", "));
+                                if (nextIds.length === 0) {
+                                  setSelectedCityIds([]);
+                                  setSelectedCityNames([]);
+                                  setCityId("");
+                                  setCityName("");
+                                }
+                              }}
+                              className="rounded p-0.5 hover:bg-primary/20 hover:text-primary transition cursor-pointer"
+                              title={`Remove ${name}`}
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          )}
+                        </span>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* City / Town (Multi-Select) */}
+              <div className="relative" ref={cityDropdownRef}>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-[11px] font-medium text-muted">
+                    City / Town <span className="text-rose-500">*</span>
+                  </label>
+                  <div className="flex items-center gap-2">
+                    {stateId && (!hasDistrictsForState || selectedDistrictIds.length > 0) && !isPlanCompleted && (
                       <button
                         type="button"
                         onClick={() => {
@@ -3006,7 +3593,7 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
                         className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline cursor-pointer"
                       >
                         <Plus className="h-3 w-3" />
-                        <span>Quick Add City</span>
+                        <span>Quick Add</span>
                       </button>
                     )}
                     {selectedCityIds.length > 0 && !isPlanCompleted && (
@@ -3020,7 +3607,7 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
                         }}
                         className="text-[10px] text-muted hover:text-rose-500 transition cursor-pointer"
                       >
-                        Clear all
+                        Clear
                       </button>
                     )}
                   </div>
@@ -3029,17 +3616,24 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
                 {/* Dropdown Trigger Button */}
                 <button
                   type="button"
-                  disabled={isPlanCompleted || !stateId || isCitiesLoading}
+                  disabled={
+                    isPlanCompleted ||
+                    !stateId ||
+                    (hasDistrictsForState && selectedDistrictIds.length === 0) ||
+                    isCitiesLoading
+                  }
                   onClick={() => setIsCityDropdownOpen((prev) => !prev)}
                   className="flex min-h-[38px] w-full items-center justify-between rounded-lg border border-border bg-surface-muted px-3 py-1.5 text-xs font-medium text-foreground outline-none hover:border-primary/50 focus:border-primary disabled:opacity-60 disabled:cursor-not-allowed transition text-left"
                 >
                   <div className="flex flex-wrap items-center gap-1.5 flex-1 min-w-0 pr-2">
                     {!stateId ? (
                       <span className="text-muted">Select State first</span>
+                    ) : hasDistrictsForState && selectedDistrictIds.length === 0 ? (
+                      <span className="text-muted">Select District first</span>
                     ) : isCitiesLoading ? (
                       <span className="text-muted">Loading cities...</span>
                     ) : selectedCityNames.length === 0 ? (
-                      <span className="text-muted">Select one or more cities...</span>
+                      <span className="text-muted">Select city / town(s)...</span>
                     ) : (
                       <>
                         <span className="inline-flex items-center gap-1 rounded bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary">
@@ -3050,9 +3644,6 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
                             +{selectedCityNames.length - 1} more
                           </span>
                         )}
-                        <span className="text-[11px] text-muted truncate">
-                          ({selectedCityNames.length} selected)
-                        </span>
                       </>
                     )}
                   </div>
@@ -3072,7 +3663,7 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
                         <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-muted" />
                         <input
                           type="text"
-                          placeholder="Search cities..."
+                          placeholder="Search cities / towns..."
                           value={citySearchQuery}
                           onChange={(e) => setCitySearchQuery(e.target.value)}
                           className="w-full rounded-md border border-border bg-card pl-8 pr-7 py-1 text-xs text-foreground outline-none focus:border-primary"
@@ -3093,14 +3684,14 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
                       <div className="flex items-center justify-between mt-1.5 px-0.5 text-[11px]">
                         <span className="text-muted">
                           {
-                            citiesData.filter((c) =>
+                            availableCitiesData.filter((c) =>
                               c.name.toLowerCase().includes(citySearchQuery.toLowerCase().trim())
                             ).length
                           }{" "}
-                          cities available
+                          available
                         </span>
                         <div className="flex items-center gap-2">
-                          {stateId && !isPlanCompleted && (
+                          {stateId && (!hasDistrictsForState || selectedDistrictIds.length > 0) && !isPlanCompleted && (
                             <>
                               <button
                                 type="button"
@@ -3111,7 +3702,7 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
                                 className="text-primary hover:underline font-semibold cursor-pointer inline-flex items-center gap-0.5"
                               >
                                 <Plus className="h-3 w-3" />
-                                Quick Add
+                                Add
                               </button>
                               <span className="text-muted">•</span>
                             </>
@@ -3119,11 +3710,11 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
                           <button
                             type="button"
                             onClick={() => {
-                              const matching = citiesData.filter((c) =>
+                              const matching = availableCitiesData.filter((c) =>
                                 c.name.toLowerCase().includes(citySearchQuery.toLowerCase().trim())
                               );
                               const newIds = Array.from(new Set([...selectedCityIds, ...matching.map((c) => c._id || c.id || "")]));
-                              const newNames = citiesData.filter((c) => newIds.includes(c._id || c.id || "")).map((c) => c.name);
+                              const newNames = availableCitiesData.filter((c) => newIds.includes(c._id || c.id || "")).map((c) => c.name);
                               setSelectedCityIds(newIds);
                               setSelectedCityNames(newNames);
                               if (newIds[0]) setCityId(newIds[0]);
@@ -3152,13 +3743,19 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
 
                     {/* Scrollable list of cities with checkboxes */}
                     <div className="overflow-y-auto max-h-48 p-1">
-                      {citiesData
+                      {availableCitiesData
                         .filter((ci) =>
                           ci.name.toLowerCase().includes(citySearchQuery.toLowerCase().trim())
                         )
                         .map((ci) => {
                           const id = ci._id || ci.id || "";
                           const isChecked = selectedCityIds.includes(id);
+                          const ciDistId = cityDistrictId(ci as any);
+                          const ciDistLabel =
+                            selectedDistrictIds.length > 1
+                              ? districtNameById.get(ciDistId) ||
+                                (typeof (ci as any).district === "object" ? (ci as any).district?.name : "")
+                              : "";
                           return (
                             <label
                               key={id}
@@ -3170,14 +3767,10 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
                                 type="checkbox"
                                 checked={isChecked}
                                 onChange={(e) => {
-                                  let nextIds: string[];
-                                  let nextNames: string[];
-                                  if (e.target.checked) {
-                                    nextIds = [...selectedCityIds, id];
-                                  } else {
-                                    nextIds = selectedCityIds.filter((cid) => cid !== id);
-                                  }
-                                  nextNames = citiesData
+                                  const nextIds = e.target.checked
+                                    ? [...selectedCityIds, id]
+                                    : selectedCityIds.filter((cid) => cid !== id);
+                                  const nextNames = availableCitiesData
                                     .filter((c) => nextIds.includes(c._id || c.id || ""))
                                     .map((c) => c.name);
                                   setSelectedCityIds(nextIds);
@@ -3185,22 +3778,37 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
                                   setCityId(nextIds[0] || "");
                                   setCityName(nextNames.join(", "));
                                   if (nextNames.length > 0 && (!location || location === stateName || location.includes(cityName))) {
-                                    setLocation(stateName ? `${nextNames.join(", ")}, ${stateName}` : nextNames.join(", "));
+                                    setLocation(
+                                      dedupeGeoParts([
+                                        ...nextNames,
+                                        ...selectedDistrictNames,
+                                        stateName,
+                                      ]).join(", ")
+                                    );
                                   }
                                 }}
                                 className="rounded border-border text-primary focus:ring-primary h-3.5 w-3.5"
                               />
-                              <span className="flex-1 truncate">{ci.name}</span>
+                              <span className="flex-1 truncate">
+                                {ci.name}
+                                {ciDistLabel && (
+                                  <span className="ml-1.5 text-[10px] text-muted">({ciDistLabel})</span>
+                                )}
+                              </span>
                               {isChecked && <Check className="h-3.5 w-3.5 text-primary shrink-0" />}
                             </label>
                           );
                         })}
-                      {citiesData.filter((ci) =>
+                      {availableCitiesData.filter((ci) =>
                         ci.name.toLowerCase().includes(citySearchQuery.toLowerCase().trim())
                       ).length === 0 && (
                         <div className="p-3 text-center text-xs text-muted">
-                          <p className="mb-2">No cities matching &quot;{citySearchQuery}&quot;</p>
-                          {stateId && !isPlanCompleted && (
+                          <p className="mb-2">
+                            {citySearchQuery.trim()
+                              ? `No cities / towns matching "${citySearchQuery}"`
+                              : "No cities / towns in selected district(s) yet"}
+                          </p>
+                          {stateId && (!hasDistrictsForState || selectedDistrictIds.length > 0) && !isPlanCompleted && (
                             <button
                               type="button"
                               onClick={() => {
@@ -3210,7 +3818,7 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
                               className="inline-flex items-center gap-1 rounded bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary hover:bg-primary/20 transition cursor-pointer"
                             >
                               <Plus className="h-3 w-3" />
-                              <span>Add &quot;{citySearchQuery.trim() || "New City"}&quot;</span>
+                              <span>Add &quot;{citySearchQuery.trim() || "New City / Town"}&quot;</span>
                             </button>
                           )}
                         </div>
@@ -3654,10 +4262,12 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
                             </p>
                           );
                         })()}
-                        {(v.locality || v.city || v.address) && (
+                        {(v.locality || v.city || v.district || v.state || v.address) && (
                           <p className="text-[10px] text-muted flex items-center gap-1 truncate">
                             <MapPin className="h-3 w-3 text-muted shrink-0" />
-                            <span>{[v.locality, v.city, v.address].filter(Boolean).join(", ")}</span>
+                            <span>
+                              {dedupeGeoParts([v.locality, v.city, v.district, v.state, v.address]).join(", ")}
+                            </span>
                           </p>
                         )}
                         {(v.remarks || v.notes || (v as any).description) && (
@@ -4083,6 +4693,10 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
           defaultCountryName={countryName}
           defaultStateId={stateId}
           defaultStateName={stateName}
+          defaultDistrictId={selectedDistrictIds[0] || districtId}
+          defaultDistrictName={selectedDistrictNames[0] || districtName}
+          defaultDistrictIds={selectedDistrictIds.length > 0 ? selectedDistrictIds : (districtId ? [districtId] : [])}
+          defaultDistrictNames={selectedDistrictNames.length > 0 ? selectedDistrictNames : (districtName ? [districtName] : [])}
           defaultCityId={cityId}
           defaultCityName={cityName}
           defaultCityIds={selectedCityIds.length > 0 ? selectedCityIds : (cityId ? [cityId] : [])}
@@ -4232,6 +4846,22 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
         />
       )}
 
+      {/* Quick Add District Modal */}
+      {districtModalOpen && (
+        <PartyDistrictDetailModal
+          open={districtModalOpen}
+          create={true}
+          initialName={geoInitialName}
+          defaultCountryId={countryId}
+          defaultStateId={stateId}
+          onClose={() => {
+            setDistrictModalOpen(false);
+            setGeoInitialName("");
+          }}
+          onSuccess={handleDistrictCreated}
+        />
+      )}
+
       {/* Quick Add City Modal */}
       {cityModalOpen && (
         <PartyCityDetailModal
@@ -4241,6 +4871,7 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
           defaultCountryId={countryId}
           defaultStateId={stateId}
           defaultStateName={stateName}
+          defaultDistrictId={selectedDistrictIds[0] || districtId}
           onClose={() => {
             setCityModalOpen(false);
             setGeoInitialName("");

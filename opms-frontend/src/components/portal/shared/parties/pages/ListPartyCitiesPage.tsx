@@ -499,7 +499,7 @@ export default function ListPartyCitiesPage({
       <ConfirmBulkDeletePartyGeoModal
         isOpen={bulkDeleteOpen}
         entityLabelPlural="cities / towns"
-        dependencyNote="Cities / towns referenced by active parties will be skipped automatically."
+        dependencyNote="Any assigned parties will have their city/town link cleared while preserving their address text."
         selectedCount={selection.selectedCount}
         isDeleting={isBulkDeleting}
         result={bulkDeleteResult}
@@ -516,8 +516,8 @@ export default function ListPartyCitiesPage({
             <div className="max-w-md rounded-xl border bg-white p-6 dark:border-white/10 dark:bg-slate-900">
               <h3 className="text-sm font-bold">Delete city / town?</h3>
               <p className="mt-2 text-xs text-slate-500">
-                Remove <strong>{deleteTarget.name}</strong>? Parties referencing this city / town
-                must be updated first.
+                Remove <strong>{deleteTarget.name}</strong>? Any assigned parties will have their
+                city/town link cleared while preserving their address text.
               </p>
               <div className="mt-6 flex justify-end gap-2">
                 <button

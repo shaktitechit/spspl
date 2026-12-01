@@ -135,7 +135,17 @@ export function WorkPlansPage({ forcedScope }: WorkPlansPageProps = {}) {
     return myPlans.filter((r) => {
       const sales = salesUserLabel(r.sales_user).toLowerCase();
       const remarks = (r.remarks || "").toLowerCase();
-      const location = (r.location || "").toLowerCase();
+      const location = [
+        r.location,
+        r.city,
+        ...(Array.isArray(r.cities) ? r.cities : []),
+        r.district,
+        ...(Array.isArray(r.districts) ? r.districts : []),
+        r.state,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
       const status = (r.status || "").toLowerCase();
       const planType = (r.plan_type || "visits").toLowerCase();
       const managerName = (
@@ -359,10 +369,19 @@ export function WorkPlansPage({ forcedScope }: WorkPlansPageProps = {}) {
                     <span className="text-[10px] uppercase font-bold text-muted/80 block">Activity</span>
                     <span className="font-medium text-foreground">{planActivityLabel(r)}</span>
                   </div>
-                  {r.location ? (
+                  {(r.location || r.city || r.district || r.state) ? (
                     <div>
                       <span className="text-[10px] uppercase font-bold text-muted/80 block">Location</span>
-                      <span className="font-medium text-foreground truncate block">{r.location}</span>
+                      <span className="font-medium text-foreground truncate block">
+                        {r.location ||
+                          [
+                            Array.isArray(r.cities) && r.cities.length > 0 ? r.cities.join(", ") : r.city,
+                            Array.isArray(r.districts) && r.districts.length > 0 ? r.districts.join(", ") : r.district,
+                            r.state,
+                          ]
+                            .filter((v, i, a) => Boolean(v) && a.findIndex((x) => (x || "").toLowerCase() === (v || "").toLowerCase()) === i)
+                            .join(", ")}
+                      </span>
                     </div>
                   ) : null}
                 </div>
@@ -464,7 +483,15 @@ export function WorkPlansPage({ forcedScope }: WorkPlansPageProps = {}) {
                         </span>
                       </td>
                       <td className="px-4 py-3 text-muted">
-                        {r.location || "—"}
+                        {r.location ||
+                          [
+                            Array.isArray(r.cities) && r.cities.length > 0 ? r.cities.join(", ") : r.city,
+                            Array.isArray(r.districts) && r.districts.length > 0 ? r.districts.join(", ") : r.district,
+                            r.state,
+                          ]
+                            .filter((v, i, a) => Boolean(v) && a.findIndex((x) => (x || "").toLowerCase() === (v || "").toLowerCase()) === i)
+                            .join(", ") ||
+                          "—"}
                       </td>
                       <td className="px-4 py-3 whitespace-nowrap">
                         {r.is_discussed_with_manager ? (

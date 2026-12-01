@@ -112,6 +112,192 @@ function pluralize(count, singular, plural) {
   return `${count} ${count === 1 ? singular : plural}`;
 }
 
+async function cascadeSoftDeleteCities(models, cityObjectIds, user, now = new Date()) {
+  if (!cityObjectIds || cityObjectIds.length === 0) return { cities: 0 };
+  const { PartyCity, Party } = models;
+  await Promise.all([
+    PartyCity.updateMany(
+      { _id: { $in: cityObjectIds }, deletedAt: null },
+      { $set: { deletedAt: now, updated_by: user?._id } }
+    ),
+    Party.updateMany({ city_id: { $in: cityObjectIds } }, { $set: { city_id: null } }),
+  ]);
+  return { cities: cityObjectIds.length };
+}
+
+async function cascadeSoftDeleteDistricts(models, districtObjectIds, user, now = new Date()) {
+  if (!districtObjectIds || districtObjectIds.length === 0) return { districts: 0, cities: 0 };
+  const { PartyDistrict, PartyCity, Party } = models;
+
+  const childCityIds = await PartyCity.find({
+    district: { $in: districtObjectIds },
+    deletedAt: null,
+  }).distinct('_id');
+
+  const ops = [
+    PartyDistrict.updateMany(
+      { _id: { $in: districtObjectIds }, deletedAt: null },
+      { $set: { deletedAt: now, updated_by: user?._id } }
+    ),
+    Party.updateMany(
+      { district_id: { $in: districtObjectIds } },
+      { $set: { district_id: null } }
+    ),
+  ];
+
+  if (childCityIds.length > 0) {
+    ops.push(
+      PartyCity.updateMany(
+        { _id: { $in: childCityIds }, deletedAt: null },
+        { $set: { deletedAt: now, updated_by: user?._id } }
+      ),
+      Party.updateMany({ city_id: { $in: childCityIds } }, { $set: { city_id: null } })
+    );
+  }
+
+  await Promise.all(ops);
+  return { districts: districtObjectIds.length, cities: childCityIds.length };
+}
+
+async function cascadeSoftDeleteStates(models, stateObjectIds, user, now = new Date()) {
+  if (!stateObjectIds || stateObjectIds.length === 0) {
+    return { states: 0, districts: 0, cities: 0 };
+  }
+  const { PartyState, PartyDistrict, PartyCity, Party } = models;
+
+  const childDistrictIds = await PartyDistrict.find({
+    state: { $in: stateObjectIds },
+    deletedAt: null,
+  }).distinct('_id');
+
+  const cityFilter = {
+    deletedAt: null,
+    $or: [
+      { state: { $in: stateObjectIds } },
+      ...(childDistrictIds.length > 0 ? [{ district: { $in: childDistrictIds } }] : []),
+    ],
+  };
+  const childCityIds = await PartyCity.find(cityFilter).distinct('_id');
+
+  const ops = [
+    PartyState.updateMany(
+      { _id: { $in: stateObjectIds }, deletedAt: null },
+      { $set: { deletedAt: now, updated_by: user?._id } }
+    ),
+    Party.updateMany({ state_id: { $in: stateObjectIds } }, { $set: { state_id: null } }),
+  ];
+
+  if (childDistrictIds.length > 0) {
+    ops.push(
+      PartyDistrict.updateMany(
+        { _id: { $in: childDistrictIds }, deletedAt: null },
+        { $set: { deletedAt: now, updated_by: user?._id } }
+      ),
+      Party.updateMany(
+        { district_id: { $in: childDistrictIds } },
+        { $set: { district_id: null } }
+      )
+    );
+  }
+
+  if (childCityIds.length > 0) {
+    ops.push(
+      PartyCity.updateMany(
+        { _id: { $in: childCityIds }, deletedAt: null },
+        { $set: { deletedAt: now, updated_by: user?._id } }
+      ),
+      Party.updateMany({ city_id: { $in: childCityIds } }, { $set: { city_id: null } })
+    );
+  }
+
+  await Promise.all(ops);
+  return {
+    states: stateObjectIds.length,
+    districts: childDistrictIds.length,
+    cities: childCityIds.length,
+  };
+}
+
+async function cascadeSoftDeleteCountries(models, countryObjectIds, user, now = new Date()) {
+  if (!countryObjectIds || countryObjectIds.length === 0) {
+    return { countries: 0, states: 0, districts: 0, cities: 0 };
+  }
+  const { PartyCountry, PartyState, PartyDistrict, PartyCity, Party } = models;
+
+  const childStateIds = await PartyState.find({
+    country: { $in: countryObjectIds },
+    deletedAt: null,
+  }).distinct('_id');
+
+  const childDistrictIds =
+    childStateIds.length > 0
+      ? await PartyDistrict.find({
+          state: { $in: childStateIds },
+          deletedAt: null,
+        }).distinct('_id')
+      : [];
+
+  const childCityIds =
+    childStateIds.length > 0 || childDistrictIds.length > 0
+      ? await PartyCity.find({
+          deletedAt: null,
+          $or: [
+            ...(childStateIds.length > 0 ? [{ state: { $in: childStateIds } }] : []),
+            ...(childDistrictIds.length > 0 ? [{ district: { $in: childDistrictIds } }] : []),
+          ],
+        }).distinct('_id')
+      : [];
+
+  const ops = [
+    PartyCountry.updateMany(
+      { _id: { $in: countryObjectIds }, deletedAt: null },
+      { $set: { deletedAt: now, updated_by: user?._id } }
+    ),
+    Party.updateMany({ country_id: { $in: countryObjectIds } }, { $set: { country_id: null } }),
+  ];
+
+  if (childStateIds.length > 0) {
+    ops.push(
+      PartyState.updateMany(
+        { _id: { $in: childStateIds }, deletedAt: null },
+        { $set: { deletedAt: now, updated_by: user?._id } }
+      ),
+      Party.updateMany({ state_id: { $in: childStateIds } }, { $set: { state_id: null } })
+    );
+  }
+
+  if (childDistrictIds.length > 0) {
+    ops.push(
+      PartyDistrict.updateMany(
+        { _id: { $in: childDistrictIds }, deletedAt: null },
+        { $set: { deletedAt: now, updated_by: user?._id } }
+      ),
+      Party.updateMany(
+        { district_id: { $in: childDistrictIds } },
+        { $set: { district_id: null } }
+      )
+    );
+  }
+
+  if (childCityIds.length > 0) {
+    ops.push(
+      PartyCity.updateMany(
+        { _id: { $in: childCityIds }, deletedAt: null },
+        { $set: { deletedAt: now, updated_by: user?._id } }
+      ),
+      Party.updateMany({ city_id: { $in: childCityIds } }, { $set: { city_id: null } })
+    );
+  }
+
+  await Promise.all(ops);
+  return {
+    countries: countryObjectIds.length,
+    states: childStateIds.length,
+    districts: childDistrictIds.length,
+    cities: childCityIds.length,
+  };
+}
+
 module.exports = {
   DEFAULT_MAX_BULK_ITEMS,
   escapeRegex,
@@ -123,4 +309,8 @@ module.exports = {
   aggregateActiveRefCounts,
   formatBlockerReason,
   pluralize,
+  cascadeSoftDeleteCities,
+  cascadeSoftDeleteDistricts,
+  cascadeSoftDeleteStates,
+  cascadeSoftDeleteCountries,
 };

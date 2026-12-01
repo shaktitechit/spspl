@@ -14,6 +14,10 @@ export interface WorkPlanFormDraft {
   countryName?: string;
   stateId?: string;
   stateName?: string;
+  districtId?: string;
+  districtName?: string;
+  selectedDistrictIds?: string[];
+  selectedDistrictNames?: string[];
   cityId?: string;
   cityName?: string;
   selectedCityIds?: string[];

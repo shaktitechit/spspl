@@ -280,16 +280,35 @@ export function DownloadWorkPlansModal({
         const salesUser = plan.sales_user;
         const planType = plan.plan_type || "Visits";
         const planStatus = plan.status || "planned";
-        const planLocation = plan.location || "";
+        const planLocation =
+          plan.location ||
+          [
+            Array.isArray(plan.cities) && plan.cities.length > 0 ? plan.cities.join(", ") : plan.city,
+            Array.isArray(plan.districts) && plan.districts.length > 0 ? plan.districts.join(", ") : plan.district,
+            plan.state,
+          ]
+            .filter((v, i, a) => Boolean(v) && a.findIndex((x) => (x || "").toLowerCase() === (v || "").toLowerCase()) === i)
+            .join(", ");
+        const planGeoSearchHaystack = [
+          planLocation,
+          plan.city,
+          ...(Array.isArray(plan.cities) ? plan.cities : []),
+          plan.district,
+          ...(Array.isArray(plan.districts) ? plan.districts : []),
+          plan.state,
+        ]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase();
         const planRemarks = plan.remarks || "";
 
         const partyTitleQuery = partyTitleFilter.trim().toLowerCase();
         const contactQuery = contactDetailsFilter.trim().toLowerCase();
 
-        // Check Location / City Filter
+        // Check Location / City / District Filter
         if (
           locationCityFilter.trim() &&
-          !planLocation.toLowerCase().includes(locationCityFilter.trim().toLowerCase())
+          !planGeoSearchHaystack.includes(locationCityFilter.trim().toLowerCase())
         ) {
           return null;
         }
@@ -337,8 +356,20 @@ export function DownloadWorkPlansModal({
                   .filter(Boolean)
                   .join(" | ") || "—"
               : "—";
-            const billingAddr = partyObj?.billing_address as { city?: string } | undefined;
-            const address = v.address || billingAddr?.city || planLocation;
+            const billingAddr = partyObj?.billing_address as { city?: string; district?: string; state?: string } | undefined;
+            const address =
+              [
+                v.address,
+                v.city || billingAddr?.city,
+                v.district || billingAddr?.district || (partyObj?.district as string | undefined),
+                v.state || billingAddr?.state,
+              ]
+                .filter(
+                  (part, idx, arr) =>
+                    Boolean(part && String(part).trim()) &&
+                    arr.findIndex((x) => String(x || "").trim().toLowerCase() === String(part || "").trim().toLowerCase()) === idx
+                )
+                .join(", ") || planLocation;
 
             const startTime = v.planned_start_time ? formatTime(v.planned_start_time) : "";
             const endTime = v.planned_end_time ? formatTime(v.planned_end_time) : "";

@@ -82,6 +82,7 @@ import {
 } from "../shared/workPlanUtils";
 
 import { VisitFormModal } from "../tasks-visits/VisitFormModal";
+import { dedupeGeoParts } from "@/lib/partyGeo";
 import { WorkFormModal } from "../tasks-visits/WorkFormModal";
 import { ItemStatusRemarksModal } from "../tasks-visits/ItemStatusRemarksModal";
 import { SeniorRemarksModal } from "../senior-remarks/SeniorRemarksModal";
@@ -456,6 +457,14 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
               : `${(v.contact_person || "contact").toLowerCase().replace(/[^a-z0-9]/g, "") || "contact"}@client.com`,
           contacts: v.contacts,
           address: v.address || undefined,
+          country: v.country || plan?.country || undefined,
+          state: v.state || plan?.state || undefined,
+          district: v.district || plan?.district || undefined,
+          city: v.city || plan?.city || undefined,
+          country_id: v.country_id || plan?.country_id || undefined,
+          state_id: v.state_id || plan?.state_id || undefined,
+          district_id: v.district_id || plan?.district_id || undefined,
+          city_id: v.city_id || plan?.city_id || undefined,
           purpose: v.purpose || undefined,
           notes: v.notes || undefined,
           planned_start_time: v.planned_start_time || undefined,
@@ -586,7 +595,26 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
             </div>
             <p className="text-xs text-muted flex items-center flex-wrap gap-x-2 gap-y-1 mt-0.5">
               <span>Executive: <span className="font-medium text-foreground">{salesUserLabel(plan.sales_user)}</span></span>
-              {plan.location ? <span> • Location: <span className="text-foreground">{plan.location}</span></span> : ""}
+              {(() => {
+                const planCityText = Array.isArray(plan.cities) && plan.cities.length > 0 ? plan.cities.join(", ") : plan.city;
+                const planDistrictText = Array.isArray(plan.districts) && plan.districts.length > 0 ? plan.districts.join(", ") : plan.district;
+                const displayLoc = plan.location || dedupeGeoParts([planCityText, planDistrictText, plan.state]).join(", ");
+                return (
+                  <>
+                    {displayLoc ? <span> • Location: <span className="text-foreground">{displayLoc}</span></span> : null}
+                    {planDistrictText ? (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-md border text-[11px] border-border bg-surface-muted/70 text-foreground">
+                        District: <span className="font-medium ml-1">{planDistrictText}</span>
+                      </span>
+                    ) : null}
+                    {planCityText ? (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-md border text-[11px] border-border bg-surface-muted/70 text-foreground">
+                        City / Town: <span className="font-medium ml-1">{planCityText}</span>
+                      </span>
+                    ) : null}
+                  </>
+                );
+              })()}
               {plan.plan_type ? (
                 <span className="inline-flex items-center font-semibold px-2 py-0.5 rounded-md border text-[11px] border-border bg-surface-muted text-foreground">
                   Type: {plan.plan_type}
@@ -983,6 +1011,16 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
                               Purpose: {v.purpose}
                             </p>
                           ) : null}
+                          {(() => {
+                            const visitGeo = dedupeGeoParts([v.address, v.city, v.district, v.state]).join(", ");
+                            if (!visitGeo) return null;
+                            return (
+                              <p className="text-[11px] text-muted mt-1 flex items-center gap-1 min-w-0">
+                                <MapPin className="h-3 w-3 text-primary shrink-0" />
+                                <span className="truncate">{visitGeo}</span>
+                              </p>
+                            );
+                          })()}
                         </div>
                         <div className="shrink-0">{renderVisitStatusBadge(v.status)}</div>
                       </div>
@@ -1845,8 +1883,14 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
           defaultCountryName={plan.country}
           defaultStateId={plan.state_id}
           defaultStateName={plan.state}
+          defaultDistrictId={plan.district_id || (Array.isArray(plan.district_ids) ? plan.district_ids[0] : undefined)}
+          defaultDistrictName={plan.district || (Array.isArray(plan.districts) ? plan.districts[0] : undefined)}
+          defaultDistrictIds={Array.isArray(plan.district_ids) && plan.district_ids.length > 0 ? plan.district_ids : (plan.district_id ? [plan.district_id] : [])}
+          defaultDistrictNames={Array.isArray(plan.districts) && plan.districts.length > 0 ? plan.districts : (plan.district ? [plan.district] : [])}
           defaultCityId={plan.city_id}
           defaultCityName={plan.city}
+          defaultCityIds={Array.isArray(plan.city_ids) && plan.city_ids.length > 0 ? plan.city_ids : (plan.city_id ? [plan.city_id] : [])}
+          defaultCityNames={Array.isArray(plan.cities) && plan.cities.length > 0 ? plan.cities : (plan.city ? [plan.city] : [])}
           isSaving={actionLoading}
           onClose={() => {
             setVisitModalOpen(false);

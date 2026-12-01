@@ -101,7 +101,16 @@ export function DownloadTasksVisitsReportModal({
             contactPerson: contactPersonStr,
             contactNumber: contactNumberStr,
             parentLocation: p.location || "—",
-            locationOrAddress: v.address || p.location || "—",
+            locationOrAddress:
+              [v.address, v.city, v.district, v.state]
+                .filter(
+                  (part, idx, arr) =>
+                    Boolean(part?.trim()) &&
+                    arr.findIndex((x) => (x || "").trim().toLowerCase() === (part || "").trim().toLowerCase()) === idx
+                )
+                .join(", ") ||
+              p.location ||
+              "—",
             descriptionOrNotes: v.purpose || v.notes || "—",
             plannedTime: formatTime(v.planned_start_time),
             status: v.status || "created",

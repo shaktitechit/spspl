@@ -16,6 +16,7 @@ export type PartyDistrictDetailModalProps = {
   districtId?: string | null;
   create?: boolean;
   open?: boolean;
+  initialName?: string;
   defaultStateId?: string;
   defaultCountryId?: string;
   onClose: () => void;
@@ -42,6 +43,7 @@ export default function PartyDistrictDetailModal({
   districtId = null,
   create = false,
   open = true,
+  initialName = "",
   defaultStateId = "",
   defaultCountryId = "",
   onClose,
@@ -68,7 +70,7 @@ export default function PartyDistrictDetailModal({
   const [createDistrict] = useCreatePartyDistrictMutation();
   const [patchDistrict] = usePatchPartyDistrictMutation();
 
-  const [name, setName] = useState("");
+  const [name, setName] = useState(initialName || "");
   const [code, setCode] = useState("");
   const [stateId, setStateId] = useState(defaultStateId);
   const [description, setDescription] = useState("");
@@ -89,14 +91,14 @@ export default function PartyDistrictDetailModal({
       setDescription(districtData.description || "");
       setIsActive(districtData.is_active !== false);
     } else if (create) {
-      setName("");
+      setName(initialName || "");
       setCode("");
       setCountryId(defaultCountryId || countries[0]?._id || "");
       setStateId(defaultStateId || "");
       setDescription("");
       setIsActive(true);
     }
-  }, [isEdit, create, districtData, defaultCountryId, defaultStateId, countries]);
+  }, [isEdit, create, districtData, initialName, defaultCountryId, defaultStateId, countries]);
 
   useEffect(() => {
     if (!stateId && states.length > 0 && create) {

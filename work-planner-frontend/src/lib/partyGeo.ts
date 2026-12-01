@@ -364,3 +364,22 @@ export function partyCityDisplay(
   if (b.city) return String(b.city);
   return "";
 }
+
+/**
+ * Case-insensitively deduplicates ordered geography parts (e.g. [city, district, state])
+ * so ["Nagpur", "Nagpur", "Maharashtra"] renders as ["Nagpur", "Maharashtra"],
+ * while ["Baramati", "Pune", "Maharashtra"] stays intact.
+ */
+export function dedupeGeoParts(parts: Array<string | null | undefined>): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of parts) {
+    const trimmed = String(raw || "").trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+  }
+  return out;
+}

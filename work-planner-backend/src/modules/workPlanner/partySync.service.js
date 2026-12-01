@@ -188,9 +188,11 @@ async function syncPartyMasterForVisit(visitData, user) {
   const address = (visitData.address || '').trim();
   const countryId = String(visitData.country_id || visitData.countryId || '').trim();
   const stateId = String(visitData.state_id || visitData.stateId || '').trim();
+  const districtId = String(visitData.district_id || visitData.districtId || '').trim();
   const cityId = String(visitData.city_id || visitData.cityId || '').trim();
   const country = (visitData.country || '').trim() || 'India';
   const state = (visitData.state || '').trim();
+  const district = (visitData.district || '').trim();
   const city = (visitData.city || '').trim();
 
   // Extract all multiple contacts from array and top-level fields
@@ -277,10 +279,11 @@ async function syncPartyMasterForVisit(visitData, user) {
     });
   }
 
-  const billingAddr = (address || city || state || country)
+  const billingAddr = (address || city || district || state || country)
     ? {
         address_line_1: address || undefined,
         city: city || undefined,
+        district: district || undefined,
         state: state || undefined,
         country: country || 'India',
       }
@@ -306,12 +309,20 @@ async function syncPartyMasterForVisit(visitData, user) {
       matchedParty.state_id = stateId;
       changed = true;
     }
+    if (districtId && !matchedParty.district_id && mongoose.Types.ObjectId.isValid(districtId)) {
+      matchedParty.district_id = districtId;
+      changed = true;
+    }
     if (cityId && !matchedParty.city_id && mongoose.Types.ObjectId.isValid(cityId)) {
       matchedParty.city_id = cityId;
       changed = true;
     }
     if (state && !matchedParty.state) {
       matchedParty.state = state;
+      changed = true;
+    }
+    if (district && !matchedParty.district) {
+      matchedParty.district = district;
       changed = true;
     }
     if (city && !matchedParty.city) {
@@ -329,6 +340,10 @@ async function syncPartyMasterForVisit(visitData, user) {
         }
         if (!matchedParty.billing_address.city && city) {
           matchedParty.billing_address.city = city;
+          changed = true;
+        }
+        if (!matchedParty.billing_address.district && district) {
+          matchedParty.billing_address.district = district;
           changed = true;
         }
         if (!matchedParty.billing_address.state && state) {
@@ -396,9 +411,11 @@ async function syncPartyMasterForVisit(visitData, user) {
       gst_no: gstNo || undefined,
       country: country || undefined,
       state: state || undefined,
+      district: district || undefined,
       city: city || undefined,
       country_id: (countryId && mongoose.Types.ObjectId.isValid(countryId)) ? countryId : undefined,
       state_id: (stateId && mongoose.Types.ObjectId.isValid(stateId)) ? stateId : undefined,
+      district_id: (districtId && mongoose.Types.ObjectId.isValid(districtId)) ? districtId : undefined,
       city_id: (cityId && mongoose.Types.ObjectId.isValid(cityId)) ? cityId : undefined,
       billing_address: billingAddr,
       contacts: formattedForCreation,

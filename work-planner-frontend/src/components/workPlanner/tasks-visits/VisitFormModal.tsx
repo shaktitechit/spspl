@@ -26,8 +26,10 @@ import {
   useGetPartiesQuery,
   useGetPartyCountriesQuery,
   useGetPartyStatesQuery,
+  useGetPartyDistrictsQuery,
   useGetPartyCitiesQuery,
 } from "@/store/api/partyApiSlice";
+import { dedupeGeoParts } from "@/lib/partyGeo";
 import { useGetLeadsQuery } from "@/store/api/leadsApiSlice";
 import {
   useGetPowerFacilitiesQuery,
@@ -48,6 +50,7 @@ import { QuickAddPartyModal } from "@/components/portal/shared/parties/modals/Qu
 import { SearchableSelect } from "@/components/portal/shared/parties/components/SearchableSelect";
 import PartyCountryDetailModal from "@/components/portal/shared/parties/modals/PartyCountryDetailModal";
 import PartyStateDetailModal from "@/components/portal/shared/parties/modals/PartyStateDetailModal";
+import PartyDistrictDetailModal from "@/components/portal/shared/parties/modals/PartyDistrictDetailModal";
 import PartyCityDetailModal from "@/components/portal/shared/parties/modals/PartyCityDetailModal";
 import { toast } from "@/lib/toast";
 
@@ -64,6 +67,10 @@ export type VisitFormModalProps = {
   defaultCountryName?: string;
   defaultStateId?: string;
   defaultStateName?: string;
+  defaultDistrictId?: string;
+  defaultDistrictName?: string;
+  defaultDistrictIds?: string[];
+  defaultDistrictNames?: string[];
   defaultCityId?: string;
   defaultCityName?: string;
   defaultCityIds?: string[];
@@ -147,25 +154,24 @@ function partyNameOf(visit?: WorkPlanVisitRecord | null): string {
 
 function formatPartyAddress(party: PartyRecord): string {
   if (party.billing_address) {
+    const b = party.billing_address as any;
     const parts = [
-      party.billing_address.street,
-      party.billing_address.city,
-      party.billing_address.state,
-      party.billing_address.pincode,
+      b.address_line_1 || b.street,
+      ...dedupeGeoParts([b.city, b.district || party.district, b.state || party.state]),
+      b.pincode,
     ].filter(Boolean);
     if (parts.length > 0) return parts.join(", ");
   }
   if (party.shipping_address) {
+    const s = party.shipping_address as any;
     const parts = [
-      party.shipping_address.street,
-      party.shipping_address.city,
-      party.shipping_address.state,
-      party.shipping_address.pincode,
+      s.address_line_1 || s.street,
+      ...dedupeGeoParts([s.city, s.district || party.district, s.state || party.state]),
+      s.pincode,
     ].filter(Boolean);
     if (parts.length > 0) return parts.join(", ");
   }
-  const parts = [party.district, party.state].filter(Boolean);
-  return parts.join(", ");
+  return dedupeGeoParts([party.city, party.district, party.state]).join(", ");
 }
 
 function formatLeadAddress(lead: LeadRecord): string {
@@ -174,8 +180,7 @@ function formatLeadAddress(lead: LeadRecord): string {
   const parts = [
     addr.address_line_1,
     addr.address_line_2,
-    addr.city,
-    addr.state,
+    ...dedupeGeoParts([addr.city, addr.district, addr.state]),
     addr.pincode,
   ].filter(Boolean);
   return parts.join(", ");
@@ -209,6 +214,10 @@ export function VisitFormModal({
   defaultCountryName,
   defaultStateId,
   defaultStateName,
+  defaultDistrictId,
+  defaultDistrictName,
+  defaultDistrictIds = [],
+  defaultDistrictNames = [],
   defaultCityId,
   defaultCityName,
   defaultCityIds = [],
@@ -388,11 +397,14 @@ export function VisitFormModal({
   const [countryName, setCountryName] = useState("");
   const [stateId, setStateId] = useState("");
   const [stateName, setStateName] = useState("");
+  const [districtId, setDistrictId] = useState("");
+  const [districtName, setDistrictName] = useState("");
   const [cityId, setCityId] = useState("");
   const [cityName, setCityName] = useState("");
 
   const [countryModalOpen, setCountryModalOpen] = useState(false);
   const [stateModalOpen, setStateModalOpen] = useState(false);
+  const [districtModalOpen, setDistrictModalOpen] = useState(false);
   const [cityModalOpen, setCityModalOpen] = useState(false);
   const [geoInitialName, setGeoInitialName] = useState("");
 
@@ -405,12 +417,15 @@ export function VisitFormModal({
       setCountryName(cName);
       setStateId("");
       setStateName("");
+      setDistrictId("");
+      setDistrictName("");
       setCityId("");
       setCityName("");
       setErrors((prev) => {
         const next = { ...prev };
         delete next.country;
         delete next.state;
+        delete next.district;
         delete next.city;
         return next;
       });
@@ -426,16 +441,39 @@ export function VisitFormModal({
     if (sId) {
       setStateId(sId);
       setStateName(sName);
+      setDistrictId("");
+      setDistrictName("");
       setCityId("");
       setCityName("");
       setErrors((prev) => {
         const next = { ...prev };
         delete next.state;
+        delete next.district;
         delete next.city;
         return next;
       });
     }
     setStateModalOpen(false);
+    setGeoInitialName("");
+  };
+
+  const handleDistrictCreated = (newDistrict: any) => {
+    if (!newDistrict) return;
+    const dId = newDistrict._id || newDistrict.id || "";
+    const dName = newDistrict.name || "";
+    if (dId) {
+      setDistrictId(dId);
+      setDistrictName(dName);
+      setCityId("");
+      setCityName("");
+      setErrors((prev) => {
+        const next = { ...prev };
+        delete next.district;
+        delete next.city;
+        return next;
+      });
+    }
+    setDistrictModalOpen(false);
     setGeoInitialName("");
   };
 
@@ -497,9 +535,27 @@ export function VisitFormModal({
     { skip: !open || !countryId }
   );
 
-  const { data: citiesData = [], isLoading: isCitiesLoading } = useGetPartyCitiesQuery(
-    stateId ? { state_id: stateId, limit: 5000, status: "active" } : undefined,
+  const {
+    data: districtsData = [],
+    isLoading: isDistrictsLoading,
+    isFetching: isDistrictsFetching,
+  } = useGetPartyDistrictsQuery(
+    stateId ? { state_id: stateId, limit: 2000, status: "active" } : undefined,
     { skip: !open || !stateId }
+  );
+
+  const hasDistrictsForState = Boolean(stateId && districtsData.length > 0);
+  const shouldFallbackToStateCities = Boolean(
+    stateId && !districtId && !isDistrictsLoading && !isDistrictsFetching && districtsData.length === 0
+  );
+
+  const { data: citiesData = [], isLoading: isCitiesLoading } = useGetPartyCitiesQuery(
+    districtId
+      ? { district_id: districtId, limit: 5000, status: "active" }
+      : shouldFallbackToStateCities
+      ? { state_id: stateId, limit: 5000, status: "active" }
+      : undefined,
+    { skip: !open || (!districtId && !shouldFallbackToStateCities) }
   );
 
   // Options for SearchableSelect
@@ -518,6 +574,33 @@ export function VisitFormModal({
       sublabel: s.code || undefined,
     }));
   }, [statesData]);
+
+  const districtOptions = useMemo(() => {
+    const suggestedIds = new Set(
+      [
+        ...(Array.isArray(defaultDistrictIds) ? defaultDistrictIds : []),
+        defaultDistrictId,
+      ].filter(Boolean)
+    );
+    const suggestedNames = [
+      ...(Array.isArray(defaultDistrictNames) ? defaultDistrictNames : []),
+      defaultDistrictName,
+    ]
+      .filter(Boolean)
+      .map((n) => (n as string).toLowerCase().trim());
+
+    return districtsData.map((d) => {
+      const id = d._id || d.id || "";
+      const isSuggested =
+        suggestedIds.has(id) ||
+        suggestedNames.some((n) => n === d.name.toLowerCase().trim());
+      return {
+        id,
+        name: d.name,
+        sublabel: isSuggested ? "Suggested (Plan District)" : d.code || undefined,
+      };
+    });
+  }, [districtsData, defaultDistrictIds, defaultDistrictId, defaultDistrictNames, defaultDistrictName]);
 
   const cityOptions = useMemo(() => {
     const suggestedIds = new Set(
@@ -588,11 +671,38 @@ export function VisitFormModal({
       if (!exists) {
         setStateId("");
         setStateName("");
+        setDistrictId("");
+        setDistrictName("");
         setCityId("");
         setCityName("");
       }
     }
   }, [statesData, stateId, isStatesLoading]);
+
+  // Match district name to district ID if set by text from Party, Lead, or Plan default
+  useEffect(() => {
+    if (districtName && !districtId && districtsData.length > 0) {
+      const dMatch = districtsData.find(
+        (d) => d.name.trim().toLowerCase() === districtName.trim().toLowerCase()
+      );
+      if (dMatch) {
+        setDistrictId(dMatch._id || dMatch.id || "");
+      }
+    }
+  }, [districtsData, districtName, districtId]);
+
+  // If districtId is set but does not belong to the currently loaded districts for this state, clear it
+  useEffect(() => {
+    if (districtId && districtsData.length > 0 && !isDistrictsLoading && !isDistrictsFetching) {
+      const exists = districtsData.some((d) => d._id === districtId || d.id === districtId);
+      if (!exists) {
+        setDistrictId("");
+        setDistrictName("");
+        setCityId("");
+        setCityName("");
+      }
+    }
+  }, [districtsData, districtId, isDistrictsLoading, isDistrictsFetching]);
 
   // Match city name to city ID if set by text from Party or Lead
   useEffect(() => {
@@ -606,7 +716,7 @@ export function VisitFormModal({
     }
   }, [citiesData, cityName, cityId]);
 
-  // If cityId is set but does not belong to the currently loaded cities for this state, clear it
+  // If cityId is set but does not belong to the currently loaded cities for this district/state, clear it
   useEffect(() => {
     if (cityId && citiesData.length > 0 && !isCitiesLoading) {
       const exists = citiesData.some((ci) => ci._id === cityId || ci.id === cityId);
@@ -711,6 +821,8 @@ export function VisitFormModal({
         setCountryName(initial.country || "");
         setStateId(initial.state_id || "");
         setStateName(initial.state || "");
+        setDistrictId(initial.district_id || "");
+        setDistrictName(initial.district || "");
         setCityId(initial.city_id || "");
         setCityName(initial.city || "");
         setGstNo((initial as any)?.gst_no || (initial as any)?.gst || "");
@@ -731,6 +843,8 @@ export function VisitFormModal({
         setCountryName(defaultCountryName || "India");
         setStateId(defaultStateId || "");
         setStateName(defaultStateName || "Punjab");
+        setDistrictId(defaultDistrictId || defaultDistrictIds[0] || "");
+        setDistrictName(defaultDistrictName || defaultDistrictNames[0] || "");
         setCityId(defaultCityId || "");
         setCityName(defaultCityName || "");
         setPurpose("");
@@ -757,6 +871,14 @@ export function VisitFormModal({
     salesUserId,
     sessionUserId,
     isPowerAudit,
+    defaultCountryId,
+    defaultCountryName,
+    defaultStateId,
+    defaultStateName,
+    defaultDistrictIds,
+    defaultDistrictNames,
+    defaultDistrictId,
+    defaultDistrictName,
     defaultCityIds,
     defaultCityNames,
     defaultCityId,
@@ -787,7 +909,7 @@ export function VisitFormModal({
 
     if (party.state_id) {
       setStateId(party.state_id);
-      setStateName(party.state || "");
+      setStateName(party.state || (party.billing_address as any)?.state || "");
     } else if (party.state || (party.billing_address as any)?.state) {
       const sName = party.state || (party.billing_address as any)?.state || "";
       setStateName(sName);
@@ -795,6 +917,17 @@ export function VisitFormModal({
     } else {
       setStateId("");
       setStateName("");
+    }
+
+    if (party.district_id || (party.billing_address as any)?.district_id) {
+      setDistrictId(party.district_id || (party.billing_address as any)?.district_id || "");
+      setDistrictName(party.district || (party.billing_address as any)?.district || "");
+    } else if (party.district || (party.billing_address as any)?.district) {
+      setDistrictName(party.district || (party.billing_address as any)?.district || "");
+      setDistrictId("");
+    } else {
+      setDistrictId("");
+      setDistrictName("");
     }
 
     if (party.city_id) {
@@ -969,12 +1102,25 @@ export function VisitFormModal({
     setGstNo((lead as any).gst_no || (lead as any).gstin || "");
     setAddress(formatLeadAddress(lead));
 
-    const lState = lead.billing_address?.state || lead.state;
-    const lCity = lead.billing_address?.city || lead.city;
     const lCountry = lead.billing_address?.country || lead.country;
-    if (lState) setStateName(lState);
-    if (lCity) setCityName(lCity);
+    const lCountryId = lead.billing_address?.country_id;
+    const lState = lead.billing_address?.state || lead.state;
+    const lStateId = lead.billing_address?.state_id;
+    const lDistrict = lead.billing_address?.district || lead.district;
+    const lDistrictId = lead.billing_address?.district_id;
+    const lCity = lead.billing_address?.city || lead.city;
+    const lCityId = lead.billing_address?.city_id;
+    if (lCountryId) setCountryId(lCountryId);
     if (lCountry) setCountryName(lCountry);
+    if (lStateId) setStateId(lStateId);
+    else if (lState) setStateId("");
+    if (lState) setStateName(lState);
+    if (lDistrictId) setDistrictId(lDistrictId);
+    else if (lDistrict) setDistrictId("");
+    if (lDistrict) setDistrictName(lDistrict);
+    if (lCityId) setCityId(lCityId);
+    else if (lCity) setCityId("");
+    if (lCity) setCityName(lCity);
 
     const list: ContactFormItem[] = [];
     if (Array.isArray(lead.contacts) && lead.contacts.length > 0) {
@@ -1116,8 +1262,11 @@ export function VisitFormModal({
     if (!stateId && !stateName.trim()) {
       errs.state = "State is required";
     }
+    if (hasDistrictsForState && !districtId && !districtName.trim()) {
+      errs.district = "District is required";
+    }
     if (!cityId && !cityName.trim()) {
-      errs.city = "City is required";
+      errs.city = "City / Town is required";
     }
 
     if (Object.keys(errs).length > 0) {
@@ -1155,9 +1304,11 @@ export function VisitFormModal({
       address: address.trim() || undefined,
       country_id: countryId || undefined,
       state_id: stateId || undefined,
+      district_id: districtId || undefined,
       city_id: cityId || undefined,
       country: countryName || undefined,
       state: stateName || undefined,
+      district: districtName || undefined,
       city: cityName || undefined,
       gst_no: gstNo.trim() || undefined,
       purpose: purpose.trim() || undefined,
@@ -1672,11 +1823,12 @@ export function VisitFormModal({
                       {partiesData.map((party: PartyRecord) => {
                         const pId = party._id || party.id || "";
                         const isSelected = selectedPartyId === pId;
-                        const partyCity =
+                        const partyLocationBadge = dedupeGeoParts([
                           party.city ||
-                          (party.billing_address as any)?.city ||
-                          (party.shipping_address as any)?.city ||
-                          party.district;
+                            (party.billing_address as any)?.city ||
+                            (party.shipping_address as any)?.city,
+                          party.district || (party.billing_address as any)?.district,
+                        ]).join(", ");
                         return (
                           <div
                             key={pId}
@@ -1690,9 +1842,9 @@ export function VisitFormModal({
                                 <span className="font-semibold text-foreground truncate">
                                   {party.party_name}
                                 </span>
-                                {partyCity && (
+                                {partyLocationBadge && (
                                   <span className="inline-flex items-center rounded bg-primary/10 px-1.5 py-0.2 text-[10px] font-medium text-primary">
-                                    {partyCity}
+                                    {partyLocationBadge}
                                   </span>
                                 )}
                               </div>
@@ -1879,8 +2031,8 @@ export function VisitFormModal({
               </span>
             </div>
 
-            {/* Country / State / City 3-column selector */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {/* Country / State / District / City-Town 2x2 cascading selector */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <SearchableSelect
                 label="Country"
                 required
@@ -1904,12 +2056,15 @@ export function VisitFormModal({
                   setCountryName(opt?.name || "");
                   setStateId("");
                   setStateName("");
+                  setDistrictId("");
+                  setDistrictName("");
                   setCityId("");
                   setCityName("");
                   setErrors((prev) => {
                     const next = { ...prev };
                     delete next.country;
                     delete next.state;
+                    delete next.district;
                     delete next.city;
                     return next;
                   });
@@ -1937,11 +2092,14 @@ export function VisitFormModal({
                   const sId = opt?.id || "";
                   setStateId(sId);
                   setStateName(opt?.name || "");
+                  setDistrictId("");
+                  setDistrictName("");
                   setCityId("");
                   setCityName("");
                   setErrors((prev) => {
                     const next = { ...prev };
                     delete next.state;
+                    delete next.district;
                     delete next.city;
                     return next;
                   });
@@ -1949,18 +2107,62 @@ export function VisitFormModal({
               />
 
               <SearchableSelect
-                label="City / District"
+                label="District"
+                required={hasDistrictsForState}
+                options={districtOptions}
+                valueId={districtId}
+                valueName={districtName}
+                placeholder={
+                  !stateId
+                    ? "Select State first"
+                    : districtsData.length === 0 && !isDistrictsLoading
+                    ? "No districts"
+                    : "Select District"
+                }
+                searchPlaceholder="Search district..."
+                disabled={isSaving || !stateId}
+                isLoading={isDistrictsLoading}
+                loadingText="Loading districts..."
+                error={errors.district}
+                quickAddLabel="Quick Add District"
+                onQuickAdd={(q) => {
+                  setGeoInitialName(q || "");
+                  setDistrictModalOpen(true);
+                }}
+                onSelect={(opt) => {
+                  const dId = opt?.id || "";
+                  setDistrictId(dId);
+                  setDistrictName(opt?.name || "");
+                  setCityId("");
+                  setCityName("");
+                  setErrors((prev) => {
+                    const next = { ...prev };
+                    delete next.district;
+                    delete next.city;
+                    return next;
+                  });
+                }}
+              />
+
+              <SearchableSelect
+                label="City / Town"
                 required
                 options={cityOptions}
                 valueId={cityId}
                 valueName={cityName}
-                placeholder={!stateId ? "Select State first" : "Select City"}
-                searchPlaceholder="Search city..."
-                disabled={isSaving || !stateId}
+                placeholder={
+                  !stateId
+                    ? "Select State first"
+                    : hasDistrictsForState && !districtId
+                    ? "Select District first"
+                    : "Select City / Town"
+                }
+                searchPlaceholder="Search city / town..."
+                disabled={isSaving || !stateId || (hasDistrictsForState && !districtId)}
                 isLoading={isCitiesLoading}
                 loadingText="Loading cities..."
                 error={errors.city}
-                quickAddLabel="Quick Add City"
+                quickAddLabel="Quick Add City / Town"
                 onQuickAdd={(q) => {
                   setGeoInitialName(q || "");
                   setCityModalOpen(true);
@@ -2117,6 +2319,22 @@ export function VisitFormModal({
         />
       )}
 
+      {/* Quick Add District Modal */}
+      {districtModalOpen && (
+        <PartyDistrictDetailModal
+          open={districtModalOpen}
+          create={true}
+          initialName={geoInitialName}
+          defaultCountryId={countryId}
+          defaultStateId={stateId}
+          onClose={() => {
+            setDistrictModalOpen(false);
+            setGeoInitialName("");
+          }}
+          onSuccess={handleDistrictCreated}
+        />
+      )}
+
       {/* Quick Add City Modal */}
       {cityModalOpen && (
         <PartyCityDetailModal
@@ -2126,6 +2344,7 @@ export function VisitFormModal({
           defaultCountryId={countryId}
           defaultStateId={stateId}
           defaultStateName={stateName}
+          defaultDistrictId={districtId}
           onClose={() => {
             setCityModalOpen(false);
             setGeoInitialName("");

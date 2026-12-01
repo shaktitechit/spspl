@@ -438,7 +438,7 @@ export default function ListPartyDistrictsPage({
       <ConfirmBulkDeletePartyGeoModal
         isOpen={bulkDeleteOpen}
         entityLabelPlural="districts"
-        dependencyNote="Districts referenced by active cities/towns or parties will be skipped automatically."
+        dependencyNote="Any linked cities/towns will also be deleted, and assigned parties will have their district/city links cleared."
         selectedCount={selection.selectedCount}
         isDeleting={isBulkDeleting}
         result={bulkDeleteResult}
@@ -455,8 +455,8 @@ export default function ListPartyDistrictsPage({
             <div className="max-w-md rounded-xl border bg-white p-6 dark:border-white/10 dark:bg-slate-900">
               <h3 className="text-sm font-bold">Delete district?</h3>
               <p className="mt-2 text-xs text-slate-500">
-                Remove <strong>{deleteTarget.name}</strong>? Cities/towns and parties referencing
-                this district must be updated first.
+                Remove <strong>{deleteTarget.name}</strong>? Any linked cities/towns will also be
+                deleted, and assigned parties will have their district/city links cleared.
               </p>
               <div className="mt-6 flex justify-end gap-2">
                 <button
