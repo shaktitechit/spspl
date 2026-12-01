@@ -18,6 +18,8 @@ export const EXCEL_COLORS = {
   blueBannerText: "FF1E40AF",
   purpleBannerBg: "FFF3E8FF",
   purpleBannerText: "FF6B21A8",
+  indigoBannerBg: "FFE0E7FF",
+  indigoBannerText: "FF3730A3",
   emeraldBannerBg: "FFD1FAE5",
   emeraldBannerText: "FF065F46",
 
@@ -28,6 +30,8 @@ export const EXCEL_COLORS = {
   blueActiveHeaderText: "FFFFFFFF",
   purpleHeaderBg: "FFFAF5FF",
   purpleHeaderText: "FF3B0764",
+  indigoHeaderBg: "FFEEF2FF",
+  indigoHeaderText: "FF312E81",
   emeraldHeaderBg: "FFECFDF5",
   emeraldHeaderText: "FF065F46",
 
@@ -36,6 +40,7 @@ export const EXCEL_COLORS = {
   zebraBg: "FFF8FAFC",
   activeMonthCellBg: "FFEFF6FF",
   purpleCellBg: "FFFAF5FF",
+  indigoCellBg: "FFF5F7FF",
   slateTotalCellBg: "FFF8FAFC",
   bodyText: "FF334155",
   mutedText: "FF64748B",
@@ -66,6 +71,7 @@ export const EXCEL_COLORS = {
   grandDarkBorder: "FF334155",
   grandDarkActiveMonthBg: "FF1E3A8A",
   grandDarkPgBg: "FF3B0764",
+  grandDarkPgAltBg: "FF312E81",
   grandDarkFinalBg: "FF1E293B",
   grandDarkEmeraldText: "FF34D399",
 

@@ -16,14 +16,16 @@ import type {
   GridDensity,
   MonthColumn,
 } from "../types/projectionsAchievements.types";
+import { MultiMonthSelector } from "../components/MultiMonthSelector";
 
 interface RepPerformanceToolbarProps {
   searchTerm: string;
   onSearchChange: (val: string) => void;
   selectedYear: string;
   onYearChange: (val: string) => void;
-  activeMonthKey: string;
-  onActiveMonthChange: (monthKey: string) => void;
+  selectedMonths: readonly string[];
+  onToggleMonth: (monthKey: string) => void;
+  onSetSelectedMonths: (monthKeys: string[]) => void;
   months: readonly MonthColumn[];
   projectionMode: ProjectionMode;
   onGoToProjections?: () => void;
@@ -42,8 +44,9 @@ export function RepPerformanceToolbar({
   onSearchChange,
   selectedYear,
   onYearChange,
-  activeMonthKey,
-  onActiveMonthChange,
+  selectedMonths,
+  onToggleMonth,
+  onSetSelectedMonths,
   months,
   projectionMode,
   onGoToProjections,
@@ -74,26 +77,13 @@ export function RepPerformanceToolbar({
             <ChevronDown className="pointer-events-none absolute right-2 size-3 text-muted" />
           </div>
 
-          {/* Active Product Group Month Filter */}
-          <div className="relative inline-flex items-center">
-            <span className="pointer-events-none absolute left-2.5 text-[10px] uppercase font-bold text-purple-600 dark:text-purple-400">
-              PG Month:
-            </span>
-            <select
-              value={activeMonthKey}
-              onChange={(e) => onActiveMonthChange(e.target.value)}
-              className="h-8 appearance-none rounded-lg border border-purple-200 dark:border-purple-800 bg-purple-50/70 dark:bg-purple-950/40 pl-20 pr-7 text-xs font-bold text-purple-900 dark:text-purple-200 transition focus:border-purple-500 focus:outline-none"
-              title="Select which month's data is displayed in the Product Groups breakdown"
-            >
-              <option value="all">Full Financial Year (All)</option>
-              {months.map((m) => (
-                <option key={m.key} value={m.key}>
-                  {m.label} ({m.quarter})
-                </option>
-              ))}
-            </select>
-            <ChevronDown className="pointer-events-none absolute right-2 size-3 text-purple-600 dark:text-purple-400" />
-          </div>
+          {/* Multi-Month Product Group Tabs Filter */}
+          <MultiMonthSelector
+            months={months}
+            selectedMonths={selectedMonths}
+            onToggleMonth={onToggleMonth}
+            onSetSelectedMonths={onSetSelectedMonths}
+          />
 
           {/* Search Sales Rep */}
           <div className="relative min-w-[210px] sm:min-w-[260px]">

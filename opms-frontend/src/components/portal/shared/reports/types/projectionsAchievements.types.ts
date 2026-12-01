@@ -64,6 +64,13 @@ export interface MonthColumn {
   quarter: string;
 }
 
+export interface PgMonthSection {
+  key: string; // "all" when no specific months selected, else "apr".."mar"
+  label: string; // "Full Year" or "Apr".."Mar"
+  quarter?: string; // "Q1".."Q4" for specific months
+  isFullYear: boolean;
+}
+
 export interface SelectedCellInfo {
   partyName: string;
   city: string;
@@ -105,4 +112,75 @@ export function getCurrentMonthKey(): string {
     11: "dec",
   };
   return MONTH_MAP[monthIndex] ?? "apr";
+}
+
+/**
+ * Resolves horizontal Product Group breakdown sections in canonical FY order (Apr → Mar).
+ * Empty selection falls back to a single "Full Year" section.
+ */
+export function resolvePgMonthSections(
+  months: readonly MonthColumn[],
+  selectedMonths: readonly string[],
+): PgMonthSection[] {
+  if (!selectedMonths || selectedMonths.length === 0) {
+    return [{ key: "all", label: "Full Year", isFullYear: true }];
+  }
+  const selectedSet = new Set(selectedMonths);
+  const ordered = months
+    .filter((m) => selectedSet.has(m.key))
+    .map<PgMonthSection>((m) => ({
+      key: m.key,
+      label: m.label,
+      quarter: m.quarter,
+      isFullYear: false,
+    }));
+
+  return ordered.length > 0
+    ? ordered
+    : [{ key: "all", label: "Full Year", isFullYear: true }];
+}
+
+/**
+ * Toggles a month key in selectedMonths, keeping the result sorted in canonical FY order (Apr → Mar).
+ */
+export function toggleMonthInFYOrder(
+  current: readonly string[],
+  monthKey: string,
+  months: readonly MonthColumn[] = FINANCIAL_MONTHS,
+): string[] {
+  if (monthKey === "all") return [];
+  const nextSet = new Set(current);
+  if (nextSet.has(monthKey)) {
+    nextSet.delete(monthKey);
+  } else {
+    nextSet.add(monthKey);
+  }
+  return months.filter((m) => nextSet.has(m.key)).map((m) => m.key);
+}
+
+/**
+ * Builds a concise human-readable summary & filename suffix for selected PG months.
+ */
+export function formatSelectedMonthsSummary(
+  months: readonly MonthColumn[],
+  selectedMonths: readonly string[],
+): { label: string; filenamePart: string } {
+  const sections = resolvePgMonthSections(months, selectedMonths);
+  if (sections.length === 1 && sections[0].isFullYear) {
+    return { label: "Full Year", filenamePart: "Full_Year" };
+  }
+  const labels = sections.map((s) => s.label);
+  if (sections.length === months.length) {
+    return { label: "All 12 Months", filenamePart: "All_12_Months" };
+  }
+  if (sections.length <= 3) {
+    return {
+      label: labels.join(", "),
+      filenamePart: labels.join("-"),
+    };
+  }
+  return {
+    label: `${labels.slice(0, 3).join(", ")} +${sections.length - 3} more (${sections.length} Months)`,
+    filenamePart: `${sections.length}_Months`,
+  };
 }

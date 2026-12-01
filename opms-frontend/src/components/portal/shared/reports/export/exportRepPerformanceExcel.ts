@@ -4,6 +4,10 @@ import type {
   ProductGroupColumn,
   ProjectionMode,
 } from "../types/projectionsAchievements.types";
+import {
+  formatSelectedMonthsSummary,
+  resolvePgMonthSections,
+} from "../types/projectionsAchievements.types";
 import type { RepPerformanceRow } from "../types/repReports.types";
 import {
   BASE_FONT_FAMILY,
@@ -27,8 +31,7 @@ export interface ExportRepPerformanceParams {
   productGroups: readonly ProductGroupColumn[];
   financialYear: string;
   projectionMode: ProjectionMode;
-  activeMonthKey: string;
-  activeMonthLabel: string;
+  selectedMonths: readonly string[];
 }
 
 export async function buildRepPerformanceWorkbook({
@@ -37,17 +40,21 @@ export async function buildRepPerformanceWorkbook({
   productGroups,
   financialYear,
   projectionMode,
-  activeMonthKey,
-  activeMonthLabel,
+  selectedMonths,
 }: ExportRepPerformanceParams): Promise<ExcelJS.Workbook> {
   const workbook = await createWorkbook();
   const ws = workbook.addWorksheet("Sales Rep Performance");
 
+  const selectedMonthSet = new Set(selectedMonths);
+  const pgSections = resolvePgMonthSections(months, selectedMonths);
+  const monthsSummary = formatSelectedMonthsSummary(months, selectedMonths);
+
   const pgCount = productGroups.length;
+  const totalPgCols = pgSections.length * pgCount;
   const monthStartCol = 2;
   const monthEndCol = 1 + months.length;
   const pgStartCol = monthEndCol + 1;
-  const pgEndCol = monthEndCol + pgCount;
+  const pgEndCol = monthEndCol + totalPgCols;
   const fyTotalCol = pgEndCol + 1;
   const totalCols = fyTotalCol;
 
@@ -61,9 +68,14 @@ export async function buildRepPerformanceWorkbook({
   months.forEach((_, idx) => {
     ws.getColumn(monthStartCol + idx).width = 14;
   });
-  productGroups.forEach((pg, idx) => {
-    ws.getColumn(pgStartCol + idx).width = getProductGroupColWidth(pg.label);
-  });
+  if (pgCount > 0) {
+    pgSections.forEach((_, secIdx) => {
+      productGroups.forEach((pg, pgIdx) => {
+        const colIdx = pgStartCol + secIdx * pgCount + pgIdx;
+        ws.getColumn(colIdx).width = getProductGroupColWidth(pg.label);
+      });
+    });
+  }
   ws.getColumn(fyTotalCol).width = 16;
 
   // Rows 1 & 2: Title Banner
@@ -73,7 +85,7 @@ export async function buildRepPerformanceWorkbook({
     `Sales Rep Performance Report — FY ${financialYear}`,
     [
       `Metric: ${modeLabel}`,
-      `PG Breakdown: ${activeMonthLabel}`,
+      `PG Breakdown: ${monthsSummary.label}`,
       `Representatives: ${rows.length}`,
       `Exported: ${formatExportTimestamp()}`,
     ].join("  |  "),
@@ -117,26 +129,41 @@ export async function buildRepPerformanceWorkbook({
     );
   }
 
+  // Horizontal Product Group Section Banners (1 merged banner per selected month or Full Year)
   if (pgCount > 0) {
-    ws.mergeCells(3, pgStartCol, 3, pgEndCol);
-    bannerRow.getCell(pgStartCol).value =
-      `PRODUCT GROUPS BREAKDOWN (SHOWING: ${activeMonthLabel.toUpperCase()})`;
-    for (let c = pgStartCol; c <= pgEndCol; c++) {
-      const cell = bannerRow.getCell(c);
-      cell.fill = solidFill(EXCEL_COLORS.purpleBannerBg);
-      cell.font = {
-        name: BASE_FONT_FAMILY,
-        size: 9.5,
-        bold: true,
-        color: { argb: EXCEL_COLORS.purpleBannerText },
-      };
-      cell.alignment = { vertical: "middle", horizontal: "center" };
-      cell.border = makeBorder(
-        c === pgEndCol
-          ? { right: { style: "medium", color: { argb: EXCEL_COLORS.borderMedium } } }
-          : {},
-      );
-    }
+    pgSections.forEach((sec, secIdx) => {
+      const secStart = pgStartCol + secIdx * pgCount;
+      const secEnd = secStart + pgCount - 1;
+      const isAlt = secIdx % 2 === 1;
+      if (secEnd > secStart) {
+        ws.mergeCells(3, secStart, 3, secEnd);
+      }
+      bannerRow.getCell(secStart).value = sec.isFullYear
+        ? "PRODUCT GROUPS BREAKDOWN (FULL YEAR)"
+        : `${sec.label.toUpperCase()} (${sec.quarter}) — PRODUCT GROUPS`;
+      for (let c = secStart; c <= secEnd; c++) {
+        const cell = bannerRow.getCell(c);
+        cell.fill = solidFill(
+          isAlt ? EXCEL_COLORS.indigoBannerBg : EXCEL_COLORS.purpleBannerBg,
+        );
+        cell.font = {
+          name: BASE_FONT_FAMILY,
+          size: 9.5,
+          bold: true,
+          color: {
+            argb: isAlt
+              ? EXCEL_COLORS.indigoBannerText
+              : EXCEL_COLORS.purpleBannerText,
+          },
+        };
+        cell.alignment = { vertical: "middle", horizontal: "center" };
+        cell.border = makeBorder(
+          c === secEnd
+            ? { right: { style: "medium", color: { argb: EXCEL_COLORS.borderMedium } } }
+            : {},
+        );
+      }
+    });
   }
 
   const annualBanner = bannerRow.getCell(fyTotalCol);
@@ -151,11 +178,23 @@ export async function buildRepPerformanceWorkbook({
   annualBanner.alignment = { vertical: "middle", horizontal: "center" };
   annualBanner.border = makeBorder();
 
+  const getPgColMeta = (colIdx: number) => {
+    if (pgCount === 0 || colIdx < pgStartCol || colIdx > pgEndCol) return null;
+    const offset = colIdx - pgStartCol;
+    const secIdx = Math.floor(offset / pgCount);
+    const pgIdx = offset % pgCount;
+    return {
+      secIdx,
+      isAlt: secIdx % 2 === 1,
+      isLastInSection: pgIdx === pgCount - 1,
+    };
+  };
+
   // Row 4: Detailed Column Headers
   const headerValues: string[] = [
     "1. Sales Person / Metric Row",
     ...months.map((m) => `${m.label} (${m.quarter})`),
-    ...productGroups.map((pg) => pg.label),
+    ...pgSections.flatMap(() => productGroups.map((pg) => pg.label)),
     "FY Total",
   ];
   const headerRow = ws.addRow(headerValues);
@@ -165,23 +204,29 @@ export async function buildRepPerformanceWorkbook({
     const cell = headerRow.getCell(c);
     const isMonthCol = c >= monthStartCol && c <= monthEndCol;
     const monthObj = isMonthCol ? months[c - monthStartCol] : undefined;
-    const isActiveMonth = monthObj?.key === activeMonthKey;
-    const isPgCol = pgCount > 0 && c >= pgStartCol && c <= pgEndCol;
+    const isSelectedMonth = monthObj
+      ? selectedMonthSet.has(monthObj.key)
+      : false;
+    const pgMeta = getPgColMeta(c);
     const isFyCol = c === fyTotalCol;
 
     let fillArgb: string = EXCEL_COLORS.slateHeaderBg;
     let fontArgb: string = EXCEL_COLORS.slateHeaderText;
     let horizontal: "left" | "center" | "right" = "left";
 
-    if (isActiveMonth) {
+    if (isSelectedMonth) {
       fillArgb = EXCEL_COLORS.blueActiveHeaderBg;
       fontArgb = EXCEL_COLORS.blueActiveHeaderText;
       horizontal = "center";
     } else if (isMonthCol) {
       horizontal = "center";
-    } else if (isPgCol) {
-      fillArgb = EXCEL_COLORS.purpleHeaderBg;
-      fontArgb = EXCEL_COLORS.purpleHeaderText;
+    } else if (pgMeta) {
+      fillArgb = pgMeta.isAlt
+        ? EXCEL_COLORS.indigoHeaderBg
+        : EXCEL_COLORS.purpleHeaderBg;
+      fontArgb = pgMeta.isAlt
+        ? EXCEL_COLORS.indigoHeaderText
+        : EXCEL_COLORS.purpleHeaderText;
       horizontal = "center";
     } else if (isFyCol) {
       fillArgb = EXCEL_COLORS.emeraldHeaderBg;
@@ -199,21 +244,21 @@ export async function buildRepPerformanceWorkbook({
     cell.alignment = {
       vertical: "middle",
       horizontal,
-      wrapText: isPgCol,
+      wrapText: Boolean(pgMeta),
     };
     cell.border = makeBorder({
       bottom: { style: "medium", color: { argb: EXCEL_COLORS.borderStrong } },
-      ...(c === 1 || c === monthEndCol || (pgCount > 0 && c === pgEndCol)
+      ...(c === 1 || c === monthEndCol || pgMeta?.isLastInSection
         ? { right: { style: "medium", color: { argb: EXCEL_COLORS.borderMedium } } }
         : {}),
     });
   }
 
-  // Grand Total accumulators
+  // Grand Total accumulators per month & per (pgSection, pg)
   const grandMonthlyAch: Record<string, number> = {};
   const grandMonthlyProj: Record<string, number> = {};
-  const grandPgAch: Record<string, number> = {};
-  const grandPgProj: Record<string, number> = {};
+  const grandSecPgAch: Record<string, Record<string, number>> = {};
+  const grandSecPgProj: Record<string, Record<string, number>> = {};
   let grandTotalAch = 0;
   let grandTotalProj = 0;
 
@@ -221,12 +266,16 @@ export async function buildRepPerformanceWorkbook({
     grandMonthlyAch[m.key] = 0;
     grandMonthlyProj[m.key] = 0;
   });
-  productGroups.forEach((pg) => {
-    grandPgAch[pg.id] = 0;
-    grandPgProj[pg.id] = 0;
+  pgSections.forEach((sec) => {
+    grandSecPgAch[sec.key] = {};
+    grandSecPgProj[sec.key] = {};
+    productGroups.forEach((pg) => {
+      grandSecPgAch[sec.key][pg.id] = 0;
+      grandSecPgProj[sec.key][pg.id] = 0;
+    });
   });
 
-  // Body Rows: 2 rows per Sales Rep (Achieved + Projected Total)
+  // Body Rows: 2 rows per Sales Rep
   rows.forEach((rep, rIdx) => {
     const isEven = rIdx % 2 === 0;
     const baseBg = isEven ? EXCEL_COLORS.white : EXCEL_COLORS.zebraBg;
@@ -239,14 +288,17 @@ export async function buildRepPerformanceWorkbook({
       grandMonthlyAch[m.key] += getMetricNumber(met, projectionMode);
       grandMonthlyProj[m.key] += getProjectedNumber(met, projectionMode);
     });
-    productGroups.forEach((pg) => {
-      const met =
-        activeMonthKey === "all"
+    pgSections.forEach((sec) => {
+      productGroups.forEach((pg) => {
+        const met = sec.isFullYear
           ? rep.productGroups[pg.id]
-          : (rep.monthlyProductGroups?.[activeMonthKey]?.[pg.id] ??
-            rep.productGroups[pg.id]);
-      grandPgAch[pg.id] += getMetricNumber(met, projectionMode);
-      grandPgProj[pg.id] += getProjectedNumber(met, projectionMode);
+          : rep.monthlyProductGroups?.[sec.key]?.[pg.id];
+        grandSecPgAch[sec.key][pg.id] += getMetricNumber(met, projectionMode);
+        grandSecPgProj[sec.key][pg.id] += getProjectedNumber(
+          met,
+          projectionMode,
+        );
+      });
     });
     grandTotalAch += isValue ? rep.totalValue : rep.totalQuantity;
     grandTotalProj += isValue
@@ -257,14 +309,14 @@ export async function buildRepPerformanceWorkbook({
     const achValues: (string | number)[] = [
       `${repLabel} — Achieved`,
       ...months.map((m) => getMetricNumber(rep.monthly[m.key], projectionMode)),
-      ...productGroups.map((pg) => {
-        const met =
-          activeMonthKey === "all"
+      ...pgSections.flatMap((sec) =>
+        productGroups.map((pg) => {
+          const met = sec.isFullYear
             ? rep.productGroups[pg.id]
-            : (rep.monthlyProductGroups?.[activeMonthKey]?.[pg.id] ??
-              rep.productGroups[pg.id]);
-        return getMetricNumber(met, projectionMode);
-      }),
+            : rep.monthlyProductGroups?.[sec.key]?.[pg.id];
+          return getMetricNumber(met, projectionMode);
+        }),
+      ),
       isValue ? rep.totalValue : rep.totalQuantity,
     ];
     const achRow = ws.addRow(achValues);
@@ -274,15 +326,20 @@ export async function buildRepPerformanceWorkbook({
       const cell = achRow.getCell(c);
       const isMonthCol = c >= monthStartCol && c <= monthEndCol;
       const monthObj = isMonthCol ? months[c - monthStartCol] : undefined;
-      const isActiveMonth = monthObj?.key === activeMonthKey;
-      const isPgCol = pgCount > 0 && c >= pgStartCol && c <= pgEndCol;
+      const isSelectedMonth = monthObj
+        ? selectedMonthSet.has(monthObj.key)
+        : false;
+      const pgMeta = getPgColMeta(c);
       const isFyCol = c === fyTotalCol;
       const isNumeric = c >= monthStartCol;
 
       let fillArgb: string = baseBg;
       if (c === 1) fillArgb = EXCEL_COLORS.white;
-      else if (isActiveMonth) fillArgb = EXCEL_COLORS.activeMonthCellBg;
-      else if (isPgCol) fillArgb = EXCEL_COLORS.purpleCellBg;
+      else if (isSelectedMonth) fillArgb = EXCEL_COLORS.activeMonthCellBg;
+      else if (pgMeta)
+        fillArgb = pgMeta.isAlt
+          ? EXCEL_COLORS.indigoCellBg
+          : EXCEL_COLORS.purpleCellBg;
       else if (isFyCol) fillArgb = EXCEL_COLORS.slateTotalCellBg;
 
       const numVal = typeof cell.value === "number" ? cell.value : 0;
@@ -316,7 +373,7 @@ export async function buildRepPerformanceWorkbook({
               right: { style: "medium", color: { argb: EXCEL_COLORS.borderMedium } },
             }
           : {}),
-        ...(c === monthEndCol || (pgCount > 0 && c === pgEndCol)
+        ...(c === monthEndCol || pgMeta?.isLastInSection
           ? { right: { style: "medium", color: { argb: EXCEL_COLORS.borderMedium } } }
           : {}),
       });
@@ -328,14 +385,14 @@ export async function buildRepPerformanceWorkbook({
       ...months.map((m) =>
         getProjectedNumber(rep.monthly[m.key], projectionMode),
       ),
-      ...productGroups.map((pg) => {
-        const met =
-          activeMonthKey === "all"
+      ...pgSections.flatMap((sec) =>
+        productGroups.map((pg) => {
+          const met = sec.isFullYear
             ? rep.productGroups[pg.id]
-            : (rep.monthlyProductGroups?.[activeMonthKey]?.[pg.id] ??
-              rep.productGroups[pg.id]);
-        return getProjectedNumber(met, projectionMode);
-      }),
+            : rep.monthlyProductGroups?.[sec.key]?.[pg.id];
+          return getProjectedNumber(met, projectionMode);
+        }),
+      ),
       isValue ? rep.projectedTotalValue : rep.projectedTotalQuantity,
     ];
     const projRow = ws.addRow(projValues);
@@ -343,6 +400,7 @@ export async function buildRepPerformanceWorkbook({
 
     for (let c = 1; c <= totalCols; c++) {
       const cell = projRow.getCell(c);
+      const pgMeta = getPgColMeta(c);
       const isFyCol = c === fyTotalCol;
       const isNumeric = c >= monthStartCol;
 
@@ -371,7 +429,7 @@ export async function buildRepPerformanceWorkbook({
               right: { style: "medium", color: { argb: EXCEL_COLORS.borderMedium } },
             }
           : {}),
-        ...(c === monthEndCol || (pgCount > 0 && c === pgEndCol)
+        ...(c === monthEndCol || pgMeta?.isLastInSection
           ? { right: { style: "medium", color: { argb: EXCEL_COLORS.borderMedium } } }
           : {}),
       });
@@ -380,11 +438,12 @@ export async function buildRepPerformanceWorkbook({
 
   // Footer Rows
   if (rows.length > 0) {
-    // Grand Total (Achieved)
     const grandAchValues: (string | number)[] = [
       "GRAND TOTAL (ACHIEVED)",
       ...months.map((m) => grandMonthlyAch[m.key]),
-      ...productGroups.map((pg) => grandPgAch[pg.id]),
+      ...pgSections.flatMap((sec) =>
+        productGroups.map((pg) => grandSecPgAch[sec.key][pg.id]),
+      ),
       grandTotalAch,
     ];
     const grandAchRow = ws.addRow(grandAchValues);
@@ -394,14 +453,19 @@ export async function buildRepPerformanceWorkbook({
       const cell = grandAchRow.getCell(c);
       const isMonthCol = c >= monthStartCol && c <= monthEndCol;
       const monthObj = isMonthCol ? months[c - monthStartCol] : undefined;
-      const isActiveMonth = monthObj?.key === activeMonthKey;
-      const isPgCol = pgCount > 0 && c >= pgStartCol && c <= pgEndCol;
+      const isSelectedMonth = monthObj
+        ? selectedMonthSet.has(monthObj.key)
+        : false;
+      const pgMeta = getPgColMeta(c);
       const isFyCol = c === fyTotalCol;
       const isNumeric = c >= monthStartCol;
 
       let fillArgb: string = EXCEL_COLORS.grandDarkBg;
-      if (isActiveMonth) fillArgb = EXCEL_COLORS.grandDarkActiveMonthBg;
-      else if (isPgCol) fillArgb = EXCEL_COLORS.grandDarkPgBg;
+      if (isSelectedMonth) fillArgb = EXCEL_COLORS.grandDarkActiveMonthBg;
+      else if (pgMeta)
+        fillArgb = pgMeta.isAlt
+          ? EXCEL_COLORS.grandDarkPgAltBg
+          : EXCEL_COLORS.grandDarkPgBg;
       else if (isFyCol) fillArgb = EXCEL_COLORS.grandDarkFinalBg;
 
       cell.fill = solidFill(fillArgb);
@@ -423,16 +487,20 @@ export async function buildRepPerformanceWorkbook({
       cell.border = makeBorder(
         {
           top: { style: "medium", color: { argb: EXCEL_COLORS.grandDarkBorder } },
+          ...(c === 1 || c === monthEndCol || pgMeta?.isLastInSection
+            ? { right: { style: "medium", color: { argb: EXCEL_COLORS.borderMedium } } }
+            : {}),
         },
         EXCEL_COLORS.grandDarkBorder,
       );
     }
 
-    // Projected Grand Total
     const grandProjValues: (string | number)[] = [
       "PROJECTED GRAND TOTAL",
       ...months.map((m) => grandMonthlyProj[m.key]),
-      ...productGroups.map((pg) => grandPgProj[pg.id]),
+      ...pgSections.flatMap((sec) =>
+        productGroups.map((pg) => grandSecPgProj[sec.key][pg.id]),
+      ),
       grandTotalProj,
     ];
     const grandProjRow = ws.addRow(grandProjValues);
@@ -440,11 +508,13 @@ export async function buildRepPerformanceWorkbook({
 
     for (let c = 1; c <= totalCols; c++) {
       const cell = grandProjRow.getCell(c);
+      const pgMeta = getPgColMeta(c);
       const isFyCol = c === fyTotalCol;
       const isNumeric = c >= monthStartCol;
 
       let fillArgb: string = EXCEL_COLORS.grandProjRowBg;
       if (c === 1) fillArgb = EXCEL_COLORS.grandProjLabelBg;
+      else if (pgMeta?.isAlt) fillArgb = EXCEL_COLORS.indigoRowBg;
       else if (isFyCol) fillArgb = EXCEL_COLORS.grandProjFinalBg;
 
       cell.fill = solidFill(fillArgb);
@@ -464,7 +534,7 @@ export async function buildRepPerformanceWorkbook({
       if (isNumeric) cell.numFmt = totalNumFmt;
       cell.border = makeBorder({
         bottom: { style: "medium", color: { argb: EXCEL_COLORS.borderStrong } },
-        ...(c === 1 || c === monthEndCol || (pgCount > 0 && c === pgEndCol)
+        ...(c === 1 || c === monthEndCol || pgMeta?.isLastInSection
           ? { right: { style: "medium", color: { argb: EXCEL_COLORS.borderMedium } } }
           : {}),
       });
@@ -480,9 +550,12 @@ export async function exportRepPerformanceExcel(
 ): Promise<void> {
   const workbook = await buildRepPerformanceWorkbook(params);
   const unitLabel = params.projectionMode === "value" ? "Value" : "Qty";
-  const safeMonth = params.activeMonthLabel.replace(/\s+/g, "_");
+  const { filenamePart } = formatSelectedMonthsSummary(
+    params.months,
+    params.selectedMonths,
+  );
   await downloadWorkbook(
     workbook,
-    `SalesRep_Performance_${params.financialYear}_${unitLabel}_PG_${safeMonth}.xlsx`,
+    `SalesRep_Performance_${params.financialYear}_${unitLabel}_PG_${filenamePart}.xlsx`,
   );
 }

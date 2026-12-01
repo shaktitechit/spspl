@@ -30,7 +30,10 @@ import type {
   SelectedCellInfo,
   ProductGroupColumn,
 } from "./types/projectionsAchievements.types";
-import { FINANCIAL_MONTHS } from "./types/projectionsAchievements.types";
+import {
+  FINANCIAL_MONTHS,
+  toggleMonthInFYOrder,
+} from "./types/projectionsAchievements.types";
 import type {
   Party3DProjectionMatrix,
   SelectedPlannerCellInfo,
@@ -132,9 +135,19 @@ export default function ProjectionsAchievementsPage({
   const [selectedCity, setSelectedCity] = useState("all");
   const [selectedRep, setSelectedRep] = useState("all");
   const [selectedYear, setSelectedYear] = useState("2026-2027");
-  const [activeMonthKey, setActiveMonthKey] = useState<string>("all");
+  const [selectedMonths, setSelectedMonths] = useState<string[]>([]);
   const [density, setDensity] = useState<GridDensity>("compact");
   const [selectedCell, setSelectedCell] = useState<SelectedCellInfo | null>(null);
+
+  const handleTogglePartyMonth = useCallback((monthKey: string) => {
+    setSelectedMonths((prev) =>
+      toggleMonthInFYOrder(prev, monthKey, FINANCIAL_MONTHS),
+    );
+  }, []);
+
+  const handleClearPartyMonths = useCallback(() => {
+    setSelectedMonths([]);
+  }, []);
 
   const { data: partyPerfApiData, isFetching: isPartyPerfFetching } =
     useGetPartyPerformanceReportQuery(
@@ -142,7 +155,7 @@ export default function ProjectionsAchievementsPage({
         financialYear: selectedYear,
         city: selectedCity,
         salesPersonId: selectedRep,
-        activeMonth: activeMonthKey,
+        activeMonth: "all",
         search: searchTerm,
       },
       { skip: activeTab !== "party-performance" },
@@ -154,11 +167,6 @@ export default function ProjectionsAchievementsPage({
   const allRows = useMemo(() => {
     return partyPerfApiData?.rows || [];
   }, [partyPerfApiData]);
-
-  const activeMonthName = useMemo(() => {
-    const found = FINANCIAL_MONTHS.find((m) => m.key === activeMonthKey);
-    return found ? found.label : "Full Year";
-  }, [activeMonthKey]);
 
   const availableCities = useMemo(() => {
     const set = new Set<string>();
@@ -582,17 +590,27 @@ export default function ProjectionsAchievementsPage({
   // ==========================================
   const [repPerfSearch, setRepPerfSearch] = useState("");
   const [repPerfYear, setRepPerfYear] = useState("2026-2027");
-  const [repPerfActiveMonth, setRepPerfActiveMonth] = useState<string>("all");
+  const [repPerfSelectedMonths, setRepPerfSelectedMonths] = useState<string[]>([]);
   const [repPerfDensity, setRepPerfDensity] = useState<GridDensity>("compact");
   const [selectedRepPerfCell, setSelectedRepPerfCell] =
     useState<SelectedCellInfo | null>(null);
+
+  const handleToggleRepMonth = useCallback((monthKey: string) => {
+    setRepPerfSelectedMonths((prev) =>
+      toggleMonthInFYOrder(prev, monthKey, FINANCIAL_MONTHS),
+    );
+  }, []);
+
+  const handleClearRepMonths = useCallback(() => {
+    setRepPerfSelectedMonths([]);
+  }, []);
 
   const { data: repPerfApiData, isFetching: isRepPerfFetching } =
     useGetRepPerformanceReportQuery(
       {
         financialYear: repPerfYear,
         search: repPerfSearch,
-        activeMonth: repPerfActiveMonth,
+        activeMonth: "all",
       },
       { skip: activeTab !== "rep-performance" },
     );
@@ -602,11 +620,6 @@ export default function ProjectionsAchievementsPage({
   const repPerformanceRows = useMemo(() => {
     return repPerfApiData?.rows || [];
   }, [repPerfApiData]);
-
-  const repActiveMonthName = useMemo(() => {
-    const found = FINANCIAL_MONTHS.find((m) => m.key === repPerfActiveMonth);
-    return found ? found.label : "Full Year";
-  }, [repPerfActiveMonth]);
 
   const filteredRepPerfRows = useMemo(() => {
     const q = repPerfSearch.trim().toLowerCase();
@@ -1055,8 +1068,7 @@ export default function ProjectionsAchievementsPage({
         productGroups: sheet1Pgs,
         financialYear: selectedYear,
         projectionMode: partyPerfMode,
-        activeMonthKey,
-        activeMonthLabel: activeMonthName,
+        selectedMonths,
         selectedCity,
         selectedRep,
       });
@@ -1070,8 +1082,7 @@ export default function ProjectionsAchievementsPage({
     sheet1Pgs,
     selectedYear,
     partyPerfMode,
-    activeMonthKey,
-    activeMonthName,
+    selectedMonths,
     selectedCity,
     selectedRep,
   ]);
@@ -1108,8 +1119,7 @@ export default function ProjectionsAchievementsPage({
         productGroups: sheet3Pgs,
         financialYear: repPerfYear,
         projectionMode: repPerfMode,
-        activeMonthKey: repPerfActiveMonth,
-        activeMonthLabel: repActiveMonthName,
+        selectedMonths: repPerfSelectedMonths,
       });
     } catch {
       toast.error("Failed to export Sales Rep Performance to Excel.");
@@ -1121,8 +1131,7 @@ export default function ProjectionsAchievementsPage({
     sheet3Pgs,
     repPerfYear,
     repPerfMode,
-    repPerfActiveMonth,
-    repActiveMonthName,
+    repPerfSelectedMonths,
   ]);
 
   const handleExportRepPlannerExcel = useCallback(async () => {
@@ -1387,8 +1396,9 @@ export default function ProjectionsAchievementsPage({
             availableReps={availableReps}
             selectedYear={selectedYear}
             onYearChange={setSelectedYear}
-            activeMonthKey={activeMonthKey}
-            onActiveMonthChange={setActiveMonthKey}
+            selectedMonths={selectedMonths}
+            onToggleMonth={handleTogglePartyMonth}
+            onSetSelectedMonths={setSelectedMonths}
             months={FINANCIAL_MONTHS}
             projectionMode={partyPerfMode}
             onGoToProjections={() => {
@@ -1413,8 +1423,9 @@ export default function ProjectionsAchievementsPage({
             density={density}
             selectedCell={selectedCell}
             onSelectCell={setSelectedCell}
-            activeMonthKey={activeMonthKey}
-            onSelectMonth={setActiveMonthKey}
+            selectedMonths={selectedMonths}
+            onToggleMonth={handleTogglePartyMonth}
+            onClearMonths={handleClearPartyMonths}
             financialYear={selectedYear}
             hasActiveFilters={
               searchTerm.trim().length > 0 ||
@@ -1512,8 +1523,9 @@ export default function ProjectionsAchievementsPage({
             onSearchChange={setRepPerfSearch}
             selectedYear={repPerfYear}
             onYearChange={setRepPerfYear}
-            activeMonthKey={repPerfActiveMonth}
-            onActiveMonthChange={setRepPerfActiveMonth}
+            selectedMonths={repPerfSelectedMonths}
+            onToggleMonth={handleToggleRepMonth}
+            onSetSelectedMonths={setRepPerfSelectedMonths}
             months={FINANCIAL_MONTHS}
             projectionMode={repPerfMode}
             onGoToProjections={() => {
@@ -1538,8 +1550,9 @@ export default function ProjectionsAchievementsPage({
             density={repPerfDensity}
             selectedCell={selectedRepPerfCell}
             onSelectCell={setSelectedRepPerfCell}
-            activeMonthKey={repPerfActiveMonth}
-            onSelectMonth={setRepPerfActiveMonth}
+            selectedMonths={repPerfSelectedMonths}
+            onToggleMonth={handleToggleRepMonth}
+            onClearMonths={handleClearRepMonths}
             financialYear={repPerfYear}
             hasActiveSearch={repPerfSearch.trim().length > 0}
             onGoToAddUsers={() => {
