@@ -6,6 +6,7 @@ const { toPlain } = require('../../utils/mongoJson');
 const { ApiError } = require('../../utils/ApiError');
 const activityService = require('../activity/activity.service');
 const {
+  escapeRegex,
   normalizeGeoName,
   extractBulkItems,
   extractBulkDeleteIds,
@@ -63,7 +64,10 @@ async function create(body, user) {
   const { PartyCountry } = getModels();
   const name = String(body.name || '').trim();
 
-  const dup = await PartyCountry.findOne({ name, deletedAt: null }).lean();
+  const dup = await PartyCountry.findOne({
+    name: new RegExp(`^${escapeRegex(name)}$`, 'i'),
+    deletedAt: null,
+  }).lean();
   if (dup) throw new ApiError(409, `Country named "${name}" already exists`);
 
   const doc = new PartyCountry({
@@ -95,7 +99,11 @@ async function update(id, body, user) {
   if (body.name !== undefined) {
     const name = String(body.name || '').trim();
     if (!name) throw new ApiError(400, 'name is required');
-    const dup = await PartyCountry.findOne({ name, _id: { $ne: id }, deletedAt: null }).lean();
+    const dup = await PartyCountry.findOne({
+      name: new RegExp(`^${escapeRegex(name)}$`, 'i'),
+      _id: { $ne: id },
+      deletedAt: null,
+    }).lean();
     if (dup) throw new ApiError(409, `Country named "${name}" already exists`);
     record.name = name;
   }

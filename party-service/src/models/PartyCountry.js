@@ -11,7 +11,6 @@ const partyCountrySchema = new mongoose.Schema(
       type: String,
       required: true,
       trim: true,
-      index: true,
     },
     iso_code: {
       type: String,
@@ -46,7 +45,7 @@ const partyCountrySchema = new mongoose.Schema(
 
 partyCountrySchema.index(
   { name: 1 },
-  { unique: true, partialFilterExpression: { deletedAt: null } }
+  { unique: true, partialFilterExpression: { deletedAt: { $type: "null" } } }
 );
 
 export default mongoose.models.PartyCountry ||

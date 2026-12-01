@@ -298,6 +298,95 @@ async function cascadeSoftDeleteCountries(models, countryObjectIds, user, now = 
   };
 }
 
+async function dropLegacyNonPartialUniqueIndexes(collection, label, matcher, { dryRun = false, log = console.log } = {}) {
+  let existing = [];
+  try {
+    existing = await collection.indexes();
+  } catch (err) {
+    // Collection may not exist yet on a brand-new database
+    if (err && (err.code === 26 || err.codeName === 'NamespaceNotFound')) {
+      return [];
+    }
+    throw err;
+  }
+
+  const dropped = [];
+  for (const idx of existing) {
+    if (idx.unique === true && !idx.partialFilterExpression && matcher(idx.key || {})) {
+      log(`[party-geo-indexes] Dropping legacy non-partial unique index on ${label}: ${idx.name}`);
+      if (!dryRun) {
+        await collection.dropIndex(idx.name);
+      }
+      dropped.push(idx.name);
+    }
+  }
+  return dropped;
+}
+
+/**
+ * Ensures PartyCountry, PartyState, PartyDistrict, and PartyCity use soft-delete-aware
+ * partial unique indexes (deletedAt: { $type: "null" }) and drops any legacy non-partial
+ * unique indexes that would cause E11000 duplicate key errors after soft-deleting and
+ * re-creating records (or adding same-named cities across different districts in a state).
+ */
+async function ensurePartyGeoIndexes(models, { dryRun = false, log = console.log } = {}) {
+  const { PartyCountry, PartyState, PartyDistrict, PartyCity } = models;
+
+  const targets = [
+    {
+      model: PartyCountry,
+      label: 'partycountries',
+      backfill: [{ filter: { deletedAt: { $exists: false } }, update: { $set: { deletedAt: null } } }],
+      matcher: (key) => Object.keys(key).length === 1 && key.name === 1,
+    },
+    {
+      model: PartyState,
+      label: 'partystates',
+      backfill: [{ filter: { deletedAt: { $exists: false } }, update: { $set: { deletedAt: null } } }],
+      matcher: (key) => Object.keys(key).length === 2 && key.name === 1 && key.country === 1,
+    },
+    {
+      model: PartyDistrict,
+      label: 'partydistricts',
+      backfill: [{ filter: { deletedAt: { $exists: false } }, update: { $set: { deletedAt: null } } }],
+      matcher: (key) => Object.keys(key).length === 2 && key.name === 1 && key.state === 1,
+    },
+    {
+      model: PartyCity,
+      label: 'partycities',
+      backfill: [
+        { filter: { deletedAt: { $exists: false } }, update: { $set: { deletedAt: null } } },
+        { filter: { district: { $exists: false } }, update: { $set: { district: null } } },
+      ],
+      matcher: (key) =>
+        Object.keys(key).length === 2 &&
+        key.name === 1 &&
+        (key.state === 1 || key.district === 1),
+    },
+  ];
+
+  for (const target of targets) {
+    try {
+      await dropLegacyNonPartialUniqueIndexes(
+        target.model.collection,
+        target.label,
+        target.matcher,
+        { dryRun, log }
+      );
+
+      if (!dryRun) {
+        for (const step of target.backfill) {
+          await target.model.collection.updateMany(step.filter, step.update);
+        }
+        await target.model.syncIndexes();
+        log(`[party-geo-indexes] Synced partial unique indexes for ${target.label}`);
+      }
+    } catch (err) {
+      log(`[party-geo-indexes] Warning on ${target.label}: ${err?.message || err}`);
+    }
+  }
+}
+
 module.exports = {
   DEFAULT_MAX_BULK_ITEMS,
   escapeRegex,
@@ -313,4 +402,5 @@ module.exports = {
   cascadeSoftDeleteDistricts,
   cascadeSoftDeleteStates,
   cascadeSoftDeleteCountries,
+  ensurePartyGeoIndexes,
 };

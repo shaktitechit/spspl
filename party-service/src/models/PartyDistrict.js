@@ -57,7 +57,7 @@ const partyDistrictSchema = new mongoose.Schema(
 
 partyDistrictSchema.index(
   { name: 1, state: 1 },
-  { unique: true, partialFilterExpression: { deletedAt: null } }
+  { unique: true, partialFilterExpression: { deletedAt: { $type: "null" } } }
 );
 
 export default mongoose.models.PartyDistrict ||

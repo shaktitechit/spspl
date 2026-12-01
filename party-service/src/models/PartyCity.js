@@ -60,14 +60,20 @@ partyCitySchema.index(
   { name: 1, district: 1 },
   {
     unique: true,
-    partialFilterExpression: { district: { $type: "objectId" }, deletedAt: null },
+    partialFilterExpression: {
+      district: { $type: "objectId" },
+      deletedAt: { $type: "null" },
+    },
   }
 );
 partyCitySchema.index(
   { name: 1, state: 1 },
   {
     unique: true,
-    partialFilterExpression: { district: null, deletedAt: null },
+    partialFilterExpression: {
+      district: { $type: "null" },
+      deletedAt: { $type: "null" },
+    },
   }
 );
 

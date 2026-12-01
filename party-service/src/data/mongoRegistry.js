@@ -36,20 +36,20 @@ function registerModels() {
    * @fileoverview ESM mongoose mirror for Permission (canonical runtime schemas live in data/mongoRegistry.js).
    * @module models/Permission
    */
-  
-  
+
+
   const permissionSchema = new mongoose.Schema(
     {
       name: { type: String, required: true, trim: true },
       code: { type: String, required: true, unique: true, lowercase: true, trim: true },
-  
+
       module: { type: String, required: true, enum: MODULE_ENUM },
-  
+
       description: String,
     },
     { timestamps: true }
   );
-  
+
   mongoose.model("Permission", permissionSchema);
 
   // --- Schemas from Role.js ---
@@ -57,27 +57,27 @@ function registerModels() {
    * @fileoverview ESM mongoose mirror for Role (canonical runtime schemas live in data/mongoRegistry.js).
    * @module models/Role
    */
-  
-  
+
+
   const roleSchema = new mongoose.Schema(
     {
       name: { type: String, required: true, unique: true, trim: true },
       code: { type: String, required: true, unique: true, lowercase: true, trim: true },
-  
+
       department: {
         type: String,
         enum: ["super_admin", "admin", "sales", "finance", "account", "dispatch"],
         required: true,
       },
-  
+
       permissions: [{ type: mongoose.Schema.Types.ObjectId, ref: "Permission" }],
-  
+
       is_system_role: { type: Boolean, default: false },
       is_active: { type: Boolean, default: true },
     },
     { timestamps: true }
   );
-  
+
   mongoose.model("Role", roleSchema);
 
   // --- Schemas from User.js ---
@@ -85,8 +85,8 @@ function registerModels() {
    * @fileoverview ESM mongoose mirror for User (canonical runtime schemas live in data/mongoRegistry.js).
    * @module models/User
    */
-  
-  
+
+
   const userSchema = new mongoose.Schema(
     {
       company_id: { type: mongoose.Schema.Types.ObjectId, ref: "CompanyInfo", index: true },
@@ -94,21 +94,21 @@ function registerModels() {
       email: { type: String, required: true, unique: true, lowercase: true, trim: true },
       phone: { type: String, trim: true },
       password: { type: String, required: true, select: false },
-  
+
       department: {
         type: String,
         enum: ["super_admin", "admin", "sales", "finance", "account", "dispatch"],
         required: true,
       },
-  
+
       roles: [{ type: mongoose.Schema.Types.ObjectId, ref: "Role" }],
-  
+
       is_active: { type: Boolean, default: true },
       last_login_at: Date,
     },
     { timestamps: true }
   );
-  
+
   mongoose.model("User", userSchema);
 
   // --- Schemas from Customer.js ---
@@ -116,8 +116,8 @@ function registerModels() {
    * @fileoverview ESM mongoose mirror for Customer (canonical runtime schemas live in data/mongoRegistry.js).
    * @module models/Customer
    */
-  
-  
+
+
   const addressSchema = new mongoose.Schema(
     {
       address_line_1: String,
@@ -129,38 +129,38 @@ function registerModels() {
     },
     { _id: false }
   );
-  
+
   const customerSchema = new mongoose.Schema(
     {
       company_id: { type: mongoose.Schema.Types.ObjectId, ref: "CompanyInfo", index: true },
       customer_name: { type: String, required: true, trim: true },
       company_name: { type: String, trim: true },
       gst_number: { type: String, uppercase: true, trim: true },
-  
+
       email: { type: String, lowercase: true, trim: true },
       phone: { type: String, required: true, trim: true },
       alternate_phone: String,
-  
+
       customer_type: {
         type: String,
         enum: ["individual", "business", "dealer", "distributor"],
         default: "business",
       },
-  
+
       billing_address: addressSchema,
       shipping_address: addressSchema,
-  
+
       credit_limit: { type: Number, default: 0 },
       outstanding_amount: { type: Number, default: 0 },
-  
+
       is_active: { type: Boolean, default: true },
-  
+
       created_by: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
       deletedAt: { type: Date, default: null, index: true },
     },
     { timestamps: true }
   );
-  
+
   customerSchema.plugin(softDeletePlugin);
   mongoose.model("Customer", customerSchema);
 
@@ -169,7 +169,7 @@ function registerModels() {
    * @fileoverview ESM mongoose mirror for Product (canonical runtime schemas live in data/mongoRegistry.js).
    * @module models/Product
    */
-  
+
   const productSchema = new mongoose.Schema(
     {
       company_id: { type: mongoose.Schema.Types.ObjectId, ref: "CompanyInfo", index: true },
@@ -482,7 +482,7 @@ function registerModels() {
   const partyCountrySchema = new mongoose.Schema(
     {
       company_id: { type: mongoose.Schema.Types.ObjectId, ref: "CompanyInfo", index: true },
-      name: { type: String, required: true, unique: true, trim: true, index: true },
+      name: { type: String, required: true, trim: true },
       iso_code: { type: String, trim: true, uppercase: true },
       description: { type: String, trim: true },
       is_active: { type: Boolean, default: true, index: true },
@@ -491,6 +491,10 @@ function registerModels() {
       updated_by: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     },
     { timestamps: true }
+  );
+  partyCountrySchema.index(
+    { name: 1 },
+    { unique: true, partialFilterExpression: { deletedAt: { $type: "null" } } }
   );
   partyCountrySchema.plugin(softDeletePlugin);
   mongoose.model("PartyCountry", partyCountrySchema);
@@ -508,7 +512,10 @@ function registerModels() {
     },
     { timestamps: true }
   );
-  partyStateSchema.index({ name: 1, country: 1 }, { unique: true });
+  partyStateSchema.index(
+    { name: 1, country: 1 },
+    { unique: true, partialFilterExpression: { deletedAt: { $type: "null" } } }
+  );
   partyStateSchema.plugin(softDeletePlugin);
   mongoose.model("PartyState", partyStateSchema);
 
@@ -528,7 +535,7 @@ function registerModels() {
   );
   partyDistrictSchema.index(
     { name: 1, state: 1 },
-    { unique: true, partialFilterExpression: { deletedAt: null } }
+    { unique: true, partialFilterExpression: { deletedAt: { $type: "null" } } }
   );
   partyDistrictSchema.plugin(softDeletePlugin);
   mongoose.model("PartyDistrict", partyDistrictSchema);
@@ -550,11 +557,23 @@ function registerModels() {
   );
   partyCitySchema.index(
     { name: 1, district: 1 },
-    { unique: true, partialFilterExpression: { district: { $type: "objectId" }, deletedAt: null } }
+    {
+      unique: true,
+      partialFilterExpression: {
+        district: { $type: "objectId" },
+        deletedAt: { $type: "null" },
+      },
+    }
   );
   partyCitySchema.index(
     { name: 1, state: 1 },
-    { unique: true, partialFilterExpression: { district: null, deletedAt: null } }
+    {
+      unique: true,
+      partialFilterExpression: {
+        district: { $type: "null" },
+        deletedAt: { $type: "null" },
+      },
+    }
   );
   partyCitySchema.plugin(softDeletePlugin);
   mongoose.model("PartyCity", partyCitySchema);
@@ -1445,22 +1464,22 @@ function registerModels() {
    * @fileoverview ESM mongoose mirror for OrderStatusHistory (canonical runtime schemas live in data/mongoRegistry.js).
    * @module models/OrderStatusHistory
    */
-  
-  
+
+
   const orderStatusHistorySchema = new mongoose.Schema(
     {
       order: { type: mongoose.Schema.Types.ObjectId, ref: "Order", required: true, index: true },
-  
+
       from_status: String,
       to_status: { type: String, required: true },
-  
+
       changed_by: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
-  
+
       remarks: String,
     },
     { timestamps: true }
   );
-  
+
   mongoose.model("OrderStatusHistory", orderStatusHistorySchema);
 
   // --- Schemas from OrderApproval.js ---
@@ -1468,8 +1487,8 @@ function registerModels() {
    * @fileoverview ESM mongoose mirror for OrderApproval (canonical runtime schemas live in data/mongoRegistry.js).
    * @module models/OrderApproval
    */
-  
-  
+
+
   const orderApprovalSchema = new mongoose.Schema(
     {
       approval_no: { type: String, unique: true, sparse: true, index: true },
@@ -1593,12 +1612,12 @@ function registerModels() {
    * @fileoverview ESM mongoose mirror for OrderFlag (canonical runtime schemas live in data/mongoRegistry.js).
    * @module models/OrderFlag
    */
-  
-  
+
+
   const orderFlagSchema = new mongoose.Schema(
     {
       order: { type: mongoose.Schema.Types.ObjectId, ref: "Order", required: true, index: true },
-  
+
       flag_type: {
         type: String,
         enum: [
@@ -1612,43 +1631,43 @@ function registerModels() {
         ],
         required: true,
       },
-  
+
       severity: {
         type: String,
         enum: ["low", "medium", "high", "critical"],
         default: "medium",
       },
-  
+
       title: { type: String, required: true },
       description: String,
-  
+
       blocks_order: { type: Boolean, default: false },
-  
+
       status: {
         type: String,
         enum: ["open", "in_progress", "resolved", "dismissed"],
         default: "open",
         index: true,
       },
-  
+
       department: {
         type: String,
         enum: ["sales", "finance", "account", "dispatch"],
       },
-  
+
       raised_by: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
       assigned_to: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
-  
+
       due_date: Date,
-  
+
       resolved_by: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
       resolved_at: Date,
-  
+
       resolution_note: String,
     },
     { timestamps: true }
   );
-  
+
   mongoose.model("OrderFlag", orderFlagSchema);
 
 
@@ -1658,26 +1677,26 @@ function registerModels() {
    * @fileoverview ESM mongoose mirror for Attachment (canonical runtime schemas live in data/mongoRegistry.js).
    * @module models/Attachment
    */
-  
-  
+
+
   const attachmentSchema = new mongoose.Schema(
     {
       original_name: { type: String, required: true },
       file_name: { type: String, required: true },
-  
+
       mime_type: { type: String, required: true },
       size: { type: Number, required: true },
-  
+
       storage_provider: {
         type: String,
         enum: ["local", "s3", "minio"],
         default: "local",
       },
-  
+
       bucket: String,
       key: String,
       url: String,
-  
+
       entity_type: {
         type: String,
         enum: [
@@ -1697,24 +1716,24 @@ function registerModels() {
         ],
         required: true,
       },
-  
+
       entity_id: {
         type: mongoose.Schema.Types.ObjectId,
         required: true,
         index: true,
       },
-  
+
       uploaded_by: {
         type: mongoose.Schema.Types.ObjectId,
         ref: "User",
         required: true,
       },
-  
+
       remarks: {
         type: String,
         default: "",
       },
-  
+
       deletedAt: {
         type: Date,
         default: null,
@@ -1723,7 +1742,7 @@ function registerModels() {
     },
     { timestamps: true }
   );
-  
+
   attachmentSchema.plugin(softDeletePlugin);
   mongoose.model("Attachment", attachmentSchema);
 
@@ -1741,7 +1760,7 @@ function registerModels() {
     },
     { _id: true }
   );
-  
+
   const orderDispatchSchema = new mongoose.Schema(
     {
       dispatch_no: { type: String, required: true, unique: true, index: true },
@@ -2027,13 +2046,13 @@ function registerModels() {
    * @fileoverview ESM mongoose mirror for ActivityLog (canonical runtime schemas live in data/mongoRegistry.js).
    * @module models/ActivityLog
    */
-  
-  
+
+
   const activityLogSchema = new mongoose.Schema(
     {
       company_id: { type: mongoose.Schema.Types.ObjectId, ref: "CompanyInfo", index: true },
       actor: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
-  
+
       entity_type: {
         type: String,
         required: true,
@@ -2068,9 +2087,9 @@ function registerModels() {
           "lead_lost_reason",
         ],
       },
-  
+
       entity_id: { type: mongoose.Schema.Types.ObjectId, required: true },
-  
+
       action: {
         type: String,
         required: true,
@@ -2092,18 +2111,18 @@ function registerModels() {
           "cancelled",
         ],
       },
-  
+
       message: { type: String, required: true },
-  
+
       old_value: mongoose.Schema.Types.Mixed,
       new_value: mongoose.Schema.Types.Mixed,
-  
+
       ip_address: String,
       user_agent: String,
     },
     { timestamps: true }
   );
-  
+
   mongoose.model("ActivityLog", activityLogSchema);
 
   // --- Schemas from Notification.js ---
@@ -2111,22 +2130,22 @@ function registerModels() {
    * @fileoverview ESM mongoose mirror for Notification (canonical runtime schemas live in data/mongoRegistry.js).
    * @module models/Notification
    */
-  
-  
+
+
   const notificationSchema = new mongoose.Schema(
     {
       company_id: { type: mongoose.Schema.Types.ObjectId, ref: "CompanyInfo", index: true },
       user: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true, index: true },
-  
+
       title: { type: String, required: true },
       message: { type: String, required: true },
-  
+
       type: {
         type: String,
         enum: ["info", "success", "warning", "error"],
         default: "info",
       },
-  
+
       module: {
         type: String,
         enum: [
@@ -2140,16 +2159,16 @@ function registerModels() {
         ],
         default: "system",
       },
-  
+
       entity_type: String,
       entity_id: mongoose.Schema.Types.ObjectId,
-  
+
       is_read: { type: Boolean, default: false },
       read_at: Date,
     },
     { timestamps: true }
   );
-  
+
   mongoose.model("Notification", notificationSchema);
 
   // --- Schemas for PushSubscription (Web Push) ---

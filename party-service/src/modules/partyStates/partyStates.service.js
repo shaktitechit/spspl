@@ -6,6 +6,7 @@ const { toPlain } = require('../../utils/mongoJson');
 const { ApiError } = require('../../utils/ApiError');
 const activityService = require('../activity/activity.service');
 const {
+  escapeRegex,
   normalizeGeoName,
   extractBulkItems,
   extractBulkDeleteIds,
@@ -83,7 +84,11 @@ async function create(body, user) {
 
   await assertCountryExists(countryId);
 
-  const dup = await PartyState.findOne({ name, country: countryId, deletedAt: null }).lean();
+  const dup = await PartyState.findOne({
+    name: new RegExp(`^${escapeRegex(name)}$`, 'i'),
+    country: countryId,
+    deletedAt: null,
+  }).lean();
   if (dup) throw new ApiError(409, `State named "${name}" already exists in this country`);
 
   const doc = new PartyState({
@@ -126,7 +131,7 @@ async function update(id, body, user) {
     const name = String(body.name || '').trim();
     if (!name) throw new ApiError(400, 'name is required');
     const dup = await PartyState.findOne({
-      name,
+      name: new RegExp(`^${escapeRegex(name)}$`, 'i'),
       country: countryId,
       _id: { $ne: id },
       deletedAt: null,
