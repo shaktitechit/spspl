@@ -11,6 +11,7 @@ export type PartyShippingAddress = {
   address_line_1?: string;
   address_line_2?: string;
   city?: string;
+  district?: string;
   state?: string;
   pincode?: string;
   country?: string;
@@ -32,6 +33,11 @@ export type PartyWriteBody = {
   shipping_addresses?: PartyShippingAddress[];
   district?: string;
   state?: string;
+  country_id?: string | null;
+  state_id?: string | null;
+  district_id?: string | null;
+  city_id?: string | null;
+  zone_id?: string | null;
   payment_terms?: string;
   is_active?: boolean;
   is_featured?: boolean;

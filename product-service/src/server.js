@@ -14,6 +14,9 @@ async function startServer() {
     const { bootstrapProductUnits } = require('./modules/productUnits/productUnit.bootstrap');
     await bootstrapProductUnits();
 
+    const { bootstrapProductIndexes } = require('./modules/products/product.bootstrap');
+    await bootstrapProductIndexes();
+
     app.listen(PORT, () => {
       console.log(`[product-service] Server running on port ${PORT}`);
     });

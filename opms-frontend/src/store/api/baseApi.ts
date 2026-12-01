@@ -157,6 +157,7 @@ export const medicaApi = createApi({
     "Zones",
     "PartyCountries",
     "PartyStates",
+    "PartyDistricts",
     "PartyCities",
     "CompanyInfo",
     "Lead",

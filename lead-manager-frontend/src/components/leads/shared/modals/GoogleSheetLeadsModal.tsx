@@ -124,6 +124,7 @@ type LeadRow = {
   requirement_summary: string;
   required_products: string;
   city?: string;
+  district?: string;
   state?: string;
   industry?: string;
   requirement?: string;
@@ -206,13 +207,14 @@ const COLUMNS: {
   { key: "required_products", label: "Required Products", headerLetter: "N", readonly: true, type: "text", widthPdf: 1.8 },
   { key: "total_quantity", label: "Est. Qty", headerLetter: "O", type: "number", widthPdf: 0.9 },
   { key: "estimated_value", label: "Est. Value", headerLetter: "P", type: "number", widthPdf: 1.2 },
-  { key: "city", label: "City", headerLetter: "Q", type: "text", widthPdf: 1.1 },
-  { key: "state", label: "State", headerLetter: "R", type: "text", widthPdf: 1.1 },
-  { key: "industry", label: "Industry", headerLetter: "S", type: "select", options: DEFAULT_INDUSTRIES, widthPdf: 1.4 },
-  { key: "next_follow_up_at", label: "Next Follow-up", headerLetter: "T", type: "date", widthPdf: 1.3 },
-  { key: "last_remarks", label: "Last Remarks", headerLetter: "U", readonly: false, type: "text", widthPdf: 2.2 },
-  { key: "lost_reason", label: "Lost Reason", headerLetter: "V", type: "text", widthPdf: 1.3 },
-  { key: "created_by_name", label: "Created By", headerLetter: "W", readonly: true, type: "text", widthPdf: 1.3 },
+  { key: "city", label: "City / Town", headerLetter: "Q", type: "text", widthPdf: 1.1 },
+  { key: "district", label: "District", headerLetter: "R", type: "text", widthPdf: 1.1 },
+  { key: "state", label: "State", headerLetter: "S", type: "text", widthPdf: 1.1 },
+  { key: "industry", label: "Industry", headerLetter: "T", type: "select", options: DEFAULT_INDUSTRIES, widthPdf: 1.4 },
+  { key: "next_follow_up_at", label: "Next Follow-up", headerLetter: "U", type: "date", widthPdf: 1.3 },
+  { key: "last_remarks", label: "Last Remarks", headerLetter: "V", readonly: false, type: "text", widthPdf: 2.2 },
+  { key: "lost_reason", label: "Lost Reason", headerLetter: "W", type: "text", widthPdf: 1.3 },
+  { key: "created_by_name", label: "Created By", headerLetter: "X", readonly: true, type: "text", widthPdf: 1.3 },
 ];
 
 import { readSessionFromStorage } from "@/utils/authStorage";
@@ -607,6 +609,7 @@ export function GoogleSheetLeadsModal({
     total_quantity: 90,
     estimated_value: 120,
     city: 110,
+    district: 120,
     state: 110,
     industry: 120,
     next_follow_up_at: 140,
@@ -723,6 +726,7 @@ export function GoogleSheetLeadsModal({
           requirement_summary: requirementSummary,
           required_products: requiredProducts,
           city: lead.billing_address?.city || "",
+          district: lead.billing_address?.district || "",
           state: lead.billing_address?.state || "",
           industry: lead.industry || "",
           requirement: lead.requirement || "",
@@ -921,7 +925,7 @@ export function GoogleSheetLeadsModal({
         prev.map((row) => {
           if (row._id !== leadId) return row;
           const nextRaw = { ...row.raw };
-          if (colKey === "city" || colKey === "state") {
+          if (colKey === "city" || colKey === "district" || colKey === "state") {
             nextRaw.billing_address = { ...(row.raw.billing_address || {}), [colKey]: parsedVal };
           } else if (colKey === "requirement_summary") {
             nextRaw.requirement = parsedVal;
@@ -936,7 +940,7 @@ export function GoogleSheetLeadsModal({
       try {
         const patchPayload: Record<string, any> = {};
 
-        if (colKey === "city" || colKey === "state") {
+        if (colKey === "city" || colKey === "district" || colKey === "state") {
           patchPayload.billing_address = {
             ...(originalRow.raw.billing_address || {}),
             [colKey]: parsedVal,
@@ -1204,6 +1208,7 @@ export function GoogleSheetLeadsModal({
           r.primary_assignee_name?.toLowerCase().includes(q) ||
           r.secondary_assignees_name?.toLowerCase().includes(q) ||
           r.city?.toLowerCase().includes(q) ||
+          r.district?.toLowerCase().includes(q) ||
           r.state?.toLowerCase().includes(q) ||
           r.industry?.toLowerCase().includes(q) ||
           r.products_summary?.toLowerCase().includes(q) ||

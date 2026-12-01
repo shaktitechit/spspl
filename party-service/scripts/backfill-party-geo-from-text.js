@@ -1,5 +1,6 @@
 /**
- * Backfill Party.country_id / state_id / city_id from free-text location fields (India).
+ * Backfill Party.country_id / state_id / district_id / city_id from free-text location fields (India).
+ * Strictly separates District and City/Town (no longer copies district text into city).
  *
  * Usage:
  *   node scripts/backfill-party-geo-from-text.js
@@ -16,6 +17,7 @@ const { connectMongo } = require('./lib/connectMongo');
 const {
   loadIndiaAliases,
   buildStateLookup,
+  buildDistrictLookup,
   buildCityLookup,
   resolveCityDisplayName,
 } = require('./lib/geoLookup');
@@ -40,12 +42,20 @@ function pickStateText(party) {
   return '';
 }
 
+function pickDistrictText(party) {
+  if (party.district && String(party.district).trim()) return String(party.district).trim();
+  const b = party.billing_address || {};
+  const s = party.shipping_address || {};
+  if (b.district && String(b.district).trim()) return String(b.district).trim();
+  if (s.district && String(s.district).trim()) return String(s.district).trim();
+  return '';
+}
+
 function pickCityText(party) {
   const b = party.billing_address || {};
   const s = party.shipping_address || {};
   if (b.city && String(b.city).trim()) return String(b.city).trim();
   if (s.city && String(s.city).trim()) return String(s.city).trim();
-  if (party.district && String(party.district).trim()) return String(party.district).trim();
   return '';
 }
 
@@ -61,10 +71,6 @@ function isIndiaParty(party) {
   return texts.every((t) => isIndiaCountryText(t));
 }
 
-function hasMissingIds(party) {
-  return !party.country_id || !party.state_id;
-}
-
 function bump(map, key) {
   if (!key) return;
   map.set(key, (map.get(key) || 0) + 1);
@@ -72,8 +78,9 @@ function bump(map, key) {
 
 async function main() {
   const mongoose = await connectMongo();
-  const { PartyCountry, PartyState, PartyCity, Party } = require('../src/data/mongoRegistry').getModels();
-  const { states: stateAliases, cities: cityAliases } = loadIndiaAliases();
+  const { PartyCountry, PartyState, PartyDistrict, PartyCity, Party } =
+    require('../src/data/mongoRegistry').getModels();
+  const { states: stateAliases, districts: districtAliases, cities: cityAliases } = loadIndiaAliases();
 
   console.log(
     `[backfill-party-geo] DRY_RUN=${dryRun} ONLY_MISSING_IDS=${onlyMissing} FORCE=${force} LIMIT=${limit || 'all'}`
@@ -86,17 +93,14 @@ async function main() {
   const indiaId = String(india._id);
 
   const stateRows = await PartyState.find({ country: indiaId, deletedAt: null }).lean();
-  const cityRows = await PartyCity.find({ deletedAt: null })
-    .populate({ path: 'state', select: 'country' })
-    .lean();
-  const citiesInIndia = cityRows.filter(
-    (c) => c.state && String(c.state.country || c.state) === indiaId
-  );
+  const stateIds = stateRows.map((s) => s._id);
+  const districtRows = await PartyDistrict.find({ state: { $in: stateIds }, deletedAt: null }).lean();
+  const cityRows = await PartyCity.find({ state: { $in: stateIds }, deletedAt: null }).lean();
 
   const stateLookup = buildStateLookup(stateRows, stateAliases);
-  const cityLookup = buildCityLookup(
-    citiesInIndia.map((c) => ({ _id: c._id, name: c.name, state: c.state._id || c.state }))
-  );
+  const districtLookup = buildDistrictLookup(districtRows, districtAliases);
+  const cityLookup = buildCityLookup(cityRows);
+  const cityById = new Map(cityRows.map((c) => [String(c._id), c]));
 
   const filter = { deletedAt: null };
   if (onlyMissing && !force) {
@@ -105,6 +109,8 @@ async function main() {
       { country_id: { $exists: false } },
       { state_id: null },
       { state_id: { $exists: false } },
+      { district_id: null },
+      { district_id: { $exists: false } },
       { city_id: null },
       { city_id: { $exists: false } },
     ];
@@ -112,7 +118,6 @@ async function main() {
 
   let cursor = Party.find(filter).lean();
   if (limit > 0) cursor = cursor.limit(limit);
-
   const parties = await cursor;
 
   const stats = {
@@ -122,10 +127,12 @@ async function main() {
     skipped_no_state_text: 0,
     updated: 0,
     state_only: 0,
+    with_district: 0,
     full_geo: 0,
   };
 
   const unmatchedStates = new Map();
+  const unmatchedDistricts = new Map();
   const unmatchedCities = new Map();
   /** @type {import('mongodb').AnyBulkWriteOperation[]} */
   const bulkOps = [];
@@ -138,40 +145,71 @@ async function main() {
       continue;
     }
 
+    const districtText = pickDistrictText(party);
+    const cityText = pickCityText(party);
+
     if (!force && party.country_id && party.state_id) {
-      const cityText = pickCityText(party);
-      if (party.city_id || !cityText) {
+      const districtSatisfied = Boolean(party.district_id) || !districtText;
+      const citySatisfied = Boolean(party.city_id) || !cityText;
+      if (districtSatisfied && citySatisfied) {
         stats.skipped_already_complete += 1;
         continue;
       }
     }
 
+    let stateId = party.state_id ? String(party.state_id) : null;
+    let stateName = party.state || '';
+
     const stateText = pickStateText(party);
-    if (!stateText) {
-      stats.skipped_no_state_text += 1;
-      continue;
+    if (!stateId) {
+      if (!stateText) {
+        stats.skipped_no_state_text += 1;
+        continue;
+      }
+      const stateHit = stateLookup.resolveStateText(stateText);
+      if (!stateHit) {
+        bump(unmatchedStates, stateText);
+        continue;
+      }
+      stateId = stateHit._id;
+      stateName = stateHit.name;
     }
 
-    const stateHit = stateLookup.resolveStateText(stateText);
-    if (!stateHit) {
-      bump(unmatchedStates, stateText);
-      continue;
+    let districtId = party.district_id ? String(party.district_id) : null;
+    if (!districtId && districtText) {
+      const districtHit = districtLookup.resolveDistrictText(stateId, districtText);
+      if (districtHit) districtId = districtHit._id;
+      else bump(unmatchedDistricts, `${stateName || stateText}|${districtText}`);
     }
 
     let cityId = party.city_id ? String(party.city_id) : null;
-    const cityText = pickCityText(party);
-    if (cityText) {
+    if (cityId && !districtId) {
+      const existingCity = cityById.get(cityId);
+      if (existingCity?.district) {
+        districtId = String(existingCity.district);
+      }
+    }
+
+    if (!cityId && cityText) {
       const displayCity = resolveCityDisplayName(cityText, cityAliases);
-      const cityHit = cityLookup.resolveCityText(stateHit._id, displayCity, cityAliases);
-      if (cityHit) cityId = cityHit._id;
-      else bump(unmatchedCities, `${stateText}|${cityText}`);
+      const cityHit = cityLookup.resolveCityText(stateId, displayCity, cityAliases, districtId);
+      if (cityHit) {
+        cityId = cityHit._id;
+        if (!districtId && cityHit.district) {
+          districtId = cityHit.district;
+        }
+      } else {
+        bump(unmatchedCities, `${stateName || stateText}|${districtText}|${cityText}`);
+      }
     }
 
     const body = {
       country_id: indiaId,
-      state_id: stateHit._id,
+      state_id: stateId,
+      district_id: districtId || undefined,
       city_id: cityId || undefined,
-      state: stateHit.name,
+      state: stateName,
+      district: party.district || '',
       billing_address:
         party.billing_address && typeof party.billing_address === 'object'
           ? { ...party.billing_address }
@@ -182,18 +220,26 @@ async function main() {
           : {},
     };
 
-    await resolvePartyGeoFields(body);
+    try {
+      await resolvePartyGeoFields(body);
+    } catch (err) {
+      bump(unmatchedCities, `${stateName}|${districtText}|${cityText} (${err.message})`);
+      continue;
+    }
 
     const $set = {
       country_id: body.country_id || null,
       state_id: body.state_id || null,
+      district_id: body.district_id || null,
       city_id: body.city_id || null,
       state: body.state || party.state,
+      district: body.district || party.district,
     };
     if (body.billing_address) $set.billing_address = body.billing_address;
     if (body.shipping_address) $set.shipping_address = body.shipping_address;
 
-    if (cityId) stats.full_geo += 1;
+    if (body.city_id && body.district_id) stats.full_geo += 1;
+    else if (body.district_id) stats.with_district += 1;
     else stats.state_only += 1;
 
     if (dryRun) {
@@ -221,8 +267,6 @@ async function main() {
   if (!dryRun && bulkOps.length > 0) {
     const res = await Party.bulkWrite(bulkOps, { ordered: false });
     stats.updated += res.modifiedCount || 0;
-  } else if (dryRun) {
-    // updated already counted in loop
   }
 
   fs.mkdirSync(reportDir, { recursive: true });
@@ -231,20 +275,43 @@ async function main() {
     .sort((a, b) => b[1] - a[1])
     .slice(0, 50)
     .map(([text, count]) => ({ text, count }));
+  const topUnmatchedDistricts = [...unmatchedDistricts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 50)
+    .map(([text, count]) => ({ text, count }));
   const topUnmatchedCities = [...unmatchedCities.entries()]
     .sort((a, b) => b[1] - a[1])
     .slice(0, 50)
     .map(([text, count]) => ({ text, count }));
 
-  const summary = { ...stats, topUnmatchedStates, topUnmatchedCities, dryRun };
+  const summary = {
+    ...stats,
+    topUnmatchedStates,
+    topUnmatchedDistricts,
+    topUnmatchedCities,
+    dryRun,
+  };
   fs.writeFileSync(summaryPath, JSON.stringify(summary, null, 2));
 
   if (unmatchedStates.size > 0) {
-    const csv = ['state_text,count\n', ...topUnmatchedStates.map((r) => `"${r.text.replace(/"/g, '""')}",${r.count}\n`)];
+    const csv = [
+      'state_text,count\n',
+      ...topUnmatchedStates.map((r) => `"${r.text.replace(/"/g, '""')}",${r.count}\n`),
+    ];
     fs.writeFileSync(path.join(reportDir, 'unmatched-states.csv'), csv.join(''));
   }
+  if (unmatchedDistricts.size > 0) {
+    const csv = [
+      'state_text|district_text,count\n',
+      ...topUnmatchedDistricts.map((r) => `"${r.text.replace(/"/g, '""')}",${r.count}\n`),
+    ];
+    fs.writeFileSync(path.join(reportDir, 'unmatched-districts.csv'), csv.join(''));
+  }
   if (unmatchedCities.size > 0) {
-    const csv = ['state_text|city_text,count\n', ...topUnmatchedCities.map((r) => `"${r.text.replace(/"/g, '""')}",${r.count}\n`)];
+    const csv = [
+      'state_text|district_text|city_text,count\n',
+      ...topUnmatchedCities.map((r) => `"${r.text.replace(/"/g, '""')}",${r.count}\n`),
+    ];
     fs.writeFileSync(path.join(reportDir, 'unmatched-cities.csv'), csv.join(''));
   }
 

@@ -52,8 +52,13 @@ const productSchema = new mongoose.Schema(
 
     sku: {
       type: String,
-      unique: true,
-      sparse: true,
+      uppercase: true,
+      trim: true,
+      index: true,
+    },
+
+    hsn_code: {
+      type: String,
       uppercase: true,
       trim: true,
       index: true,
@@ -242,6 +247,7 @@ productSchema.index({
   generic_name: "text",
   aliases: "text",
   sku: "text",
+  hsn_code: "text",
   brand: "text",
   manufacturer: "text",
   product_group: "text",

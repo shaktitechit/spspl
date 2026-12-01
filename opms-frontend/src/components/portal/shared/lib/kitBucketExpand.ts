@@ -25,21 +25,27 @@ export function kitBucketItemQty(kitQty: number, percentage: number): number {
   return Math.round((k * pct) / 100);
 }
 
-export function kitComponentLabel(ref: unknown): { name: string; sku: string } {
-  if (!ref) return { name: "—", sku: "" };
-  if (typeof ref === "string") return { name: ref, sku: "" };
+export function kitComponentLabel(ref: unknown): {
+  name: string;
+  sku: string;
+  hsn_code: string;
+} {
+  if (!ref) return { name: "—", sku: "", hsn_code: "" };
+  if (typeof ref === "string") return { name: ref, sku: "", hsn_code: "" };
   if (typeof ref === "object") {
     const o = ref as {
       product_name?: string;
       _id?: string;
       sku?: string;
+      hsn_code?: string;
     };
     return {
       name: String(o.product_name || o._id || "—"),
       sku: String(o.sku || ""),
+      hsn_code: String(o.hsn_code || ""),
     };
   }
-  return { name: "—", sku: "" };
+  return { name: "—", sku: "", hsn_code: "" };
 }
 
 export function pickKitList(raw: unknown): ProductKitItemRecord[] {

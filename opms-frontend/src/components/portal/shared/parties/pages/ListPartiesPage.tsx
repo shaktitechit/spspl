@@ -7,6 +7,7 @@ import ListZonePartiesPage from "./ListZonePartiesPage";
 import ZonePartiesPage from "./ZonePartiesPage";
 import ListPartyCountriesPage from "./ListPartyCountriesPage";
 import ListPartyStatesPage from "./ListPartyStatesPage";
+import ListPartyDistrictsPage from "./ListPartyDistrictsPage";
 import ListPartyCitiesPage from "./ListPartyCitiesPage";
 import {
   Building2,
@@ -106,6 +107,7 @@ type PartyRow = {
   drug_license_no?: string;
   district?: string;
   state?: string;
+  billing_address?: { city?: string; district?: string; state?: string; country?: string };
   payment_terms?: string;
   is_active?: boolean;
   sra?: boolean;
@@ -451,6 +453,9 @@ export default function ListPartiesPage({ portalHome }: ListPartiesPageProps) {
   if (view === "states") {
     return <ListPartyStatesPage portalHome={portalHome} />;
   }
+  if (view === "districts") {
+    return <ListPartyDistrictsPage portalHome={portalHome} />;
+  }
   if (view === "cities") {
     return <ListPartyCitiesPage portalHome={portalHome} />;
   }
@@ -667,9 +672,15 @@ export default function ListPartiesPage({ portalHome }: ListPartiesPageProps) {
                       primaryContact.total > 1 ? ` (+${primaryContact.total - 1} more)` : "";
                     const gst = p.gst_no?.trim() || "";
 
-                    const distPart = p.district?.trim() || "";
-                    const statePart = p.state?.trim() || "";
-                    const locationText = [distPart, statePart].filter(Boolean).join(" / ") || "—";
+                    const cityPart = p.billing_address?.city?.trim() || "";
+                    const distPart = p.district?.trim() || p.billing_address?.district?.trim() || "";
+                    const statePart = p.state?.trim() || p.billing_address?.state?.trim() || "";
+                    const dedupedLoc = [cityPart, distPart, statePart].filter(
+                      (v, idx, arr) =>
+                        Boolean(v) &&
+                        arr.findIndex((x) => x.toLowerCase() === v.toLowerCase()) === idx
+                    );
+                    const locationText = dedupedLoc.join(", ") || "—";
 
                     const active = p.is_active !== false;
 

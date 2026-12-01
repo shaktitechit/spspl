@@ -86,6 +86,7 @@ type LineRow = {
   productId: string;
   product_name?: string;
   sku?: string;
+  hsn_code?: string;
   brand?: string;
   manufacturer?: string;
   product_group?: string;
@@ -141,7 +142,13 @@ function PartyAutocomplete({
             .includes(lq) ||
           String(p.gst_no ?? "").toLowerCase().includes(lq) ||
           String(p.mobile ?? "").toLowerCase().includes(lq) ||
-          String(p.district ?? p.state ?? "")
+          String((p.billing_address as Record<string, unknown> | undefined)?.city ?? p.city ?? "")
+            .toLowerCase()
+            .includes(lq) ||
+          String((p.billing_address as Record<string, unknown> | undefined)?.district ?? p.district ?? "")
+            .toLowerCase()
+            .includes(lq) ||
+          String((p.billing_address as Record<string, unknown> | undefined)?.state ?? p.state ?? "")
             .toLowerCase()
             .includes(lq),
       )
@@ -177,9 +184,17 @@ function PartyAutocomplete({
                   selected.party_type
                     ? String(selected.party_type).toUpperCase()
                     : null,
-                  selected.district || selected.state
-                    ? `${selected.district ?? ""}${selected.district && selected.state ? ", " : ""}${selected.state ?? ""}`
-                    : null,
+                  (() => {
+                    const b = selected.billing_address as Record<string, unknown> | undefined;
+                    const parts = [b?.city ?? selected.city, b?.district ?? selected.district, b?.state ?? selected.state]
+                      .map((v) => String(v || "").trim())
+                      .filter(
+                        (v, idx, arr) =>
+                          Boolean(v) &&
+                          arr.findIndex((x) => x.toLowerCase() === v.toLowerCase()) === idx
+                      );
+                    return parts.length > 0 ? parts.join(", ") : null;
+                  })(),
                   selected.gst_no ? `GST: ${selected.gst_no}` : null,
                 ]
                   .filter(Boolean)
@@ -264,11 +279,17 @@ function PartyAutocomplete({
                             {String(p.party_type)}
                           </span>
                         )}
-                        {Boolean(p.district || p.state) && (
-                          <span>
-                            {[p.district, p.state].filter(Boolean).join(", ")}
-                          </span>
-                        )}
+                        {(() => {
+                          const b = p.billing_address as Record<string, unknown> | undefined;
+                          const parts = [b?.city ?? p.city, b?.district ?? p.district, b?.state ?? p.state]
+                            .map((v) => String(v || "").trim())
+                            .filter(
+                              (v, idx, arr) =>
+                                Boolean(v) &&
+                                arr.findIndex((x) => x.toLowerCase() === v.toLowerCase()) === idx
+                            );
+                          return parts.length > 0 ? <span>{parts.join(", ")}</span> : null;
+                        })()}
                         {Boolean(p.gst_no) && <span>GST: {String(p.gst_no)}</span>}
                       </div>
                     </div>
@@ -482,7 +503,7 @@ function ProductAutocomplete({
           String(p.product_name ?? p.name ?? "")
             .toLowerCase()
             .includes(lq) ||
-          String(p.sku ?? "").toLowerCase().includes(lq) ||
+          String(p.hsn_code ?? "").toLowerCase().includes(lq) ||
           String(p.generic_name ?? "").toLowerCase().includes(lq) ||
           String(p.brand ?? "").toLowerCase().includes(lq),
       )
@@ -512,7 +533,7 @@ function ProductAutocomplete({
               {String(selected.product_name ?? selected.name ?? selected._id)}
             </div>
             <div className="flex flex-wrap items-center gap-x-2 text-[10px] text-slate-500">
-              {Boolean(selected.sku) && <span>SKU: {String(selected.sku)}</span>}
+              {Boolean(selected.hsn_code) && <span>HSN: {String(selected.hsn_code)}</span>}
               {Boolean(selected.unit) && (
                 <span>
                   Unit:{" "}
@@ -533,7 +554,7 @@ function ProductAutocomplete({
           </div>
         ) : (
           <span className="text-slate-400">
-            Search product by name, SKU or brand...
+            Search product by name, HSN code or brand...
           </span>
         )}
         <ChevronDown
@@ -550,7 +571,7 @@ function ProductAutocomplete({
               autoFocus
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Type product name, SKU or generic name..."
+              placeholder="Type product name, HSN code or generic name..."
               className="w-full bg-transparent text-xs text-slate-900 focus:outline-none"
             />
             {q && (
@@ -594,7 +615,7 @@ function ProductAutocomplete({
                         </span>
                       </div>
                       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[10px] text-slate-500">
-                        {Boolean(p.sku) && <span>SKU: {String(p.sku)}</span>}
+                        {Boolean(p.hsn_code) && <span>HSN: {String(p.hsn_code)}</span>}
                         <span>SR: {inr(Number(p.base_price ?? 0))}</span>
                         {Boolean(p.mrp) && (
                           <span>MRP: {inr(Number(p.mrp ?? 0))}</span>
@@ -990,6 +1011,7 @@ export function ConvertQuotationModal({
             String(matchedProd?.product_name ?? matchedProd?.name ?? "") ||
             it.product_name,
           sku: String(matchedProd?.sku ?? ""),
+          hsn_code: it.hsn_code || String(matchedProd?.hsn_code ?? ""),
           brand: matchedProd ? getLabel(matchedProd.brand) : undefined,
           manufacturer: matchedProd
             ? getLabel(matchedProd.manufacturer)
@@ -1059,8 +1081,11 @@ export function ConvertQuotationModal({
         a.recipient_name,
         a.address_line_1 || a.address1 || a.line1 || a.street,
         a.address_line_2 || a.address2 || a.line2,
-        a.city,
-        a.state,
+        ...[a.city, a.district, a.state].filter(
+          (v, idx, arr) =>
+            Boolean(v && String(v).trim()) &&
+            arr.findIndex((x) => String(x || "").trim().toLowerCase() === String(v || "").trim().toLowerCase()) === idx
+        ),
         a.pin_code || a.pincode || a.zip,
         a.country,
       ]
@@ -1128,6 +1153,7 @@ export function ConvertQuotationModal({
       productId,
       product_name: String(p.product_name ?? p.name ?? ""),
       sku: String(p.sku ?? ""),
+      hsn_code: String(p.hsn_code ?? ""),
       brand: getLabel(p.brand),
       manufacturer: getLabel(p.manufacturer),
       product_group: getLabel(p.product_group),
@@ -1300,6 +1326,7 @@ export function ConvertQuotationModal({
         product_name:
           item.product_name || String(p?.product_name ?? p?.name ?? ""),
         sku: item.sku || String(p?.sku ?? ""),
+        hsn_code: String(p?.hsn_code ?? ""),
         brand: p ? getLabel(p.brand) : undefined,
         manufacturer: p ? getLabel(p.manufacturer) : undefined,
         product_group: p ? getLabel(p.product_group) : undefined,
@@ -1472,6 +1499,7 @@ export function ConvertQuotationModal({
               product_name:
                 l.product_name || String(p?.product_name ?? p?.name ?? ""),
               sku: l.sku || String(p?.sku ?? ""),
+              hsn_code: l.hsn_code || String(p?.hsn_code ?? ""),
               brand: l.brand,
               manufacturer: l.manufacturer,
               product_group: l.product_group,
@@ -2637,6 +2665,7 @@ export function ConvertQuotationModal({
                 createdProduct.product_name ?? createdProduct.name ?? "",
               ),
               sku: String(createdProduct.sku ?? ""),
+              hsn_code: String(createdProduct.hsn_code ?? ""),
               brand: getLabel(createdProduct.brand),
               manufacturer: getLabel(createdProduct.manufacturer),
               product_group: getLabel(createdProduct.product_group),

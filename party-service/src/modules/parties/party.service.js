@@ -36,6 +36,7 @@ const PATCHABLE_KEYS = Object.freeze([
   'state',
   'country_id',
   'state_id',
+  'district_id',
   'city_id',
   'zone_id',
   'payment_terms',
@@ -83,12 +84,13 @@ function sanitizeShippingAddresses(addresses) {
       address_line_1: a.address_line_1 != null ? String(a.address_line_1).trim() : '',
       address_line_2: a.address_line_2 != null ? String(a.address_line_2).trim() : '',
       city: a.city != null ? String(a.city).trim() : '',
+      district: a.district != null ? String(a.district).trim() : '',
       state: a.state != null ? String(a.state).trim() : '',
       pincode: a.pincode != null ? String(a.pincode).trim() : '',
       country: a.country != null ? String(a.country).trim() : 'India',
       is_default: Boolean(a.is_default),
     }))
-    .filter((a) => a.address_line_1 || a.city || a.label || a.state || a.pincode);
+    .filter((a) => a.address_line_1 || a.city || a.district || a.label || a.state || a.pincode);
 }
 
 function primaryContactFields(contacts) {
@@ -130,6 +132,7 @@ function sanitizePatch(patch) {
             address_line_1: defaultShip.address_line_1,
             address_line_2: defaultShip.address_line_2,
             city: defaultShip.city,
+            district: defaultShip.district,
             state: defaultShip.state,
             pincode: defaultShip.pincode,
             country: defaultShip.country,
@@ -228,6 +231,53 @@ async function list(query = {}) {
       cityOr.push({ 'shipping_address.city': { $in: regexes } });
     }
     andClauses.push({ $or: cityOr });
+  }
+
+  const rawDistrictIds = query.district_ids || query.district_id;
+  const rawDistricts = query.districts || query.district;
+
+  const parsedDistrictIds = [];
+  if (Array.isArray(rawDistrictIds)) {
+    for (const id of rawDistrictIds) {
+      if (id && mongoose.Types.ObjectId.isValid(String(id).trim())) {
+        parsedDistrictIds.push(new mongoose.Types.ObjectId(String(id).trim()));
+      }
+    }
+  } else if (rawDistrictIds && typeof rawDistrictIds === 'string') {
+    const parts = rawDistrictIds.split(',').map((s) => s.trim()).filter(Boolean);
+    for (const p of parts) {
+      if (mongoose.Types.ObjectId.isValid(p)) {
+        parsedDistrictIds.push(new mongoose.Types.ObjectId(p));
+      }
+    }
+  }
+
+  const parsedDistrictNames = [];
+  if (Array.isArray(rawDistricts)) {
+    for (const d of rawDistricts) {
+      if (d && String(d).trim()) parsedDistrictNames.push(String(d).trim());
+    }
+  } else if (rawDistricts && typeof rawDistricts === 'string') {
+    const parts = rawDistricts.split(',').map((s) => s.trim()).filter(Boolean);
+    for (const p of parts) {
+      if (p) parsedDistrictNames.push(p);
+    }
+  }
+
+  if (parsedDistrictIds.length > 0 || parsedDistrictNames.length > 0) {
+    const districtOr = [];
+    if (parsedDistrictIds.length > 0) {
+      districtOr.push({ district_id: { $in: parsedDistrictIds } });
+    }
+    if (parsedDistrictNames.length > 0) {
+      const regexes = parsedDistrictNames.map(
+        (name) => new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i')
+      );
+      districtOr.push({ district: { $in: regexes } });
+      districtOr.push({ 'billing_address.district': { $in: regexes } });
+      districtOr.push({ 'shipping_address.district': { $in: regexes } });
+    }
+    andClauses.push({ $or: districtOr });
   }
 
   if (query.state_id && mongoose.Types.ObjectId.isValid(query.state_id)) {
@@ -366,6 +416,7 @@ async function create(body, user) {
     state: body.state != null ? String(body.state).trim() : '',
     country_id: body.country_id || undefined,
     state_id: body.state_id || undefined,
+    district_id: body.district_id || undefined,
     city_id: body.city_id || undefined,
     zone_id: body.zone_id || undefined,
     payment_terms: body.payment_terms != null ? String(body.payment_terms).trim() : '',
@@ -401,6 +452,7 @@ async function update(id, patch, user) {
     patch &&
     (Object.prototype.hasOwnProperty.call(patch, 'country_id') ||
       Object.prototype.hasOwnProperty.call(patch, 'state_id') ||
+      Object.prototype.hasOwnProperty.call(patch, 'district_id') ||
       Object.prototype.hasOwnProperty.call(patch, 'city_id'));
 
   if (hasGeoPatch) {
@@ -409,16 +461,22 @@ async function update(id, patch, user) {
         ? patch.country_id
         : doc.country_id,
       state_id: Object.prototype.hasOwnProperty.call(patch, 'state_id') ? patch.state_id : doc.state_id,
+      district_id: Object.prototype.hasOwnProperty.call(patch, 'district_id')
+        ? patch.district_id
+        : doc.district_id,
       city_id: Object.prototype.hasOwnProperty.call(patch, 'city_id') ? patch.city_id : doc.city_id,
       billing_address: patch.billing_address || doc.billing_address,
       shipping_address: patch.shipping_address || doc.shipping_address,
       state: patch.state != null ? patch.state : doc.state,
+      district: patch.district != null ? patch.district : doc.district,
     };
     await resolvePartyGeoFields(merged);
     patch.country_id = merged.country_id;
     patch.state_id = merged.state_id;
+    patch.district_id = merged.district_id;
     patch.city_id = merged.city_id;
-    if (merged.state) patch.state = merged.state;
+    if (merged.state !== undefined) patch.state = merged.state;
+    if (merged.district !== undefined) patch.district = merged.district;
     if (merged.billing_address) patch.billing_address = merged.billing_address;
     if (merged.shipping_address) patch.shipping_address = merged.shipping_address;
   }
@@ -532,6 +590,7 @@ async function bulkCreate(items, user) {
       state: itemBody.state != null ? String(itemBody.state).trim() : '',
       country_id: itemBody.country_id || undefined,
       state_id: itemBody.state_id || undefined,
+      district_id: itemBody.district_id || undefined,
       city_id: itemBody.city_id || undefined,
       zone_id: itemBody.zone_id || undefined,
       payment_terms: itemBody.payment_terms != null ? String(itemBody.payment_terms).trim() : '',
@@ -653,6 +712,7 @@ async function syncFromGoogleSheet(row) {
   if (row.city) payload.city = String(row.city).trim();
   if (row.country_id) payload.country_id = String(row.country_id).trim();
   if (row.state_id) payload.state_id = String(row.state_id).trim();
+  if (row.district_id) payload.district_id = String(row.district_id).trim();
   if (row.city_id) payload.city_id = String(row.city_id).trim();
   if (row.zone_id) payload.zone_id = String(row.zone_id).trim();
   const zoneNameRaw = row.zone_name ?? row.zone ?? row.operational_zone;
@@ -664,6 +724,7 @@ async function syncFromGoogleSheet(row) {
   const billingPatch = {};
   if (row.country) billingPatch.country = String(row.country).trim();
   if (row.state) billingPatch.state = String(row.state).trim();
+  if (row.district) billingPatch.district = String(row.district).trim();
   if (row.city) billingPatch.city = String(row.city).trim();
   if (Object.keys(billingPatch).length > 0) {
     payload.billing_address = {

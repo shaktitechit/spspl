@@ -53,6 +53,10 @@ import { isOrderClosed } from "@/components/portal/sales/orderUtils";
 
 import {
   useGetPartyQuery,
+  useGetPartyCountryQuery,
+  useGetPartyStateQuery,
+  useGetPartyDistrictQuery,
+  useGetPartyCityQuery,
   useListPartyProductsQuery,
   useCreatePartyProductMutation,
   usePatchPartyProductMutation,
@@ -236,6 +240,30 @@ export default function PartyDetailPage({ id, portalHome }: PartyDetailPageProps
   // Queries
   const { data: rawParty, isLoading, isFetching, isError, refetch } = useGetPartyQuery(id, {
     skip: !id,
+  });
+  const partyCountryId = (rawParty as { country_id?: string } | undefined)?.country_id
+    ? String((rawParty as { country_id?: string }).country_id)
+    : "";
+  const partyStateId = (rawParty as { state_id?: string } | undefined)?.state_id
+    ? String((rawParty as { state_id?: string }).state_id)
+    : "";
+  const partyDistrictId = (rawParty as { district_id?: string } | undefined)?.district_id
+    ? String((rawParty as { district_id?: string }).district_id)
+    : "";
+  const partyCityId = (rawParty as { city_id?: string } | undefined)?.city_id
+    ? String((rawParty as { city_id?: string }).city_id)
+    : "";
+  const { data: partyCountryDoc } = useGetPartyCountryQuery(partyCountryId, {
+    skip: !partyCountryId,
+  });
+  const { data: partyStateDoc } = useGetPartyStateQuery(partyStateId, {
+    skip: !partyStateId,
+  });
+  const { data: partyDistrictDoc } = useGetPartyDistrictQuery(partyDistrictId, {
+    skip: !partyDistrictId,
+  });
+  const { data: partyCityDoc } = useGetPartyCityQuery(partyCityId, {
+    skip: !partyCityId,
   });
   const { resolver: zoneResolver } = usePartyZonesCatalog(Boolean(id));
 
@@ -631,24 +659,35 @@ export default function PartyDetailPage({ id, portalHome }: PartyDetailPageProps
                 <div className={valueClass}>{p.drug_license_no || "—"}</div>
               </div>
 
-              {/* District */}
+              {/* Country */}
               <div className="space-y-1">
-                <label className={labelClass}>District</label>
-                <div className={valueClass}>{p.district || "—"}</div>
+                <label className={labelClass}>Country</label>
+                <div className={valueClass}>
+                  {partyCountryDoc?.name || bAddr.country || "—"}
+                </div>
               </div>
 
               {/* State */}
               <div className="space-y-1">
                 <label className={labelClass}>State</label>
-                <div className={valueClass}>{p.state || "—"}</div>
+                <div className={valueClass}>
+                  {partyStateDoc?.name || p.state || bAddr.state || "—"}
+                </div>
               </div>
 
+              {/* District */}
               <div className="space-y-1">
-                <label className={labelClass}>City</label>
+                <label className={labelClass}>District</label>
                 <div className={valueClass}>
-                  {(p as { city_id?: string; billing_address?: { city?: string } }).billing_address?.city ||
-                    (p as { district?: string }).district ||
-                    "—"}
+                  {partyDistrictDoc?.name || p.district || bAddr.district || "—"}
+                </div>
+              </div>
+
+              {/* City / Town */}
+              <div className="space-y-1">
+                <label className={labelClass}>City / Town</label>
+                <div className={valueClass}>
+                  {partyCityDoc?.name || bAddr.city || "—"}
                 </div>
               </div>
 

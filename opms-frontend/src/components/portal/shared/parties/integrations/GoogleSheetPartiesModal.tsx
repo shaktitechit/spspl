@@ -33,7 +33,7 @@ import {
 import { toast } from "@/lib/toast";
 import { usePartyGeoFullCatalog } from "@/components/portal/shared/parties/components/usePartyGeoCatalog";
 import { PartyGeoDrawerSection } from "@/components/portal/shared/parties/components/PartyGeoDrawerSection";
-import { partyCityDisplay } from "@/lib/partyGeo";
+import { partyCityDisplay, partyDistrictDisplay } from "@/lib/partyGeo";
 import { usePartyZonesCatalog } from "@/components/portal/shared/parties/components/usePartyZonesCatalog";
 import { PartyZoneField } from "@/components/portal/shared/parties/components/PartyZoneField";
 
@@ -87,6 +87,7 @@ type PartyRow = {
   city?: string;
   country_id?: string;
   state_id?: string;
+  district_id?: string;
   city_id?: string;
   zone_id?: string;
   payment_terms?: string;
@@ -107,7 +108,7 @@ const COLUMNS: {
   label: string;
   headerLetter: string;
   readonly?: boolean;
-  type?: "text" | "number" | "select" | "boolean" | "date" | "geo-state" | "geo-city" | "geo-zone";
+  type?: "text" | "number" | "select" | "boolean" | "date" | "geo-state" | "geo-district" | "geo-city" | "geo-zone";
   options?: string[];
 }[] = [
   { key: "party_name", label: "Party Name*", headerLetter: "A", type: "text" },
@@ -117,9 +118,9 @@ const COLUMNS: {
   { key: "email", label: "Email Address", headerLetter: "E", type: "text" },
   { key: "gst_no", label: "GSTIN No", headerLetter: "F", type: "text" },
   { key: "drug_license_no", label: "Drug License No", headerLetter: "G", type: "text" },
-  { key: "district", label: "District", headerLetter: "H", type: "text" },
-  { key: "state", label: "State", headerLetter: "I", type: "geo-state" },
-  { key: "city", label: "City", headerLetter: "J", type: "geo-city" },
+  { key: "state", label: "State", headerLetter: "H", type: "geo-state" },
+  { key: "district", label: "District", headerLetter: "I", type: "geo-district" },
+  { key: "city", label: "City / Town", headerLetter: "J", type: "geo-city" },
   { key: "zone_id", label: "Zone", headerLetter: "K", type: "geo-zone" },
   { key: "payment_terms", label: "Payment Terms", headerLetter: "L", type: "text" },
   { key: "is_active", label: "Active", headerLetter: "M", type: "boolean" },
@@ -276,6 +277,7 @@ export function GoogleSheetPartiesModal({
       return {
         ...row,
         zone_id,
+        district: partyDistrictDisplay(row as Record<string, unknown>, resolver),
         city: partyCityDisplay(row as Record<string, unknown>, resolver),
       };
     });
@@ -415,10 +417,40 @@ export function GoogleSheetPartiesModal({
         state: geo.state || stateName,
         country_id: geo.country_id || null,
         state_id: geo.state_id || null,
+        district_id: null,
+        district: "",
         city_id: null,
         city: "",
         billing_address: {
           state: geo.state || stateName,
+          district: "",
+          country: "India",
+          city: "",
+        },
+      };
+      await savePartyGeo(partyId, patch);
+    },
+    [resolver, savePartyGeo]
+  );
+
+  const saveGeoDistrictCell = useCallback(
+    async (partyId: string, districtName: string, row: PartyRow) => {
+      const geo = resolver.resolveFromText({
+        country: "India",
+        state: row.state,
+        district: districtName,
+      });
+      const patch: Record<string, unknown> = {
+        district: geo.district || districtName,
+        district_id: geo.district_id || null,
+        state: geo.state || row.state,
+        state_id: geo.state_id || row.state_id || null,
+        country_id: geo.country_id || row.country_id || null,
+        city_id: null,
+        city: "",
+        billing_address: {
+          district: geo.district || districtName,
+          state: geo.state || row.state,
           country: "India",
           city: "",
         },
@@ -433,17 +465,20 @@ export function GoogleSheetPartiesModal({
       const geo = resolver.resolveFromText({
         country: "India",
         state: row.state,
-        city: cityName,
         district: row.district,
+        city: cityName,
       });
       const patch: Record<string, unknown> = {
         city: cityName,
         city_id: geo.city_id || null,
+        district: geo.district || row.district || "",
+        district_id: geo.district_id || row.district_id || null,
         state: geo.state || row.state,
         state_id: geo.state_id || row.state_id || null,
         country_id: geo.country_id || row.country_id || null,
         billing_address: {
           city: cityName,
+          district: geo.district || row.district || "",
           state: geo.state || row.state,
           country: "India",
         },
@@ -1399,9 +1434,20 @@ function onEdit(e) {
                                     value={String(row.state || "")}
                                     onChange={e => {
                                       const newVal = e.target.value;
+                                      const resolved = resolver.resolveFromText({ country: "India", state: newVal });
                                       setLocalRows(prev =>
                                         prev.map(r =>
-                                          r._id === row._id ? { ...r, state: newVal, city: "", city_id: undefined } : r
+                                          r._id === row._id
+                                            ? {
+                                                ...r,
+                                                state: newVal,
+                                                state_id: resolved.state_id || undefined,
+                                                district: "",
+                                                district_id: undefined,
+                                                city: "",
+                                                city_id: undefined,
+                                              }
+                                            : r
                                         )
                                       );
                                       saveGeoStateCell(row._id, newVal);
@@ -1412,6 +1458,59 @@ function onEdit(e) {
                                     {resolver.allStateNames.map(name => (
                                       <option key={name} value={name}>{name}</option>
                                     ))}
+                                  </select>
+                                ) : col.type === "geo-district" ? (
+                                  <select
+                                    value={String(row.district || "")}
+                                    onChange={e => {
+                                      const newVal = e.target.value;
+                                      const resolved = resolver.resolveFromText({
+                                        country: "India",
+                                        state: row.state,
+                                        district: newVal,
+                                      });
+                                      setLocalRows(prev =>
+                                        prev.map(r =>
+                                          r._id === row._id
+                                            ? {
+                                                ...r,
+                                                district: newVal,
+                                                district_id: resolved.district_id || undefined,
+                                                city: "",
+                                                city_id: undefined,
+                                              }
+                                            : r
+                                        )
+                                      );
+                                      saveGeoDistrictCell(row._id, newVal, row);
+                                    }}
+                                    className="w-full bg-transparent border-none outline-none focus:ring-0 text-xs px-3 py-2 cursor-pointer"
+                                    disabled={!row.state}
+                                  >
+                                    <option value="">—</option>
+                                    {(() => {
+                                      const sid =
+                                        row.state_id ||
+                                        resolver.resolveFromText({ state: row.state }).state_id ||
+                                        "";
+                                      const opts = sid
+                                        ? resolver.districtOptionsForState(String(sid)).map(d => d.name)
+                                        : [];
+                                      const hasCurrent =
+                                        row.district && !opts.includes(String(row.district));
+                                      return (
+                                        <>
+                                          {opts.map(name => (
+                                            <option key={name} value={name}>{name}</option>
+                                          ))}
+                                          {hasCurrent && (
+                                            <option value={String(row.district)}>
+                                              {String(row.district)}
+                                            </option>
+                                          )}
+                                        </>
+                                      );
+                                    })()}
                                   </select>
                                 ) : col.type === "geo-zone" ? (
                                   <select
@@ -1444,18 +1543,33 @@ function onEdit(e) {
                                     disabled={!row.state}
                                   >
                                     <option value="">—</option>
-                                    {(row.state_id
-                                      ? resolver.cityOptionsForState(String(row.state_id)).map(c => c.name)
-                                      : resolver.resolveFromText({ state: row.state }).state_id
-                                        ? resolver
-                                            .cityOptionsForState(
-                                              String(resolver.resolveFromText({ state: row.state }).state_id)
-                                            )
-                                            .map(c => c.name)
-                                        : []
-                                    ).map(name => (
-                                      <option key={name} value={name}>{name}</option>
-                                    ))}
+                                    {(() => {
+                                      const resolved = resolver.resolveFromText({
+                                        state: row.state,
+                                        district: row.district,
+                                      });
+                                      const sid = row.state_id || resolved.state_id || "";
+                                      const did = row.district_id || resolved.district_id || "";
+                                      const opts = did
+                                        ? resolver.cityOptionsForDistrict(String(did)).map(c => c.name)
+                                        : sid
+                                          ? resolver.cityOptionsForState(String(sid)).map(c => c.name)
+                                          : [];
+                                      const hasCurrent =
+                                        row.city && !opts.includes(String(row.city));
+                                      return (
+                                        <>
+                                          {opts.map(name => (
+                                            <option key={name} value={name}>{name}</option>
+                                          ))}
+                                          {hasCurrent && (
+                                            <option value={String(row.city)}>
+                                              {String(row.city)}
+                                            </option>
+                                          )}
+                                        </>
+                                      );
+                                    })()}
                                   </select>
                                 ) : (
                                   <input
@@ -1524,6 +1638,7 @@ function onEdit(e) {
                     initial={{
                       country_id: drawerParty.country_id || "",
                       state_id: drawerParty.state_id || "",
+                      district_id: drawerParty.district_id || "",
                       city_id: drawerParty.city_id || "",
                       state: drawerParty.state || "",
                       district: drawerParty.district || "",

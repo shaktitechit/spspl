@@ -285,9 +285,9 @@ export function BulkUploadPartiesModal({
 
   const downloadTemplate = useCallback(() => {
     const csvContent =
-      "party_name,party_type,contact_name,contact_department,contact_phone,contact_email,contact_alternate_phone,contact_2_name,contact_2_department,contact_2_phone,contact_2_email,contact_2_alternate_phone,gst_no,drug_license_no,country,state,city,district,zone,payment_terms\n" +
-      '"Apollo Pharmacy","customer","Dr. Rajesh Kumar","Purchase","+91 9999988888","billing@apollomed.com","+91 8888877777","Mrs. Shalini Rao","Accounts","+91 7777766666","accounts@apollomed.com","","07AAAAA1111A1Z1","DL-12345/6789","India","Delhi","New Delhi","Central Delhi","North Zone","Net 30"\n' +
-      '"Cipla Ltd","supplier","Mr. Amit Shah","Sales","+91 8888877777","sales@cipla.com","","","","","","","27BBBBB2222B2Z2","DL-67890/1234","India","Maharashtra","Mumbai","","West Zone","Net 45"\n' +
+      "party_name,party_type,contact_name,contact_department,contact_phone,contact_email,contact_alternate_phone,contact_2_name,contact_2_department,contact_2_phone,contact_2_email,contact_2_alternate_phone,gst_no,drug_license_no,country,state,district,city,zone,payment_terms\n" +
+      '"Apollo Pharmacy","customer","Dr. Rajesh Kumar","Purchase","+91 9999988888","billing@apollomed.com","+91 8888877777","Mrs. Shalini Rao","Accounts","+91 7777766666","accounts@apollomed.com","","07AAAAA1111A1Z1","DL-12345/6789","India","Delhi","New Delhi","New Delhi","North Zone","Net 30"\n' +
+      '"Cipla Ltd","supplier","Mr. Amit Shah","Sales","+91 8888877777","sales@cipla.com","","","","","","","27BBBBB2222B2Z2","DL-67890/1234","India","Maharashtra","Mumbai City","Mumbai","West Zone","Net 45"\n' +
       '"Medica Hospital","both","Dr. Sharma","Admin","+91 9876543213","sharma@medica.org","","","","","","","27AAACM5678B1Z2","DL-11223","India","Maharashtra","Nagpur","Nagpur","East Zone","Immediate"\n' +
       '"Apex Healthcare","leads","Priya Verma","Purchasing","+91 9876543214","priya@apexhealth.com","","","","","","","27AAACA9999C1Z1","","India","Maharashtra","Thane","Thane","West Zone","Net 15"\n' +
       '"Metro Diagnostics","quotation","Vikram Singh","Accounts","+91 9876543215","vikram@metrodiag.com","","","","","","","27AAACM8888D1Z8","","India","Maharashtra","Nashik","Nashik","North Zone","Net 30"\n' +
@@ -322,8 +322,8 @@ export function BulkUploadPartiesModal({
         const geo = resolver.resolveFromText({
           country: p.country || "India",
           state: p.state,
-          city: p.city || p.district,
           district: p.district,
+          city: p.city,
         });
         const zoneRow = zoneResolver.resolveFromName(p.zone);
         return {
@@ -335,10 +335,11 @@ export function BulkUploadPartiesModal({
           email: primary?.email || undefined,
           gst_no: p.gst_no || undefined,
           drug_license_no: p.drug_license_no || undefined,
-          district: p.district || undefined,
+          district: geo.district || p.district || undefined,
           state: geo.state || p.state || undefined,
           country_id: geo.country_id || undefined,
           state_id: geo.state_id || undefined,
+          district_id: geo.district_id || undefined,
           city_id: geo.city_id || undefined,
           zone_id: zoneRow?._id || undefined,
           zone_name: !zoneRow && p.zone ? p.zone : undefined,
@@ -346,7 +347,8 @@ export function BulkUploadPartiesModal({
           billing_address: {
             country: p.country || "India",
             state: geo.state || p.state || "",
-            city: p.city || p.district || "",
+            district: geo.district || p.district || "",
+            city: p.city || "",
           },
         };
       });
@@ -542,8 +544,9 @@ export function BulkUploadPartiesModal({
                       <th className="px-3 py-2 font-medium">Primary Phone</th>
                       <th className="px-3 py-2 font-medium">Primary Email</th>
                       <th className="px-3 py-2 font-medium">GSTIN</th>
-                      <th className="px-3 py-2 font-medium">District</th>
                       <th className="px-3 py-2 font-medium">State</th>
+                      <th className="px-3 py-2 font-medium">District</th>
+                      <th className="px-3 py-2 font-medium">City / Town</th>
                       <th className="px-3 py-2 font-medium">Status</th>
                     </tr>
                   </thead>
@@ -585,10 +588,13 @@ export function BulkUploadPartiesModal({
                             {p.gst_no || "—"}
                           </td>
                           <td className="px-3 py-2 max-w-[100px] truncate">
+                            {p.state || "—"}
+                          </td>
+                          <td className="px-3 py-2 max-w-[100px] truncate">
                             {p.district || "—"}
                           </td>
                           <td className="px-3 py-2 max-w-[100px] truncate">
-                            {p.state || "—"}
+                            {p.city || "—"}
                           </td>
                           <td className="px-3 py-2">
                             {p.status === "ready" ? (

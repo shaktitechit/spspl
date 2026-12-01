@@ -103,6 +103,7 @@ app.use('/api/parties', proxyToPartyService);
 app.use('/api/zones', proxyToPartyService);
 app.use('/api/party-countries', proxyToPartyService);
 app.use('/api/party-states', proxyToPartyService);
+app.use('/api/party-districts', proxyToPartyService);
 app.use('/api/party-cities', proxyToPartyService);
 app.use('/api/party-products', salesMappingAccessMiddleware, proxyToPartyService);
 app.use('/api/party-order-products-rate', salesMappingAccessMiddleware, proxyToPartyService);

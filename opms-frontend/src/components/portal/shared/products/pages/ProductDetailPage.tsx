@@ -164,10 +164,10 @@ export default function ProductDetailPage({ id, portalHome }: ProductDetailPageP
                 {isKit ? "Kit" : "Individual"}
               </span>
             </div>
-            {p.sku && (
+            {p.hsn_code && (
               <div className="flex flex-wrap items-center gap-4 text-xs text-slate-550 dark:text-slate-400">
                 <p>
-                  SKU: <span className="font-mono text-slate-800 dark:text-slate-350 bg-black/5 dark:bg-white/5 px-1 py-0.5 rounded">{p.sku}</span>
+                  HSN: <span className="font-mono text-slate-800 dark:text-slate-350 bg-black/5 dark:bg-white/5 px-1 py-0.5 rounded">{p.hsn_code}</span>
                 </p>
               </div>
             )}
@@ -271,11 +271,11 @@ export default function ProductDetailPage({ id, portalHome }: ProductDetailPageP
                 <div className={valueClass}>{p.generic_name || "—"}</div>
               </div>
 
-              {/* SKU */}
+              {/* HSN Code */}
               <div className="space-y-1">
-                <label className={labelClass}>SKU / Catalog No</label>
+                <label className={labelClass}>HSN Code</label>
                 <div className={`${valueClass} font-mono uppercase tracking-wider`}>
-                  {p.sku || "—"}
+                  {p.hsn_code || "—"}
                 </div>
               </div>
 

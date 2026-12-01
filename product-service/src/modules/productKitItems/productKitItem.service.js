@@ -16,7 +16,7 @@ const activityService = require('../activity/activity.service');
 const nf = 'Product kit composition not found';
 
 const PRODUCT_SELECT =
-  'product_name product_type sku generic_name unit base_price is_active';
+  'product_name product_type hsn_code sku generic_name unit base_price is_active';
 
 function isObjectId(val) {
   return mongoose.Types.ObjectId.isValid(val);

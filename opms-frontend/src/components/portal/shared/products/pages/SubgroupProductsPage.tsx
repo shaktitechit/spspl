@@ -234,7 +234,7 @@ export default function SubgroupProductsPage({
                     <div className="min-w-0 pr-2 flex-1">
                       <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{String(p.product_name ?? "")}</p>
                       <p className="text-2xs text-slate-400 truncate">
-                        {p.sku ? `SKU: ${String(p.sku)} | ` : ""}
+                        {p.hsn_code ? `HSN: ${String(p.hsn_code)} | ` : ""}
                         Base Price: ₹{String(p.base_price ?? "0.00")}
                       </p>
                       {otherSubgroup && (
@@ -308,7 +308,7 @@ export default function SubgroupProductsPage({
                       <div className="min-w-0 pr-4">
                         <p className="text-xs font-medium text-slate-900 dark:text-white truncate">{p.product_name}</p>
                         <p className="text-2xs text-slate-400 truncate">
-                          {p.sku ? `SKU: ${p.sku} | ` : ""}
+                          {p.hsn_code ? `HSN: ${p.hsn_code} | ` : ""}
                           Base Price: ₹{String(p.base_price ?? "0.00")}
                         </p>
                         {otherSubgroup && (

@@ -807,6 +807,11 @@ async function addExpenseAuthorityRemark(expenseId, body = {}, actor) {
   const expense = await WorkPlanExpense.findOne({ _id: expenseId, deletedAt: null });
   if (!expense) throw new ApiError(404, 'Expense claim not found');
 
+  const hasAccess = await canAccessSalesUser(actor, expense.sales_user);
+  if (!hasAccess) {
+    throw new ApiError(403, 'You do not have permission to add remarks for this user');
+  }
+
   const remarkText =
     (typeof body.manager_remarks === 'string' && body.manager_remarks.trim()) ||
     (typeof body.authority_remark === 'string' && body.authority_remark.trim()) ||
@@ -824,7 +829,15 @@ async function addExpenseAuthorityRemark(expenseId, body = {}, actor) {
 
   const actorId = asObjectId(userId(actor));
   const actorName = actor?.name || actor?.email || 'Senior Authority';
-  const actorRole = isExpenseAdmin(actor) ? 'Admin' : 'Senior Authority';
+  const actorRole = isExpenseAdmin(actor)
+    ? 'Admin'
+    : isExpenseManager(actor)
+    ? 'Manager'
+    : isExpenseCoordinator(actor)
+    ? 'Coordinator'
+    : isExpenseFinance(actor)
+    ? 'Finance'
+    : 'Senior Authority';
 
   const remarkType = ['instruction', 'appreciation', 'objection'].includes(body.remark_type)
     ? body.remark_type
@@ -865,6 +878,11 @@ async function updateExpenseRemarkStatus(expenseId, body = {}, actor) {
   const expense = await WorkPlanExpense.findOne({ _id: expenseId, deletedAt: null });
   if (!expense) throw new ApiError(404, 'Expense claim not found');
 
+  const hasAccess = await canAccessSalesUser(actor, expense.sales_user);
+  if (!hasAccess) {
+    throw new ApiError(403, 'You do not have permission to update remarks for this user');
+  }
+
   if (!Array.isArray(expense.authority_remarks)) {
     expense.authority_remarks = [];
   }
@@ -880,6 +898,15 @@ async function updateExpenseRemarkStatus(expenseId, body = {}, actor) {
 
   const actorId = asObjectId(userId(actor));
   const actorName = actor?.name || actor?.email || 'Expense Admin';
+  const actorRole = isExpenseAdmin(actor)
+    ? 'Admin'
+    : isExpenseManager(actor)
+    ? 'Manager'
+    : isExpenseCoordinator(actor)
+    ? 'Coordinator'
+    : isExpenseFinance(actor)
+    ? 'Finance'
+    : 'Senior Authority';
   const targetStatus = body.status || 'resolved';
 
   // If no remark exists yet (e.g. legacy manager_remarks or rejection_reason), initialize one
@@ -892,7 +919,7 @@ async function updateExpenseRemarkStatus(expenseId, body = {}, actor) {
       remark: text,
       user: actorId,
       user_name: actorName,
-      role: isExpenseAdmin(actor) ? 'Admin' : 'Senior Authority',
+      role: actorRole,
       remark_type: 'objection',
       priority: 'high',
       status: targetStatus,

@@ -1,5 +1,5 @@
 /**
- * @fileoverview Party geography — city master (belongs to state)
+ * @fileoverview Party geography — city / town master (belongs to state & optional district)
  * @module models/PartyCity
  */
 
@@ -18,6 +18,17 @@ const partyCitySchema = new mongoose.Schema(
       ref: "PartyState",
       required: true,
       index: true,
+    },
+    district: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "PartyDistrict",
+      default: null,
+      index: true,
+    },
+    locality_type: {
+      type: String,
+      enum: ["city", "town", "other"],
+      default: "city",
     },
     description: {
       type: String,
@@ -45,7 +56,20 @@ const partyCitySchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-partyCitySchema.index({ name: 1, state: 1 }, { unique: true });
+partyCitySchema.index(
+  { name: 1, district: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { district: { $type: "objectId" }, deletedAt: null },
+  }
+);
+partyCitySchema.index(
+  { name: 1, state: 1 },
+  {
+    unique: true,
+    partialFilterExpression: { district: null, deletedAt: null },
+  }
+);
 
 export default mongoose.models.PartyCity ||
   mongoose.model("PartyCity", partyCitySchema);

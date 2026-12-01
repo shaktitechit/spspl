@@ -82,6 +82,7 @@ function shippingAddressesEqual(a: PartyShippingAddress[], b: PartyShippingAddre
       x.address_line_1 !== y.address_line_1 ||
       x.address_line_2 !== y.address_line_2 ||
       x.city !== y.city ||
+      x.district !== y.district ||
       x.state !== y.state ||
       x.pincode !== y.pincode ||
       x.country !== y.country ||
@@ -103,6 +104,7 @@ type PartyState = {
   state: string;
   country_id: string;
   state_id: string;
+  district_id: string;
   city_id: string;
   zone_id: string;
   payment_terms: string;
@@ -115,6 +117,7 @@ type PartyState = {
     address_line_1: string;
     address_line_2: string;
     city: string;
+    district: string;
     state: string;
     pincode: string;
     country: string;
@@ -123,6 +126,7 @@ type PartyState = {
     address_line_1: string;
     address_line_2: string;
     city: string;
+    district: string;
     state: string;
     pincode: string;
     country: string;
@@ -140,6 +144,7 @@ const defaultPartyState = (): PartyState => ({
   state: "",
   country_id: "",
   state_id: "",
+  district_id: "",
   city_id: "",
   zone_id: "",
   payment_terms: "",
@@ -152,6 +157,7 @@ const defaultPartyState = (): PartyState => ({
     address_line_1: "",
     address_line_2: "",
     city: "",
+    district: "",
     state: "",
     pincode: "",
     country: "India",
@@ -160,6 +166,7 @@ const defaultPartyState = (): PartyState => ({
     address_line_1: "",
     address_line_2: "",
     city: "",
+    district: "",
     state: "",
     pincode: "",
     country: "India",
@@ -197,6 +204,7 @@ function partyToFormState(p: Record<string, unknown>, opts?: { asCopy?: boolean 
     state: stringField(p.state),
     country_id: p.country_id != null ? String(p.country_id) : "",
     state_id: p.state_id != null ? String(p.state_id) : "",
+    district_id: p.district_id != null ? String(p.district_id) : "",
     city_id: p.city_id != null ? String(p.city_id) : "",
     zone_id: p.zone_id != null ? String(p.zone_id) : "",
     payment_terms: stringField(p.payment_terms),
@@ -209,6 +217,7 @@ function partyToFormState(p: Record<string, unknown>, opts?: { asCopy?: boolean 
       address_line_1: stringField(bAddr.address_line_1),
       address_line_2: stringField(bAddr.address_line_2),
       city: stringField(bAddr.city),
+      district: stringField(bAddr.district) || stringField(p.district),
       state: stringField(bAddr.state),
       pincode: stringField(bAddr.pincode),
       country: stringField(bAddr.country) || "India",
@@ -217,26 +226,28 @@ function partyToFormState(p: Record<string, unknown>, opts?: { asCopy?: boolean 
       address_line_1: stringField(sAddr.address_line_1),
       address_line_2: stringField(sAddr.address_line_2),
       city: stringField(sAddr.city),
+      district: stringField(sAddr.district),
       state: stringField(sAddr.state),
       pincode: stringField(sAddr.pincode),
       country: stringField(sAddr.country) || "India",
     },
     shipping_addresses: Array.isArray(p.shipping_addresses)
       ? (p.shipping_addresses as PartyShippingAddress[]).map((a) => ({
-          _id: a._id ? String(a._id) : undefined,
-          id: a.id ? String(a.id) : undefined,
-          label: stringField(a.label),
-          recipient_name: stringField(a.recipient_name),
-          phone: stringField(a.phone),
-          gst_no: stringField(a.gst_no),
-          address_line_1: stringField(a.address_line_1),
-          address_line_2: stringField(a.address_line_2),
-          city: stringField(a.city),
-          state: stringField(a.state),
-          pincode: stringField(a.pincode),
-          country: stringField(a.country) || "India",
-          is_default: a.is_default === true,
-        }))
+        _id: a._id ? String(a._id) : undefined,
+        id: a.id ? String(a.id) : undefined,
+        label: stringField(a.label),
+        recipient_name: stringField(a.recipient_name),
+        phone: stringField(a.phone),
+        gst_no: stringField(a.gst_no),
+        address_line_1: stringField(a.address_line_1),
+        address_line_2: stringField(a.address_line_2),
+        city: stringField(a.city),
+        district: stringField(a.district),
+        state: stringField(a.state),
+        pincode: stringField(a.pincode),
+        country: stringField(a.country) || "India",
+        is_default: a.is_default === true,
+      }))
       : [],
   };
 }
@@ -274,14 +285,15 @@ export function PartyDetailModal({
   const filledContactCount = sanitizePartyContacts(form.contacts).length;
 
   const syncGeoToBilling = useCallback(
-    (names: { country?: string; state?: string; city?: string }) => {
+    (names: { country?: string; state?: string; district?: string; city?: string }) => {
       setForm((f) => ({
         ...f,
         billing_address: {
           ...f.billing_address,
-          ...(names.country !== undefined ? { country: names.country || f.billing_address.country } : {}),
-          ...(names.state !== undefined ? { state: names.state || f.billing_address.state } : {}),
-          ...(names.city !== undefined ? { city: names.city || f.billing_address.city } : {}),
+          ...(names.country !== undefined ? { country: names.country } : {}),
+          ...(names.state !== undefined ? { state: names.state } : {}),
+          ...(names.district !== undefined ? { district: names.district } : {}),
+          ...(names.city !== undefined ? { city: names.city } : {}),
         },
       }));
     },
@@ -356,6 +368,7 @@ export function PartyDetailModal({
       email: contacts[0]?.email ?? "",
       country_id: form.country_id || null,
       state_id: form.state_id || null,
+      district_id: form.district_id || null,
       city_id: form.city_id || null,
       zone_id: form.zone_id || null,
       sra_from_date: form.sra ? (form.sra_from_date || null) : null,
@@ -393,6 +406,9 @@ export function PartyDetailModal({
         }
         if (!valsEqual(form.state_id || null, pObj.state_id ? String(pObj.state_id) : null)) {
           patch.state_id = form.state_id || null;
+        }
+        if (!valsEqual(form.district_id || null, pObj.district_id ? String(pObj.district_id) : null)) {
+          patch.district_id = form.district_id || null;
         }
         if (!valsEqual(form.city_id || null, pObj.city_id ? String(pObj.city_id) : null)) {
           patch.city_id = form.city_id || null;
@@ -466,841 +482,848 @@ export function PartyDetailModal({
 
   return (
     <LargeModalPortal>
-    <div
-      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]"
-      role="presentation"
-      onClick={() => !isSaving && onClose()}
-    >
       <div
-        role="dialog"
-        aria-modal="true"
-        className="flex max-h-[min(90dvh,750px)] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-xl dark:border-white/10 dark:bg-slate-900"
-        onClick={(e) => e.stopPropagation()}
+        className="fixed inset-0 z-[100] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]"
+        role="presentation"
+        onClick={() => !isSaving && onClose()}
       >
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-200/90 px-5 py-4 dark:border-white/10">
-          <div>
-            {portalHome ? (
-              <span className="mb-1 inline-flex rounded bg-slate-900 px-2 py-0.5 text-2xs font-bold uppercase tracking-widest text-white dark:bg-white dark:text-slate-900">
-                {portalName}
-              </span>
-            ) : null}
-            <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-50">
-              {create
-                ? isDuplicating
-                  ? isFetching
-                    ? "Loading…"
-                    : "Duplicate Party"
-                  : "Add Party"
-                : isFetching
-                  ? "Loading Details..."
-                  : form.party_name || "Party Detail"}
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              {create
-                ? isDuplicating
-                  ? "Review the copied details, then save as a new party"
-                  : "Create customer or supplier profile"
-                : "View or edit contact and location records"}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isSaving}
-            className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 disabled:opacity-50 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-slate-100"
-            aria-label="Close"
-          >
-            ✕
-          </button>
-        </div>
-
-        {/* Tabs */}
-        <div className="flex border-b border-slate-200/90 px-5 dark:border-white/10">
-          <button
-            type="button"
-            onClick={() => setActiveTab("details")}
-            className={`border-b-2 px-4 py-2.5 text-sm font-semibold transition ${
-              activeTab === "details"
-                ? "border-blue-600 text-blue-600 dark:border-blue-500 dark:text-blue-500"
-                : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
-            }`}
-          >
-            Basic Info & Licenses
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("contacts")}
-            className={`border-b-2 px-4 py-2.5 text-sm font-semibold transition ${
-              activeTab === "contacts"
-                ? "border-blue-600 text-blue-600 dark:border-blue-500 dark:text-blue-500"
-                : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
-            }`}
-          >
-            Contacts
-            {filledContactCount > 0 ? (
-              <span className="ml-1 rounded-full bg-slate-100 px-1.5 py-0.5 text-2xs font-bold text-slate-600 dark:bg-white/10 dark:text-slate-300">
-                {filledContactCount}
-              </span>
-            ) : null}
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab("address")}
-            className={`border-b-2 px-4 py-2.5 text-sm font-semibold transition ${
-              activeTab === "address"
-                ? "border-blue-600 text-blue-600 dark:border-blue-500 dark:text-blue-500"
-                : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
-            }`}
-          >
-            Addresses
-          </button>
-        </div>
-
-        {/* Content */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-6 min-h-0">
-          {isFetching && !create ? (
-            <p className="text-sm text-slate-500 dark:text-slate-400">Loading profile data...</p>
-          ) : activeTab === "contacts" ? (
-            <div className="space-y-4">
-              <p className="text-xs text-slate-500 dark:text-slate-400">
-                Add department contacts with phone, email, and alternate numbers. The first contact is used as the primary contact across the directory.
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="flex max-h-[min(90dvh,750px)] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-xl dark:border-white/10 dark:bg-slate-900"
+          onClick={(e) => e.stopPropagation()}
+        >
+          {/* Header */}
+          <div className="flex items-center justify-between border-b border-slate-200/90 px-5 py-4 dark:border-white/10">
+            <div>
+              {portalHome ? (
+                <span className="mb-1 inline-flex rounded bg-slate-900 px-2 py-0.5 text-2xs font-bold uppercase tracking-widest text-white dark:bg-white dark:text-slate-900">
+                  {portalName}
+                </span>
+              ) : null}
+              <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-50">
+                {create
+                  ? isDuplicating
+                    ? isFetching
+                      ? "Loading…"
+                      : "Duplicate Party"
+                    : "Add Party"
+                  : isFetching
+                    ? "Loading Details..."
+                    : form.party_name || "Party Detail"}
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                {create
+                  ? isDuplicating
+                    ? "Review the copied details, then save as a new party"
+                    : "Create customer or supplier profile"
+                  : "View or edit contact and location records"}
               </p>
-              <PartyContactsEditor
-                contacts={form.contacts}
-                onChange={(contacts) => setForm((f) => ({ ...f, contacts }))}
-                disabled={isSaving}
-              />
             </div>
-          ) : activeTab === "details" ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-1 md:col-span-2">
-                <label className={labelClass}>Party Name *</label>
-                <input
-                  type="text"
-                  className={inputClass}
-                  placeholder="e.g. Apollo Pharmacy / Cipla Ltd"
-                  value={form.party_name}
-                  onChange={(e) => setForm((f) => ({ ...f, party_name: e.target.value }))}
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isSaving}
+              className="rounded-lg p-1.5 text-slate-500 transition hover:bg-slate-100 hover:text-slate-800 disabled:opacity-50 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-slate-100"
+              aria-label="Close"
+            >
+              ✕
+            </button>
+          </div>
+
+          {/* Tabs */}
+          <div className="flex border-b border-slate-200/90 px-5 dark:border-white/10">
+            <button
+              type="button"
+              onClick={() => setActiveTab("details")}
+              className={`border-b-2 px-4 py-2.5 text-sm font-semibold transition ${activeTab === "details"
+                ? "border-blue-600 text-blue-600 dark:border-blue-500 dark:text-blue-500"
+                : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                }`}
+            >
+              Basic Info & Licenses
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("contacts")}
+              className={`border-b-2 px-4 py-2.5 text-sm font-semibold transition ${activeTab === "contacts"
+                ? "border-blue-600 text-blue-600 dark:border-blue-500 dark:text-blue-500"
+                : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                }`}
+            >
+              Contacts
+              {filledContactCount > 0 ? (
+                <span className="ml-1 rounded-full bg-slate-100 px-1.5 py-0.5 text-2xs font-bold text-slate-600 dark:bg-white/10 dark:text-slate-300">
+                  {filledContactCount}
+                </span>
+              ) : null}
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("address")}
+              className={`border-b-2 px-4 py-2.5 text-sm font-semibold transition ${activeTab === "address"
+                ? "border-blue-600 text-blue-600 dark:border-blue-500 dark:text-blue-500"
+                : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                }`}
+            >
+              Addresses
+            </button>
+          </div>
+
+          {/* Content */}
+          <div className="flex-1 overflow-y-auto p-5 space-y-6 min-h-0">
+            {isFetching && !create ? (
+              <p className="text-sm text-slate-500 dark:text-slate-400">Loading profile data...</p>
+            ) : activeTab === "contacts" ? (
+              <div className="space-y-4">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Add department contacts with phone, email, and alternate numbers. The first contact is used as the primary contact across the directory.
+                </p>
+                <PartyContactsEditor
+                  contacts={form.contacts}
+                  onChange={(contacts) => setForm((f) => ({ ...f, contacts }))}
                   disabled={isSaving}
                 />
               </div>
-
-              <div className="space-y-1">
-                <label className={labelClass}>Party Type</label>
-                <select
-                  className={inputClass}
-                  value={form.party_type}
-                  onChange={(e) => setForm((f) => ({ ...f, party_type: e.target.value as any }))}
-                  disabled={isSaving}
-                >
-                  <option value="customer">Customer (Hospital / Retailer)</option>
-                  <option value="supplier">Supplier (Distributor / Manufacturer)</option>
-                  <option value="both">Both (Customer & Supplier)</option>
-                  <option value="leads">Leads</option>
-                  <option value="quotation">Quotation</option>
-                  <option value="visits">Visits</option>
-                </select>
-              </div>
-
-              <div className="space-y-1">
-                <label className={labelClass}>GSTIN</label>
-                <input
-                  type="text"
-                  className={`${inputClass} uppercase`}
-                  placeholder="e.g. 07AAAAA1111A1Z1"
-                  value={form.gst_no}
-                  onChange={(e) => setForm((f) => ({ ...f, gst_no: e.target.value.toUpperCase() }))}
-                  disabled={isSaving}
-                />
-              </div>
-
-              <div className="space-y-1">
-                <label className={labelClass}>Drug License No</label>
-                <input
-                  type="text"
-                  className={inputClass}
-                  placeholder="e.g. DL-12345/6789"
-                  value={form.drug_license_no}
-                  onChange={(e) => setForm((f) => ({ ...f, drug_license_no: e.target.value }))}
-                  disabled={isSaving}
-                />
-              </div>
-
-              <PartyGeoFields
-                value={{
-                  country_id: form.country_id,
-                  state_id: form.state_id,
-                  city_id: form.city_id,
-                  state: form.state,
-                  district: form.district,
-                }}
-                onChange={(geo) =>
-                  setForm((f) => ({
-                    ...f,
-                    country_id: geo.country_id,
-                    state_id: geo.state_id,
-                    city_id: geo.city_id,
-                    state: geo.state,
-                    district: geo.district ?? f.district,
-                  }))
-                }
-                onSyncAddressNames={syncGeoToBilling}
-                inputClass={inputClass}
-                labelClass={labelClass}
-                disabled={isSaving}
-              />
-
-              <PartyZoneField
-                zoneId={form.zone_id}
-                onChange={(zone_id) => setForm((f) => ({ ...f, zone_id }))}
-                inputClass={inputClass}
-                labelClass={labelClass}
-                disabled={isSaving}
-              />
-
-              <div className="space-y-1">
-                <label className={labelClass}>Payment Terms (Days / Type)</label>
-                <input
-                  type="text"
-                  className={inputClass}
-                  placeholder="e.g. Net 30, Cash on Delivery"
-                  value={form.payment_terms}
-                  onChange={(e) => setForm((f) => ({ ...f, payment_terms: e.target.value }))}
-                  disabled={isSaving}
-                />
-              </div>
-
-              <div className="flex flex-wrap items-center gap-6 mt-7 md:col-span-2">
-                <div className="flex items-center gap-2">
+            ) : activeTab === "details" ? (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="space-y-1 md:col-span-2">
+                  <label className={labelClass}>Party Name *</label>
                   <input
-                    type="checkbox"
-                    id="party-active"
-                    className="h-4 w-4 rounded border-slate-300 bg-white text-blue-600 focus:ring-blue-500 dark:border-white/10 dark:bg-slate-950 cursor-pointer"
-                    checked={form.is_active}
-                    onChange={(e) => setForm((f) => ({ ...f, is_active: e.target.checked }))}
-                    disabled={isSaving}
-                  />
-                  <label htmlFor="party-active" className="text-sm font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
-                    Is Active Profile
-                  </label>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    id="party-featured"
-                    className="h-4 w-4 rounded border-slate-300 bg-white text-blue-600 focus:ring-blue-500 dark:border-white/10 dark:bg-slate-950 cursor-pointer"
-                    checked={form.is_featured}
-                    onChange={(e) => setForm((f) => ({ ...f, is_featured: e.target.checked }))}
-                    disabled={isSaving}
-                  />
-                  <label htmlFor="party-featured" className="text-sm font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
-                    Featured Party
-                  </label>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    id="party-sra"
-                    className="h-4 w-4 rounded border-slate-300 bg-white text-blue-600 focus:ring-blue-500 dark:border-white/10 dark:bg-slate-950 cursor-pointer"
-                    checked={form.sra}
-                    onChange={(e) => setForm((f) => ({ ...f, sra: e.target.checked }))}
-                    disabled={isSaving}
-                  />
-                  <label htmlFor="party-sra" className="text-sm font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
-                    SRA (Special Rate Approval)
-                  </label>
-                </div>
-              </div>
-
-              {form.sra && (
-                <div className="grid grid-cols-2 gap-4 w-full md:col-span-2 pt-3 border-t border-slate-100 dark:border-white/5">
-                  <div className="space-y-1">
-                    <label className={labelClass}>SRA From Date</label>
-                    <input
-                      type="date"
-                      className={inputClass}
-                      value={form.sra_from_date}
-                      onChange={(e) => setForm((f) => ({ ...f, sra_from_date: e.target.value }))}
-                      disabled={isSaving}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className={labelClass}>SRA To Date</label>
-                    <input
-                      type="date"
-                      className={inputClass}
-                      value={form.sra_to_date}
-                      onChange={(e) => setForm((f) => ({ ...f, sra_to_date: e.target.value }))}
-                      disabled={isSaving}
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-          ) : (
-            <div className="space-y-6">
-              <div className="space-y-4 rounded-xl border border-slate-200/90 p-4 dark:border-white/10 dark:bg-slate-950/20">
-                <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">Geography</h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <PartyGeoFields
-                    value={{
-                      country_id: form.country_id,
-                      state_id: form.state_id,
-                      city_id: form.city_id,
-                      state: form.state,
-                      district: form.district,
-                    }}
-                    onChange={(geo) =>
-                      setForm((f) => ({
-                        ...f,
-                        country_id: geo.country_id,
-                        state_id: geo.state_id,
-                        city_id: geo.city_id,
-                        state: geo.state,
-                        district: geo.district ?? f.district,
-                      }))
-                    }
-                    onSyncAddressNames={(names) => {
-                      setForm((f) => ({
-                        ...f,
-                        billing_address: {
-                          ...f.billing_address,
-                          ...(names.country !== undefined ? { country: names.country || f.billing_address.country } : {}),
-                          ...(names.state !== undefined ? { state: names.state || f.billing_address.state } : {}),
-                          ...(names.city !== undefined ? { city: names.city || f.billing_address.city } : {}),
-                        },
-                        shipping_address: {
-                          ...f.shipping_address,
-                          ...(names.country !== undefined ? { country: names.country || f.shipping_address.country } : {}),
-                          ...(names.state !== undefined ? { state: names.state || f.shipping_address.state } : {}),
-                          ...(names.city !== undefined ? { city: names.city || f.shipping_address.city } : {}),
-                        },
-                      }));
-                    }}
-                    inputClass={inputClass}
-                    labelClass={labelClass}
-                    disabled={isSaving}
-                  />
-                  <PartyZoneField
-                    zoneId={form.zone_id}
-                    onChange={(zone_id) => setForm((f) => ({ ...f, zone_id }))}
-                    inputClass={inputClass}
-                    labelClass={labelClass}
+                    type="text"
+                    className={inputClass}
+                    placeholder="e.g. Apollo Pharmacy / Cipla Ltd"
+                    value={form.party_name}
+                    onChange={(e) => setForm((f) => ({ ...f, party_name: e.target.value }))}
                     disabled={isSaving}
                   />
                 </div>
-              </div>
-              {/* Billing address */}
-              <div className="space-y-4 rounded-xl border border-slate-200/90 p-4 dark:border-white/10 dark:bg-slate-950/20">
-                <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">Billing Address</h3>
-                <p className="text-2xs text-slate-500">City, state, and country follow geography selections above.</p>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="space-y-1 md:col-span-2">
-                    <label className={labelClass}>Address Line 1</label>
-                    <input
-                      type="text"
-                      className={inputClass}
-                      value={form.billing_address.address_line_1}
-                      onChange={(e) =>
-                        setForm((f) => ({
-                          ...f,
-                          billing_address: { ...f.billing_address, address_line_1: e.target.value },
-                        }))
-                      }
-                      disabled={isSaving}
-                    />
-                  </div>
-                  <div className="space-y-1 md:col-span-2">
-                    <label className={labelClass}>Address Line 2</label>
-                    <input
-                      type="text"
-                      className={inputClass}
-                      value={form.billing_address.address_line_2}
-                      onChange={(e) =>
-                        setForm((f) => ({
-                          ...f,
-                          billing_address: { ...f.billing_address, address_line_2: e.target.value },
-                        }))
-                      }
-                      disabled={isSaving}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className={labelClass}>City</label>
-                    <input type="text" className={inputClass} value={form.billing_address.city} readOnly disabled />
-                  </div>
-                  <div className="space-y-1">
-                    <label className={labelClass}>State</label>
-                    <input type="text" className={inputClass} value={form.billing_address.state} readOnly disabled />
-                  </div>
-                  <div className="space-y-1">
-                    <label className={labelClass}>Pincode</label>
-                    <input
-                      type="text"
-                      className={inputClass}
-                      value={form.billing_address.pincode}
-                      onChange={(e) =>
-                        setForm((f) => ({
-                          ...f,
-                          billing_address: { ...f.billing_address, pincode: e.target.value },
-                        }))
-                      }
-                      disabled={isSaving}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className={labelClass}>Country</label>
-                    <input type="text" className={inputClass} value={form.billing_address.country} readOnly disabled />
-                  </div>
-                </div>
-              </div>
 
-              {/* Action trigger copy */}
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={copyBillingToShipping}
-                  className="rounded bg-blue-50/50 border border-blue-200 text-blue-700 px-3 py-1.5 text-xs font-semibold hover:bg-blue-50 dark:bg-blue-950/20 dark:border-blue-900/30 dark:text-blue-400"
-                >
-                  Copy to Shipping Address ↓
-                </button>
-              </div>
-
-              {/* Shipping address */}
-              <div className="space-y-4 rounded-xl border border-slate-200/90 p-4 dark:border-white/10 dark:bg-slate-950/20">
-                <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">Shipping Address</h3>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="space-y-1 md:col-span-2">
-                    <label className={labelClass}>Address Line 1</label>
-                    <input
-                      type="text"
-                      className={inputClass}
-                      value={form.shipping_address.address_line_1}
-                      onChange={(e) =>
-                        setForm((f) => ({
-                          ...f,
-                          shipping_address: { ...f.shipping_address, address_line_1: e.target.value },
-                        }))
-                      }
-                      disabled={isSaving}
-                    />
-                  </div>
-                  <div className="space-y-1 md:col-span-2">
-                    <label className={labelClass}>Address Line 2</label>
-                    <input
-                      type="text"
-                      className={inputClass}
-                      value={form.shipping_address.address_line_2}
-                      onChange={(e) =>
-                        setForm((f) => ({
-                          ...f,
-                          shipping_address: { ...f.shipping_address, address_line_2: e.target.value },
-                        }))
-                      }
-                      disabled={isSaving}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className={labelClass}>City</label>
-                    <input
-                      type="text"
-                      className={inputClass}
-                      value={form.shipping_address.city}
-                      onChange={(e) =>
-                        setForm((f) => ({
-                          ...f,
-                          shipping_address: { ...f.shipping_address, city: e.target.value },
-                        }))
-                      }
-                      disabled={isSaving}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className={labelClass}>State</label>
-                    <input
-                      type="text"
-                      className={inputClass}
-                      value={form.shipping_address.state}
-                      onChange={(e) =>
-                        setForm((f) => ({
-                          ...f,
-                          shipping_address: { ...f.shipping_address, state: e.target.value },
-                        }))
-                      }
-                      disabled={isSaving}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className={labelClass}>Pincode</label>
-                    <input
-                      type="text"
-                      className={inputClass}
-                      value={form.shipping_address.pincode}
-                      onChange={(e) =>
-                        setForm((f) => ({
-                          ...f,
-                          shipping_address: { ...f.shipping_address, pincode: e.target.value },
-                        }))
-                      }
-                      disabled={isSaving}
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <label className={labelClass}>Country</label>
-                    <input
-                      type="text"
-                      className={inputClass}
-                      value={form.shipping_address.country}
-                      onChange={(e) =>
-                        setForm((f) => ({
-                          ...f,
-                          shipping_address: { ...f.shipping_address, country: e.target.value },
-                        }))
-                      }
-                      disabled={isSaving}
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Multiple Delivery Locations / Warehouses */}
-              <div className="space-y-4 rounded-xl border border-slate-200/90 p-4 dark:border-white/10 dark:bg-slate-950/20">
-                <div className="flex items-center justify-between border-b border-slate-200/80 pb-2 dark:border-white/10">
-                  <div>
-                    <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                      <MapPin className="h-4 w-4 text-blue-500" />
-                      Additional Delivery Locations / Warehouses ({form.shipping_addresses.length})
-                    </h3>
-                    <p className="text-2xs text-slate-500 dark:text-slate-400">
-                      Save branch clinics, warehouses, and drop points to select quickly on orders.
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setForm((f) => ({
-                        ...f,
-                        shipping_addresses: [
-                          ...f.shipping_addresses,
-                          {
-                            label: `Location #${f.shipping_addresses.length + 1}`,
-                            recipient_name: "",
-                            phone: "",
-                            gst_no: "",
-                            address_line_1: "",
-                            address_line_2: "",
-                            city: "",
-                            state: "",
-                            pincode: "",
-                            country: "India",
-                            is_default: f.shipping_addresses.length === 0,
-                          },
-                        ],
-                      }));
-                    }}
+                <div className="space-y-1">
+                  <label className={labelClass}>Party Type</label>
+                  <select
+                    className={inputClass}
+                    value={form.party_type}
+                    onChange={(e) => setForm((f) => ({ ...f, party_type: e.target.value as any }))}
                     disabled={isSaving}
-                    className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300 transition cursor-pointer"
                   >
-                    <Plus className="h-3.5 w-3.5" />
-                    <span>Add Delivery Location</span>
-                  </button>
+                    <option value="customer">Customer (Hospital / Retailer)</option>
+                    <option value="supplier">Supplier (Distributor / Manufacturer)</option>
+                    <option value="both">Both (Customer & Supplier)</option>
+                    <option value="leads">Leads</option>
+                    <option value="quotation">Quotation</option>
+                    <option value="visits">Visits</option>
+                  </select>
                 </div>
 
-                {form.shipping_addresses.length === 0 ? (
-                  <div className="rounded-lg border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500 dark:border-white/10 dark:text-slate-400">
-                    No additional delivery locations configured yet. Click above to add warehouses, branch offices, or clinics.
+                <div className="space-y-1">
+                  <label className={labelClass}>GSTIN</label>
+                  <input
+                    type="text"
+                    className={`${inputClass} uppercase`}
+                    placeholder="e.g. 07AAAAA1111A1Z1"
+                    value={form.gst_no}
+                    onChange={(e) => setForm((f) => ({ ...f, gst_no: e.target.value.toUpperCase() }))}
+                    disabled={isSaving}
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <label className={labelClass}>Drug License No</label>
+                  <input
+                    type="text"
+                    className={inputClass}
+                    placeholder="e.g. DL-12345/6789"
+                    value={form.drug_license_no}
+                    onChange={(e) => setForm((f) => ({ ...f, drug_license_no: e.target.value }))}
+                    disabled={isSaving}
+                  />
+                </div>
+
+                <PartyGeoFields
+                  value={{
+                    country_id: form.country_id,
+                    state_id: form.state_id,
+                    district_id: form.district_id,
+                    city_id: form.city_id,
+                    state: form.state,
+                    district: form.district,
+                  }}
+                  onChange={(geo) =>
+                    setForm((f) => ({
+                      ...f,
+                      country_id: geo.country_id,
+                      state_id: geo.state_id,
+                      district_id: geo.district_id ?? "",
+                      city_id: geo.city_id,
+                      state: geo.state,
+                      district: geo.district ?? "",
+                    }))
+                  }
+                  onSyncAddressNames={syncGeoToBilling}
+                  inputClass={inputClass}
+                  labelClass={labelClass}
+                  disabled={isSaving}
+                />
+
+                <PartyZoneField
+                  zoneId={form.zone_id}
+                  onChange={(zone_id) => setForm((f) => ({ ...f, zone_id }))}
+                  inputClass={inputClass}
+                  labelClass={labelClass}
+                  disabled={isSaving}
+                />
+
+                <div className="space-y-1">
+                  <label className={labelClass}>Payment Terms (Days / Type)</label>
+                  <input
+                    type="text"
+                    className={inputClass}
+                    placeholder="e.g. Net 30, Cash on Delivery"
+                    value={form.payment_terms}
+                    onChange={(e) => setForm((f) => ({ ...f, payment_terms: e.target.value }))}
+                    disabled={isSaving}
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center gap-6 mt-7 md:col-span-2">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      id="party-active"
+                      className="h-4 w-4 rounded border-slate-300 bg-white text-blue-600 focus:ring-blue-500 dark:border-white/10 dark:bg-slate-950 cursor-pointer"
+                      checked={form.is_active}
+                      onChange={(e) => setForm((f) => ({ ...f, is_active: e.target.checked }))}
+                      disabled={isSaving}
+                    />
+                    <label htmlFor="party-active" className="text-sm font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
+                      Is Active Profile
+                    </label>
                   </div>
-                ) : (
-                  <div className="space-y-4">
-                    {form.shipping_addresses.map((loc, idx) => (
-                      <div
-                        key={idx}
-                        className="rounded-xl border border-slate-200/80 bg-white p-4 dark:border-white/10 dark:bg-slate-900/50 space-y-3"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5 dark:border-white/5">
-                          <div className="flex items-center gap-2 flex-1 max-w-sm">
-                            <input
-                              type="text"
-                              placeholder="Location Label (e.g. South Delhi Clinic)"
-                              className={`${inputClass} font-semibold text-xs`}
-                              value={loc.label || ""}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setForm((f) => {
-                                  const updated = [...f.shipping_addresses];
-                                  updated[idx] = { ...updated[idx], label: val };
-                                  return { ...f, shipping_addresses: updated };
-                                });
-                              }}
-                              disabled={isSaving}
-                            />
-                          </div>
 
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setForm((f) => {
-                                  const updated = f.shipping_addresses.map((item, i) => ({
-                                    ...item,
-                                    is_default: i === idx,
-                                  }));
-                                  return {
-                                    ...f,
-                                    shipping_addresses: updated,
-                                    shipping_address: {
-                                      address_line_1: loc.address_line_1 || "",
-                                      address_line_2: loc.address_line_2 || "",
-                                      city: loc.city || "",
-                                      state: loc.state || "",
-                                      pincode: loc.pincode || "",
-                                      country: loc.country || "India",
-                                    },
-                                  };
-                                });
-                                toast.success(`Set "${loc.label || `Location #${idx + 1}`}" as primary shipping address`);
-                              }}
-                              className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-2xs font-semibold transition cursor-pointer ${
-                                loc.is_default
-                                  ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
-                                  : "border border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-white/10 dark:text-slate-400 dark:hover:bg-white/5"
-                              }`}
-                            >
-                              <Star className={`h-3 w-3 ${loc.is_default ? "fill-amber-500 text-amber-500" : ""}`} />
-                              <span>{loc.is_default ? "Default Location" : "Set as Default"}</span>
-                            </button>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      id="party-featured"
+                      className="h-4 w-4 rounded border-slate-300 bg-white text-blue-600 focus:ring-blue-500 dark:border-white/10 dark:bg-slate-950 cursor-pointer"
+                      checked={form.is_featured}
+                      onChange={(e) => setForm((f) => ({ ...f, is_featured: e.target.checked }))}
+                      disabled={isSaving}
+                    />
+                    <label htmlFor="party-featured" className="text-sm font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
+                      Featured Party
+                    </label>
+                  </div>
 
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setForm((f) => ({
-                                  ...f,
-                                  shipping_addresses: f.shipping_addresses.filter((_, i) => i !== idx),
-                                }));
-                              }}
-                              disabled={isSaving}
-                              className="rounded-md p-1 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition cursor-pointer"
-                              title="Delete location"
-                            >
-                              <Trash2 className="h-4 w-4" />
-                            </button>
-                          </div>
-                        </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      id="party-sra"
+                      className="h-4 w-4 rounded border-slate-300 bg-white text-blue-600 focus:ring-blue-500 dark:border-white/10 dark:bg-slate-950 cursor-pointer"
+                      checked={form.sra}
+                      onChange={(e) => setForm((f) => ({ ...f, sra: e.target.checked }))}
+                      disabled={isSaving}
+                    />
+                    <label htmlFor="party-sra" className="text-sm font-semibold text-slate-800 dark:text-slate-200 cursor-pointer">
+                      SRA (Special Rate Approval)
+                    </label>
+                  </div>
+                </div>
 
-                        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                          <div className="space-y-1">
-                            <label className={labelClass}>Contact Person</label>
-                            <input
-                              type="text"
-                              placeholder="Name"
-                              className={inputClass}
-                              value={loc.recipient_name || ""}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setForm((f) => {
-                                  const updated = [...f.shipping_addresses];
-                                  updated[idx] = { ...updated[idx], recipient_name: val };
-                                  return { ...f, shipping_addresses: updated };
-                                });
-                              }}
-                              disabled={isSaving}
-                            />
-                          </div>
-
-                          <div className="space-y-1">
-                            <label className={labelClass}>Contact Phone</label>
-                            <input
-                              type="text"
-                              placeholder="Mobile"
-                              className={inputClass}
-                              value={loc.phone || ""}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setForm((f) => {
-                                  const updated = [...f.shipping_addresses];
-                                  updated[idx] = { ...updated[idx], phone: val };
-                                  return { ...f, shipping_addresses: updated };
-                                });
-                              }}
-                              disabled={isSaving}
-                            />
-                          </div>
-
-                          <div className="space-y-1">
-                            <label className={labelClass}>State-Specific GSTIN</label>
-                            <input
-                              type="text"
-                              placeholder="e.g. 27ABCDE1234F1Z5"
-                              className={`${inputClass} font-mono uppercase`}
-                              value={loc.gst_no || ""}
-                              onChange={(e) => {
-                                const val = e.target.value.toUpperCase();
-                                setForm((f) => {
-                                  const updated = [...f.shipping_addresses];
-                                  updated[idx] = { ...updated[idx], gst_no: val };
-                                  return { ...f, shipping_addresses: updated };
-                                });
-                              }}
-                              disabled={isSaving}
-                            />
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                          <div className="space-y-1 md:col-span-2">
-                            <label className={labelClass}>Address Line 1</label>
-                            <input
-                              type="text"
-                              placeholder="Street / Building / Plot"
-                              className={inputClass}
-                              value={loc.address_line_1 || ""}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setForm((f) => {
-                                  const updated = [...f.shipping_addresses];
-                                  updated[idx] = { ...updated[idx], address_line_1: val };
-                                  return { ...f, shipping_addresses: updated };
-                                });
-                              }}
-                              disabled={isSaving}
-                            />
-                          </div>
-
-                          <div className="space-y-1 md:col-span-2">
-                            <label className={labelClass}>Address Line 2</label>
-                            <input
-                              type="text"
-                              placeholder="Area / Landmark"
-                              className={inputClass}
-                              value={loc.address_line_2 || ""}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setForm((f) => {
-                                  const updated = [...f.shipping_addresses];
-                                  updated[idx] = { ...updated[idx], address_line_2: val };
-                                  return { ...f, shipping_addresses: updated };
-                                });
-                              }}
-                              disabled={isSaving}
-                            />
-                          </div>
-
-                          <div className="space-y-1">
-                            <label className={labelClass}>City</label>
-                            <input
-                              type="text"
-                              placeholder="City"
-                              className={inputClass}
-                              value={loc.city || ""}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setForm((f) => {
-                                  const updated = [...f.shipping_addresses];
-                                  updated[idx] = { ...updated[idx], city: val };
-                                  return { ...f, shipping_addresses: updated };
-                                });
-                              }}
-                              disabled={isSaving}
-                            />
-                          </div>
-
-                          <div className="space-y-1">
-                            <label className={labelClass}>State</label>
-                            <input
-                              type="text"
-                              placeholder="State"
-                              className={inputClass}
-                              value={loc.state || ""}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setForm((f) => {
-                                  const updated = [...f.shipping_addresses];
-                                  updated[idx] = { ...updated[idx], state: val };
-                                  return { ...f, shipping_addresses: updated };
-                                });
-                              }}
-                              disabled={isSaving}
-                            />
-                          </div>
-
-                          <div className="space-y-1">
-                            <label className={labelClass}>Pincode</label>
-                            <input
-                              type="text"
-                              placeholder="Pincode"
-                              className={inputClass}
-                              value={loc.pincode || ""}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setForm((f) => {
-                                  const updated = [...f.shipping_addresses];
-                                  updated[idx] = { ...updated[idx], pincode: val };
-                                  return { ...f, shipping_addresses: updated };
-                                });
-                              }}
-                              disabled={isSaving}
-                            />
-                          </div>
-
-                          <div className="space-y-1">
-                            <label className={labelClass}>Country</label>
-                            <input
-                              type="text"
-                              placeholder="Country"
-                              className={inputClass}
-                              value={loc.country || "India"}
-                              onChange={(e) => {
-                                const val = e.target.value;
-                                setForm((f) => {
-                                  const updated = [...f.shipping_addresses];
-                                  updated[idx] = { ...updated[idx], country: val };
-                                  return { ...f, shipping_addresses: updated };
-                                });
-                              }}
-                              disabled={isSaving}
-                            />
-                          </div>
-                        </div>
-                      </div>
-                    ))}
+                {form.sra && (
+                  <div className="grid grid-cols-2 gap-4 w-full md:col-span-2 pt-3 border-t border-slate-100 dark:border-white/5">
+                    <div className="space-y-1">
+                      <label className={labelClass}>SRA From Date</label>
+                      <input
+                        type="date"
+                        className={inputClass}
+                        value={form.sra_from_date}
+                        onChange={(e) => setForm((f) => ({ ...f, sra_from_date: e.target.value }))}
+                        disabled={isSaving}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className={labelClass}>SRA To Date</label>
+                      <input
+                        type="date"
+                        className={inputClass}
+                        value={form.sra_to_date}
+                        onChange={(e) => setForm((f) => ({ ...f, sra_to_date: e.target.value }))}
+                        disabled={isSaving}
+                      />
+                    </div>
                   </div>
                 )}
               </div>
-            </div>
-          )}
-        </div>
+            ) : (
+              <div className="space-y-6">
+                <div className="space-y-4 rounded-xl border border-slate-200/90 p-4 dark:border-white/10 dark:bg-slate-950/20">
+                  <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">Geography</h3>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <PartyGeoFields
+                      value={{
+                        country_id: form.country_id,
+                        state_id: form.state_id,
+                        district_id: form.district_id,
+                        city_id: form.city_id,
+                        state: form.state,
+                        district: form.district,
+                      }}
+                      onChange={(geo) =>
+                        setForm((f) => ({
+                          ...f,
+                          country_id: geo.country_id,
+                          state_id: geo.state_id,
+                          district_id: geo.district_id ?? "",
+                          city_id: geo.city_id,
+                          state: geo.state,
+                          district: geo.district ?? "",
+                        }))
+                      }
+                      onSyncAddressNames={(names) => {
+                        setForm((f) => ({
+                          ...f,
+                          billing_address: {
+                            ...f.billing_address,
+                            ...(names.country !== undefined ? { country: names.country } : {}),
+                            ...(names.state !== undefined ? { state: names.state } : {}),
+                            ...(names.district !== undefined ? { district: names.district } : {}),
+                            ...(names.city !== undefined ? { city: names.city } : {}),
+                          },
+                          shipping_address: {
+                            ...f.shipping_address,
+                            ...(names.country !== undefined ? { country: names.country } : {}),
+                            ...(names.state !== undefined ? { state: names.state } : {}),
+                            ...(names.district !== undefined ? { district: names.district } : {}),
+                            ...(names.city !== undefined ? { city: names.city } : {}),
+                          },
+                        }));
+                      }}
+                      inputClass={inputClass}
+                      labelClass={labelClass}
+                      disabled={isSaving}
+                    />
+                    <PartyZoneField
+                      zoneId={form.zone_id}
+                      onChange={(zone_id) => setForm((f) => ({ ...f, zone_id }))}
+                      inputClass={inputClass}
+                      labelClass={labelClass}
+                      disabled={isSaving}
+                    />
+                  </div>
+                </div>
+                {/* Billing address */}
+                <div className="space-y-4 rounded-xl border border-slate-200/90 p-4 dark:border-white/10 dark:bg-slate-950/20">
+                  <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">Billing Address</h3>
+                  <p className="text-2xs text-slate-500">City/town, district, state, and country follow geography selections above.</p>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-1 md:col-span-2">
+                      <label className={labelClass}>Address Line 1</label>
+                      <input
+                        type="text"
+                        className={inputClass}
+                        value={form.billing_address.address_line_1}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            billing_address: { ...f.billing_address, address_line_1: e.target.value },
+                          }))
+                        }
+                        disabled={isSaving}
+                      />
+                    </div>
+                    <div className="space-y-1 md:col-span-2">
+                      <label className={labelClass}>Address Line 2</label>
+                      <input
+                        type="text"
+                        className={inputClass}
+                        value={form.billing_address.address_line_2}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            billing_address: { ...f.billing_address, address_line_2: e.target.value },
+                          }))
+                        }
+                        disabled={isSaving}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className={labelClass}>City / Town</label>
+                      <input type="text" className={inputClass} value={form.billing_address.city} readOnly disabled />
+                    </div>
+                    <div className="space-y-1">
+                      <label className={labelClass}>District</label>
+                      <input type="text" className={inputClass} value={form.billing_address.district} readOnly disabled />
+                    </div>
+                    <div className="space-y-1">
+                      <label className={labelClass}>State</label>
+                      <input type="text" className={inputClass} value={form.billing_address.state} readOnly disabled />
+                    </div>
+                    <div className="space-y-1">
+                      <label className={labelClass}>Pincode</label>
+                      <input
+                        type="text"
+                        className={inputClass}
+                        value={form.billing_address.pincode}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            billing_address: { ...f.billing_address, pincode: e.target.value },
+                          }))
+                        }
+                        disabled={isSaving}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className={labelClass}>Country</label>
+                      <input type="text" className={inputClass} value={form.billing_address.country} readOnly disabled />
+                    </div>
+                  </div>
+                </div>
 
-        {/* Footer actions */}
-        <div className="flex justify-end gap-2 border-t border-slate-200/90 px-5 py-3.5 dark:border-white/10">
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={isSaving}
-            className={btnSecondaryClass}
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleSave()}
-            disabled={isSaving || (isDuplicating && isFetching)}
-            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50 dark:bg-blue-500 dark:hover:bg-blue-400"
-          >
-            {isSaving
-              ? "Saving..."
-              : create
-                ? isDuplicating
-                  ? "Create Duplicate"
-                  : "Add Party"
-                : "Save Changes"}
-          </button>
+                {/* Action trigger copy */}
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={copyBillingToShipping}
+                    className="rounded bg-blue-50/50 border border-blue-200 text-blue-700 px-3 py-1.5 text-xs font-semibold hover:bg-blue-50 dark:bg-blue-950/20 dark:border-blue-900/30 dark:text-blue-400"
+                  >
+                    Copy to Shipping Address ↓
+                  </button>
+                </div>
+
+                {/* Shipping address */}
+                <div className="space-y-4 rounded-xl border border-slate-200/90 p-4 dark:border-white/10 dark:bg-slate-950/20">
+                  <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200">Shipping Address</h3>
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div className="space-y-1 md:col-span-2">
+                      <label className={labelClass}>Address Line 1</label>
+                      <input
+                        type="text"
+                        className={inputClass}
+                        value={form.shipping_address.address_line_1}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            shipping_address: { ...f.shipping_address, address_line_1: e.target.value },
+                          }))
+                        }
+                        disabled={isSaving}
+                      />
+                    </div>
+                    <div className="space-y-1 md:col-span-2">
+                      <label className={labelClass}>Address Line 2</label>
+                      <input
+                        type="text"
+                        className={inputClass}
+                        value={form.shipping_address.address_line_2}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            shipping_address: { ...f.shipping_address, address_line_2: e.target.value },
+                          }))
+                        }
+                        disabled={isSaving}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className={labelClass}>City</label>
+                      <input
+                        type="text"
+                        className={inputClass}
+                        value={form.shipping_address.city}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            shipping_address: { ...f.shipping_address, city: e.target.value },
+                          }))
+                        }
+                        disabled={isSaving}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className={labelClass}>State</label>
+                      <input
+                        type="text"
+                        className={inputClass}
+                        value={form.shipping_address.state}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            shipping_address: { ...f.shipping_address, state: e.target.value },
+                          }))
+                        }
+                        disabled={isSaving}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className={labelClass}>Pincode</label>
+                      <input
+                        type="text"
+                        className={inputClass}
+                        value={form.shipping_address.pincode}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            shipping_address: { ...f.shipping_address, pincode: e.target.value },
+                          }))
+                        }
+                        disabled={isSaving}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className={labelClass}>Country</label>
+                      <input
+                        type="text"
+                        className={inputClass}
+                        value={form.shipping_address.country}
+                        onChange={(e) =>
+                          setForm((f) => ({
+                            ...f,
+                            shipping_address: { ...f.shipping_address, country: e.target.value },
+                          }))
+                        }
+                        disabled={isSaving}
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* Multiple Delivery Locations / Warehouses */}
+                <div className="space-y-4 rounded-xl border border-slate-200/90 p-4 dark:border-white/10 dark:bg-slate-950/20">
+                  <div className="flex items-center justify-between border-b border-slate-200/80 pb-2 dark:border-white/10">
+                    <div>
+                      <h3 className="text-sm font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                        <MapPin className="h-4 w-4 text-blue-500" />
+                        Additional Delivery Locations / Warehouses ({form.shipping_addresses.length})
+                      </h3>
+                      <p className="text-2xs text-slate-500 dark:text-slate-400">
+                        Save branch clinics, warehouses, and drop points to select quickly on orders.
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setForm((f) => ({
+                          ...f,
+                          shipping_addresses: [
+                            ...f.shipping_addresses,
+                            {
+                              label: `Location #${f.shipping_addresses.length + 1}`,
+                              recipient_name: "",
+                              phone: "",
+                              gst_no: "",
+                              address_line_1: "",
+                              address_line_2: "",
+                              city: "",
+                              state: "",
+                              pincode: "",
+                              country: "India",
+                              is_default: f.shipping_addresses.length === 0,
+                            },
+                          ],
+                        }));
+                      }}
+                      disabled={isSaving}
+                      className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-3 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/40 dark:text-blue-300 transition cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      <span>Add Delivery Location</span>
+                    </button>
+                  </div>
+
+                  {form.shipping_addresses.length === 0 ? (
+                    <div className="rounded-lg border border-dashed border-slate-200 p-6 text-center text-xs text-slate-500 dark:border-white/10 dark:text-slate-400">
+                      No additional delivery locations configured yet. Click above to add warehouses, branch offices, or clinics.
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      {form.shipping_addresses.map((loc, idx) => (
+                        <div
+                          key={idx}
+                          className="rounded-xl border border-slate-200/80 bg-white p-4 dark:border-white/10 dark:bg-slate-900/50 space-y-3"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-2.5 dark:border-white/5">
+                            <div className="flex items-center gap-2 flex-1 max-w-sm">
+                              <input
+                                type="text"
+                                placeholder="Location Label (e.g. South Delhi Clinic)"
+                                className={`${inputClass} font-semibold text-xs`}
+                                value={loc.label || ""}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setForm((f) => {
+                                    const updated = [...f.shipping_addresses];
+                                    updated[idx] = { ...updated[idx], label: val };
+                                    return { ...f, shipping_addresses: updated };
+                                  });
+                                }}
+                                disabled={isSaving}
+                              />
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setForm((f) => {
+                                    const updated = f.shipping_addresses.map((item, i) => ({
+                                      ...item,
+                                      is_default: i === idx,
+                                    }));
+                                    return {
+                                      ...f,
+                                      shipping_addresses: updated,
+                                      shipping_address: {
+                                        address_line_1: loc.address_line_1 || "",
+                                        address_line_2: loc.address_line_2 || "",
+                                        city: loc.city || "",
+                                        district: loc.district || "",
+                                        state: loc.state || "",
+                                        pincode: loc.pincode || "",
+                                        country: loc.country || "India",
+                                      },
+                                    };
+                                  });
+                                  toast.success(`Set "${loc.label || `Location #${idx + 1}`}" as primary shipping address`);
+                                }}
+                                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-2xs font-semibold transition cursor-pointer ${loc.is_default
+                                  ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                                  : "border border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-white/10 dark:text-slate-400 dark:hover:bg-white/5"
+                                  }`}
+                              >
+                                <Star className={`h-3 w-3 ${loc.is_default ? "fill-amber-500 text-amber-500" : ""}`} />
+                                <span>{loc.is_default ? "Default Location" : "Set as Default"}</span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setForm((f) => ({
+                                    ...f,
+                                    shipping_addresses: f.shipping_addresses.filter((_, i) => i !== idx),
+                                  }));
+                                }}
+                                disabled={isSaving}
+                                className="rounded-md p-1 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 transition cursor-pointer"
+                                title="Delete location"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                            <div className="space-y-1">
+                              <label className={labelClass}>Contact Person</label>
+                              <input
+                                type="text"
+                                placeholder="Name"
+                                className={inputClass}
+                                value={loc.recipient_name || ""}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setForm((f) => {
+                                    const updated = [...f.shipping_addresses];
+                                    updated[idx] = { ...updated[idx], recipient_name: val };
+                                    return { ...f, shipping_addresses: updated };
+                                  });
+                                }}
+                                disabled={isSaving}
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <label className={labelClass}>Contact Phone</label>
+                              <input
+                                type="text"
+                                placeholder="Mobile"
+                                className={inputClass}
+                                value={loc.phone || ""}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setForm((f) => {
+                                    const updated = [...f.shipping_addresses];
+                                    updated[idx] = { ...updated[idx], phone: val };
+                                    return { ...f, shipping_addresses: updated };
+                                  });
+                                }}
+                                disabled={isSaving}
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <label className={labelClass}>State-Specific GSTIN</label>
+                              <input
+                                type="text"
+                                placeholder="e.g. 27ABCDE1234F1Z5"
+                                className={`${inputClass} font-mono uppercase`}
+                                value={loc.gst_no || ""}
+                                onChange={(e) => {
+                                  const val = e.target.value.toUpperCase();
+                                  setForm((f) => {
+                                    const updated = [...f.shipping_addresses];
+                                    updated[idx] = { ...updated[idx], gst_no: val };
+                                    return { ...f, shipping_addresses: updated };
+                                  });
+                                }}
+                                disabled={isSaving}
+                              />
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                            <div className="space-y-1 md:col-span-2">
+                              <label className={labelClass}>Address Line 1</label>
+                              <input
+                                type="text"
+                                placeholder="Street / Building / Plot"
+                                className={inputClass}
+                                value={loc.address_line_1 || ""}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setForm((f) => {
+                                    const updated = [...f.shipping_addresses];
+                                    updated[idx] = { ...updated[idx], address_line_1: val };
+                                    return { ...f, shipping_addresses: updated };
+                                  });
+                                }}
+                                disabled={isSaving}
+                              />
+                            </div>
+
+                            <div className="space-y-1 md:col-span-2">
+                              <label className={labelClass}>Address Line 2</label>
+                              <input
+                                type="text"
+                                placeholder="Area / Landmark"
+                                className={inputClass}
+                                value={loc.address_line_2 || ""}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setForm((f) => {
+                                    const updated = [...f.shipping_addresses];
+                                    updated[idx] = { ...updated[idx], address_line_2: val };
+                                    return { ...f, shipping_addresses: updated };
+                                  });
+                                }}
+                                disabled={isSaving}
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <label className={labelClass}>City</label>
+                              <input
+                                type="text"
+                                placeholder="City"
+                                className={inputClass}
+                                value={loc.city || ""}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setForm((f) => {
+                                    const updated = [...f.shipping_addresses];
+                                    updated[idx] = { ...updated[idx], city: val };
+                                    return { ...f, shipping_addresses: updated };
+                                  });
+                                }}
+                                disabled={isSaving}
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <label className={labelClass}>State</label>
+                              <input
+                                type="text"
+                                placeholder="State"
+                                className={inputClass}
+                                value={loc.state || ""}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setForm((f) => {
+                                    const updated = [...f.shipping_addresses];
+                                    updated[idx] = { ...updated[idx], state: val };
+                                    return { ...f, shipping_addresses: updated };
+                                  });
+                                }}
+                                disabled={isSaving}
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <label className={labelClass}>Pincode</label>
+                              <input
+                                type="text"
+                                placeholder="Pincode"
+                                className={inputClass}
+                                value={loc.pincode || ""}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setForm((f) => {
+                                    const updated = [...f.shipping_addresses];
+                                    updated[idx] = { ...updated[idx], pincode: val };
+                                    return { ...f, shipping_addresses: updated };
+                                  });
+                                }}
+                                disabled={isSaving}
+                              />
+                            </div>
+
+                            <div className="space-y-1">
+                              <label className={labelClass}>Country</label>
+                              <input
+                                type="text"
+                                placeholder="Country"
+                                className={inputClass}
+                                value={loc.country || "India"}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  setForm((f) => {
+                                    const updated = [...f.shipping_addresses];
+                                    updated[idx] = { ...updated[idx], country: val };
+                                    return { ...f, shipping_addresses: updated };
+                                  });
+                                }}
+                                disabled={isSaving}
+                              />
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Footer actions */}
+          <div className="flex justify-end gap-2 border-t border-slate-200/90 px-5 py-3.5 dark:border-white/10">
+            <button
+              type="button"
+              onClick={onClose}
+              disabled={isSaving}
+              className={btnSecondaryClass}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleSave()}
+              disabled={isSaving || (isDuplicating && isFetching)}
+              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50 dark:bg-blue-500 dark:hover:bg-blue-400"
+            >
+              {isSaving
+                ? "Saving..."
+                : create
+                  ? isDuplicating
+                    ? "Create Duplicate"
+                    : "Add Party"
+                  : "Save Changes"}
+            </button>
+          </div>
         </div>
       </div>
-    </div>
     </LargeModalPortal>
   );
 }

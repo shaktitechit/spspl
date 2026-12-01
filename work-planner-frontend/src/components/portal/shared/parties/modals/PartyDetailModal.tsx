@@ -82,10 +82,11 @@ function shippingAddressesEqual(a: PartyShippingAddress[], b: PartyShippingAddre
       x.address_line_1 !== y.address_line_1 ||
       x.address_line_2 !== y.address_line_2 ||
       x.city !== y.city ||
+      x.district !== y.district ||
       x.state !== y.state ||
       x.pincode !== y.pincode ||
       x.country !== y.country ||
-      Boolean(x.is_default) !== Boolean(x.is_default)
+      Boolean(x.is_default) !== Boolean(y.is_default)
     ) {
       return false;
     }
@@ -103,6 +104,7 @@ type PartyState = {
   state: string;
   country_id: string;
   state_id: string;
+  district_id: string;
   city_id: string;
   zone_id: string;
   payment_terms: string;
@@ -115,6 +117,7 @@ type PartyState = {
     address_line_1: string;
     address_line_2: string;
     city: string;
+    district: string;
     state: string;
     pincode: string;
     country: string;
@@ -123,6 +126,7 @@ type PartyState = {
     address_line_1: string;
     address_line_2: string;
     city: string;
+    district: string;
     state: string;
     pincode: string;
     country: string;
@@ -142,6 +146,7 @@ const defaultPartyState = (
   state: "",
   country_id: "",
   state_id: "",
+  district_id: "",
   city_id: "",
   zone_id: "",
   payment_terms: "",
@@ -154,6 +159,7 @@ const defaultPartyState = (
     address_line_1: "",
     address_line_2: "",
     city: "",
+    district: "",
     state: "",
     pincode: "",
     country: "India",
@@ -162,6 +168,7 @@ const defaultPartyState = (
     address_line_1: "",
     address_line_2: "",
     city: "",
+    district: "",
     state: "",
     pincode: "",
     country: "India",
@@ -199,6 +206,7 @@ function partyToFormState(p: Record<string, unknown>, opts?: { asCopy?: boolean 
     state: stringField(p.state),
     country_id: p.country_id != null ? String(p.country_id) : "",
     state_id: p.state_id != null ? String(p.state_id) : "",
+    district_id: p.district_id != null ? String(p.district_id) : "",
     city_id: p.city_id != null ? String(p.city_id) : "",
     zone_id: p.zone_id != null ? String(p.zone_id) : "",
     payment_terms: stringField(p.payment_terms),
@@ -211,6 +219,7 @@ function partyToFormState(p: Record<string, unknown>, opts?: { asCopy?: boolean 
       address_line_1: stringField(bAddr.address_line_1),
       address_line_2: stringField(bAddr.address_line_2),
       city: stringField(bAddr.city),
+      district: stringField(bAddr.district) || stringField(p.district),
       state: stringField(bAddr.state),
       pincode: stringField(bAddr.pincode),
       country: stringField(bAddr.country) || "India",
@@ -219,26 +228,27 @@ function partyToFormState(p: Record<string, unknown>, opts?: { asCopy?: boolean 
       address_line_1: stringField(sAddr.address_line_1),
       address_line_2: stringField(sAddr.address_line_2),
       city: stringField(sAddr.city),
+      district: stringField(sAddr.district),
       state: stringField(sAddr.state),
       pincode: stringField(sAddr.pincode),
       country: stringField(sAddr.country) || "India",
     },
     shipping_addresses: Array.isArray(p.shipping_addresses)
       ? (p.shipping_addresses as PartyShippingAddress[]).map((a) => ({
-          _id: a._id ? String(a._id) : undefined,
-          id: a.id ? String(a.id) : undefined,
-          label: stringField(a.label),
-          recipient_name: stringField(a.recipient_name),
-          phone: stringField(a.phone),
-          gst_no: stringField(a.gst_no),
-          address_line_1: stringField(a.address_line_1),
-          address_line_2: stringField(a.address_line_2),
-          city: stringField(a.city),
-          state: stringField(a.state),
-          pincode: stringField(a.pincode),
-          country: stringField(a.country) || "India",
-          is_default: a.is_default === true,
-        }))
+        _id: a._id ? String(a._id) : undefined,
+        id: a.id ? String(a.id) : undefined,
+        label: stringField(a.label),
+        recipient_name: stringField(a.recipient_name),
+        phone: stringField(a.phone),
+        gst_no: stringField(a.gst_no),
+        address_line_1: stringField(a.address_line_1),
+        address_line_2: stringField(a.address_line_2),
+        city: stringField(a.city),
+        state: stringField(a.state),
+        pincode: stringField(a.pincode),
+        country: stringField(a.country) || "India",
+        is_default: a.is_default === true,
+      }))
       : [],
   };
 }
@@ -273,14 +283,15 @@ export function PartyDetailModal({
   const filledContactCount = sanitizePartyContacts(form.contacts).length;
 
   const syncGeoToBilling = useCallback(
-    (names: { country?: string; state?: string; city?: string }) => {
+    (names: { country?: string; state?: string; district?: string; city?: string }) => {
       setForm((f) => ({
         ...f,
         billing_address: {
           ...f.billing_address,
-          ...(names.country !== undefined ? { country: names.country || f.billing_address.country } : {}),
-          ...(names.state !== undefined ? { state: names.state || f.billing_address.state } : {}),
-          ...(names.city !== undefined ? { city: names.city || f.billing_address.city } : {}),
+          ...(names.country !== undefined ? { country: names.country } : {}),
+          ...(names.state !== undefined ? { state: names.state } : {}),
+          ...(names.district !== undefined ? { district: names.district } : {}),
+          ...(names.city !== undefined ? { city: names.city } : {}),
         },
       }));
     },
@@ -352,6 +363,7 @@ export function PartyDetailModal({
       email: contacts[0]?.email ?? "",
       country_id: form.country_id || null,
       state_id: form.state_id || null,
+      district_id: form.district_id || null,
       city_id: form.city_id || null,
       zone_id: form.zone_id || null,
       sra_from_date: form.sra ? (form.sra_from_date || null) : null,
@@ -388,6 +400,9 @@ export function PartyDetailModal({
         }
         if (!valsEqual(form.state_id || null, pObj.state_id ? String(pObj.state_id) : null)) {
           patch.state_id = form.state_id || null;
+        }
+        if (!valsEqual(form.district_id || null, pObj.district_id ? String(pObj.district_id) : null)) {
+          patch.district_id = form.district_id || null;
         }
         if (!valsEqual(form.city_id || null, pObj.city_id ? String(pObj.city_id) : null)) {
           patch.city_id = form.city_id || null;
@@ -514,22 +529,20 @@ export function PartyDetailModal({
             <button
               type="button"
               onClick={() => setActiveTab("details")}
-              className={`border-b-2 px-4 py-2.5 text-sm font-semibold transition ${
-                activeTab === "details"
-                  ? "border-blue-600 text-blue-600 dark:border-blue-500 dark:text-blue-500"
-                  : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
-              }`}
+              className={`border-b-2 px-4 py-2.5 text-sm font-semibold transition ${activeTab === "details"
+                ? "border-blue-600 text-blue-600 dark:border-blue-500 dark:text-blue-500"
+                : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                }`}
             >
               Basic Info & Licenses
             </button>
             <button
               type="button"
               onClick={() => setActiveTab("contacts")}
-              className={`border-b-2 px-4 py-2.5 text-sm font-semibold transition ${
-                activeTab === "contacts"
-                  ? "border-blue-600 text-blue-600 dark:border-blue-500 dark:text-blue-500"
-                  : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
-              }`}
+              className={`border-b-2 px-4 py-2.5 text-sm font-semibold transition ${activeTab === "contacts"
+                ? "border-blue-600 text-blue-600 dark:border-blue-500 dark:text-blue-500"
+                : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                }`}
             >
               Contacts
               {filledContactCount > 0 ? (
@@ -541,11 +554,10 @@ export function PartyDetailModal({
             <button
               type="button"
               onClick={() => setActiveTab("address")}
-              className={`border-b-2 px-4 py-2.5 text-sm font-semibold transition ${
-                activeTab === "address"
-                  ? "border-blue-600 text-blue-600 dark:border-blue-500 dark:text-blue-500"
-                  : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
-              }`}
+              className={`border-b-2 px-4 py-2.5 text-sm font-semibold transition ${activeTab === "address"
+                ? "border-blue-600 text-blue-600 dark:border-blue-500 dark:text-blue-500"
+                : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                }`}
             >
               Addresses
             </button>
@@ -625,6 +637,7 @@ export function PartyDetailModal({
                   value={{
                     country_id: form.country_id,
                     state_id: form.state_id,
+                    district_id: form.district_id,
                     city_id: form.city_id,
                     state: form.state,
                     district: form.district,
@@ -634,9 +647,10 @@ export function PartyDetailModal({
                       ...f,
                       country_id: geo.country_id,
                       state_id: geo.state_id,
+                      district_id: geo.district_id ?? "",
                       city_id: geo.city_id,
                       state: geo.state,
-                      district: geo.district ?? f.district,
+                      district: geo.district ?? "",
                     }))
                   }
                   onSyncAddressNames={syncGeoToBilling}
@@ -743,6 +757,7 @@ export function PartyDetailModal({
                       value={{
                         country_id: form.country_id,
                         state_id: form.state_id,
+                        district_id: form.district_id,
                         city_id: form.city_id,
                         state: form.state,
                         district: form.district,
@@ -752,9 +767,10 @@ export function PartyDetailModal({
                           ...f,
                           country_id: geo.country_id,
                           state_id: geo.state_id,
+                          district_id: geo.district_id ?? "",
                           city_id: geo.city_id,
                           state: geo.state,
-                          district: geo.district ?? f.district,
+                          district: geo.district ?? "",
                         }))
                       }
                       onSyncAddressNames={(names) => {
@@ -762,15 +778,17 @@ export function PartyDetailModal({
                           ...f,
                           billing_address: {
                             ...f.billing_address,
-                            ...(names.country !== undefined ? { country: names.country || f.billing_address.country } : {}),
-                            ...(names.state !== undefined ? { state: names.state || f.billing_address.state } : {}),
-                            ...(names.city !== undefined ? { city: names.city || f.billing_address.city } : {}),
+                            ...(names.country !== undefined ? { country: names.country } : {}),
+                            ...(names.state !== undefined ? { state: names.state } : {}),
+                            ...(names.district !== undefined ? { district: names.district } : {}),
+                            ...(names.city !== undefined ? { city: names.city } : {}),
                           },
                           shipping_address: {
                             ...f.shipping_address,
-                            ...(names.country !== undefined ? { country: names.country || f.shipping_address.country } : {}),
-                            ...(names.state !== undefined ? { state: names.state || f.shipping_address.state } : {}),
-                            ...(names.city !== undefined ? { city: names.city || f.shipping_address.city } : {}),
+                            ...(names.country !== undefined ? { country: names.country } : {}),
+                            ...(names.state !== undefined ? { state: names.state } : {}),
+                            ...(names.district !== undefined ? { district: names.district } : {}),
+                            ...(names.city !== undefined ? { city: names.city } : {}),
                           },
                         }));
                       }}
@@ -1051,6 +1069,7 @@ export function PartyDetailModal({
                                         address_line_1: loc.address_line_1 || "",
                                         address_line_2: loc.address_line_2 || "",
                                         city: loc.city || "",
+                                        district: loc.district || "",
                                         state: loc.state || "",
                                         pincode: loc.pincode || "",
                                         country: loc.country || "India",
@@ -1059,11 +1078,10 @@ export function PartyDetailModal({
                                   });
                                   toast.success(`Set "${loc.label || `Location #${idx + 1}`}" as primary shipping address`);
                                 }}
-                                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[10px] font-semibold transition cursor-pointer ${
-                                  loc.is_default
-                                    ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
-                                    : "border border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-white/10 dark:text-slate-400 dark:hover:bg-white/5"
-                                }`}
+                                className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1 text-[10px] font-semibold transition cursor-pointer ${loc.is_default
+                                  ? "bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                                  : "border border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-white/10 dark:text-slate-400 dark:hover:bg-white/5"
+                                  }`}
                               >
                                 <Star className={`h-3 w-3 ${loc.is_default ? "fill-amber-500 text-amber-500" : ""}`} />
                                 <span>{loc.is_default ? "Default Location" : "Set as Default"}</span>

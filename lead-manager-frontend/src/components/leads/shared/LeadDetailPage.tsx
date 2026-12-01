@@ -993,31 +993,68 @@ export function LeadDetailPage({ leadId, portalHome = "/dashboard" }: Props) {
           </div>
 
           {/* Location & Address Card */}
-          <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-xs space-y-3">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-muted flex items-center gap-1.5">
-              <MapPin className="h-3.5 w-3.5 text-primary" /> Location &amp; Address
-            </h3>
-            <div className="text-xs text-foreground space-y-1">
-              {lead.billing_address?.address_line_1 && (
-                <p>{lead.billing_address.address_line_1}</p>
-              )}
-              {lead.billing_address?.address_line_2 && (
-                <p>{lead.billing_address.address_line_2}</p>
-              )}
-              <p className="font-semibold text-foreground">
-                {[
-                  lead.billing_address?.city,
-                  lead.billing_address?.state,
-                  lead.billing_address?.pincode,
-                ]
-                  .filter(Boolean)
-                  .join(", ") || "No address on file"}
-              </p>
-              <p className="text-muted text-[11px]">
-                {lead.billing_address?.country || "India"}
-              </p>
-            </div>
-          </div>
+          {(() => {
+            const addr = lead.billing_address;
+            const partyAddr = lead.party_id?.billing_address;
+            const line1 = addr?.address_line_1 || partyAddr?.address_line_1 || "";
+            const line2 = addr?.address_line_2 || partyAddr?.address_line_2 || "";
+            const cityVal = addr?.city || partyAddr?.city || lead.party_id?.city || "";
+            const districtVal = addr?.district || partyAddr?.district || lead.party_id?.district || "";
+            const stateVal = addr?.state || partyAddr?.state || lead.party_id?.state || "";
+            const pincodeVal = addr?.pincode || partyAddr?.pincode || "";
+            const countryVal = addr?.country || partyAddr?.country || "India";
+            const dedupedRegion = [cityVal, districtVal, stateVal].filter(
+              (v, idx, arr) =>
+                Boolean(v?.trim()) &&
+                arr.findIndex((x) => (x || "").trim().toLowerCase() === (v || "").trim().toLowerCase()) === idx
+            );
+            const summaryLine = [...dedupedRegion, pincodeVal].filter(Boolean).join(", ");
+            const hasGeoBreakdown = Boolean(cityVal || districtVal || stateVal);
+
+            return (
+              <div className="rounded-2xl border border-border bg-card p-4 sm:p-5 shadow-xs space-y-3">
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-muted flex items-center gap-1.5">
+                  <MapPin className="h-3.5 w-3.5 text-primary" /> Location &amp; Address
+                </h3>
+                <div className="text-xs text-foreground space-y-1">
+                  {line1 && <p>{line1}</p>}
+                  {line2 && <p>{line2}</p>}
+                  <p className="font-semibold text-foreground">
+                    {summaryLine || "No address on file"}
+                  </p>
+                  <p className="text-muted text-[11px]">{countryVal}</p>
+                </div>
+                {hasGeoBreakdown && (
+                  <dl className="grid grid-cols-2 gap-x-3 gap-y-2 border-t border-border/70 pt-2.5 text-[11px]">
+                    {stateVal && (
+                      <div>
+                        <dt className="text-muted font-semibold">State</dt>
+                        <dd className="font-medium text-foreground">{stateVal}</dd>
+                      </div>
+                    )}
+                    {districtVal && (
+                      <div>
+                        <dt className="text-muted font-semibold">District</dt>
+                        <dd className="font-medium text-foreground">{districtVal}</dd>
+                      </div>
+                    )}
+                    {cityVal && (
+                      <div>
+                        <dt className="text-muted font-semibold">City / Town</dt>
+                        <dd className="font-medium text-foreground">{cityVal}</dd>
+                      </div>
+                    )}
+                    {pincodeVal && (
+                      <div>
+                        <dt className="text-muted font-semibold">Pincode</dt>
+                        <dd className="font-mono font-medium text-foreground">{pincodeVal}</dd>
+                      </div>
+                    )}
+                  </dl>
+                )}
+              </div>
+            );
+          })()}
         </div>
 
         {/* CENTER STAGE (6 cols on xl / 8 cols on lg): Activity Feed, Requirements & Collaboration */}
@@ -1231,7 +1268,7 @@ export function LeadDetailPage({ leadId, portalHome = "/dashboard" }: Props) {
                     Required Product Catalog Items
                   </h3>
                   <p className="text-xs text-muted">
-                    Specifications, SKU catalogs, and target pricing
+                    Specifications, HSN codes, and target pricing
                   </p>
                 </div>
                 {!isClosed && (
@@ -1250,7 +1287,7 @@ export function LeadDetailPage({ leadId, portalHome = "/dashboard" }: Props) {
                   <thead className="border-b border-border bg-surface-muted/60 font-bold uppercase text-muted text-[10px]">
                     <tr>
                       <th className="px-4 py-3">Product Name</th>
-                      <th className="px-4 py-3">SKU</th>
+                      <th className="px-4 py-3">HSN Code</th>
                       <th className="px-4 py-3 text-center">Required Qty</th>
                       {showPricing && <th className="px-4 py-3 text-right">Target Price</th>}
                       {showPricing && <th className="px-4 py-3 text-right">Line Total</th>}
@@ -1273,7 +1310,7 @@ export function LeadDetailPage({ leadId, portalHome = "/dashboard" }: Props) {
                               {p.product_name}
                             </td>
                             <td className="px-4 py-3 font-mono text-muted text-[11px]">
-                              {catalog?.sku || "—"}
+                              {catalog?.hsn_code || "—"}
                             </td>
                             <td className="px-4 py-3 text-center font-mono font-bold">
                               {p.quantity} {p.unit || "pcs"}

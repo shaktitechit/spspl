@@ -210,7 +210,7 @@ export default function BrandProductsPage({
                       <div className="min-w-0 pr-4">
                         <p className="text-xs font-semibold text-slate-900 dark:text-white truncate">{p.product_name}</p>
                         <p className="text-2xs text-slate-400 truncate">
-                          {p.sku ? `SKU: ${p.sku} | ` : ""}
+                          {p.hsn_code ? `HSN: ${p.hsn_code} | ` : ""}
                           Base Price: ₹{p.base_price || "0.00"}
                         </p>
                         {otherBrand && (
@@ -274,7 +274,7 @@ export default function BrandProductsPage({
                       <div className="min-w-0 pr-4">
                         <p className="text-xs font-medium text-slate-900 dark:text-white truncate">{p.product_name}</p>
                         <p className="text-2xs text-slate-400 truncate">
-                          {p.sku ? `SKU: ${p.sku} | ` : ""}
+                          {p.hsn_code ? `HSN: ${p.hsn_code} | ` : ""}
                           Base Price: ₹{p.base_price || "0.00"}
                         </p>
                         {otherBrand && (

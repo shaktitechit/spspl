@@ -104,6 +104,13 @@ router.post('/claims/bulk-approve', requireExpenseAdmin, controller.bulkApproveE
 router.post('/claims/:id/reject', requireExpenseElevated, controller.rejectExpense);
 router.patch('/claims/:id/reject', requireExpenseElevated, controller.rejectExpense);
 
+// Authority Remarks / Directives on claims
+const remarkRoles = requireExpenseRole('admin', 'manager', 'coordinator', 'finance');
+router.post('/claims/:id/authority-remarks', remarkRoles, controller.addExpenseAuthorityRemark);
+router.post('/claims/:id/remarks', remarkRoles, controller.addExpenseAuthorityRemark);
+router.patch('/claims/:id/remarks/status', remarkRoles, controller.updateExpenseRemarkStatus);
+router.post('/claims/:id/remarks/status', remarkRoles, controller.updateExpenseRemarkStatus);
+
 // Direct root aliases for claims
 router.get('/', controller.listExpenses);
 router.get('/:id', controller.getExpenseById);
@@ -116,6 +123,10 @@ router.post('/:id/amend', requireExpenseAdmin, controller.amendExpenseApproval);
 router.patch('/:id/amend', requireExpenseAdmin, controller.amendExpenseApproval);
 router.post('/:id/reject', requireExpenseElevated, controller.rejectExpense);
 router.patch('/:id/reject', requireExpenseElevated, controller.rejectExpense);
+router.post('/:id/authority-remarks', remarkRoles, controller.addExpenseAuthorityRemark);
+router.post('/:id/remarks', remarkRoles, controller.addExpenseAuthorityRemark);
+router.patch('/:id/remarks/status', remarkRoles, controller.updateExpenseRemarkStatus);
+router.post('/:id/remarks/status', remarkRoles, controller.updateExpenseRemarkStatus);
 
 module.exports = router;
 

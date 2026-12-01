@@ -65,6 +65,7 @@ export type ProductWriteBody = {
   generic_name?: string | null;
   aliases?: string[];
   sku?: string | null;
+  hsn_code?: string | null;
   product_group?: string | null;
   product_subgroup?: string | null;
   brand?: string | null;

@@ -28,7 +28,7 @@ export function getFieldText(val: unknown): string {
 export type CatalogProduct = {
   _id: string;
   product_name: unknown;
-  sku?: unknown;
+  hsn_code?: unknown;
   brand?: unknown;
   base_price?: number;
   unit?: unknown;
@@ -66,9 +66,9 @@ export function ProductSearchAutocomplete({
   useEffect(() => {
     if (selectedProduct) {
       const name = getFieldText(selectedProduct.product_name);
-      const skuStr = getFieldText(selectedProduct.sku);
-      const sku = skuStr ? ` (${skuStr})` : "";
-      setSearch(`${name}${sku}`);
+      const hsnStr = getFieldText(selectedProduct.hsn_code);
+      const hsn = hsnStr ? ` (HSN: ${hsnStr})` : "";
+      setSearch(`${name}${hsn}`);
     } else {
       setSearch("");
     }
@@ -80,10 +80,10 @@ export function ProductSearchAutocomplete({
     return products
       .filter((p) => {
         const name = getFieldText(p.product_name).toLowerCase();
-        const sku = getFieldText(p.sku).toLowerCase();
+        const hsn = getFieldText(p.hsn_code).toLowerCase();
         const brand = getFieldText(p.brand).toLowerCase();
         const group = getFieldText(p.product_group).toLowerCase();
-        return name.includes(q) || sku.includes(q) || brand.includes(q) || group.includes(q);
+        return name.includes(q) || hsn.includes(q) || brand.includes(q) || group.includes(q);
       })
       .slice(0, 50);
   }, [products, search]);
@@ -94,9 +94,9 @@ export function ProductSearchAutocomplete({
         setIsOpen(false);
         if (selectedProduct) {
           const name = getFieldText(selectedProduct.product_name);
-          const skuStr = getFieldText(selectedProduct.sku);
-          const sku = skuStr ? ` (${skuStr})` : "";
-          setSearch(`${name}${sku}`);
+          const hsnStr = getFieldText(selectedProduct.hsn_code);
+          const hsn = hsnStr ? ` (HSN: ${hsnStr})` : "";
+          setSearch(`${name}${hsn}`);
         } else {
           setSearch("");
         }
@@ -155,9 +155,9 @@ export function ProductSearchAutocomplete({
               {filtered.map((p) => {
                 const id = String(p._id);
                 const name = getFieldText(p.product_name);
-                const skuStr = getFieldText(p.sku);
+                const hsnStr = getFieldText(p.hsn_code);
                 const brandStr = getFieldText(p.brand);
-                const sku = skuStr ? ` (${skuStr})` : "";
+                const hsn = hsnStr ? ` (HSN: ${hsnStr})` : "";
                 const brand = brandStr ? ` • ${brandStr}` : "";
                 const price = showPrice && p.base_price ? ` • ₹${p.base_price}` : "";
                 return (
@@ -173,7 +173,7 @@ export function ProductSearchAutocomplete({
                     <div className="font-semibold text-slate-800 dark:text-slate-200">
                       {name}
                       <span className="font-normal text-slate-500 dark:text-slate-400">
-                        {sku}
+                        {hsn}
                         {brand}
                         {price}
                       </span>

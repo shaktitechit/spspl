@@ -198,8 +198,12 @@ function registerModels() {
       ],
       sku: {
         type: String,
-        unique: true,
-        sparse: true,
+        uppercase: true,
+        trim: true,
+        index: true,
+      },
+      hsn_code: {
+        type: String,
         uppercase: true,
         trim: true,
         index: true,
@@ -318,6 +322,7 @@ function registerModels() {
     generic_name: "text",
     aliases: "text",
     sku: "text",
+    hsn_code: "text",
     brand: "text",
     manufacturer: "text",
     product_group: "text",

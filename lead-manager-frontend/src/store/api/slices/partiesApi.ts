@@ -29,13 +29,27 @@ export type PartyStateRecord = {
   updatedAt?: string;
 };
 
+export type PartyDistrictRecord = {
+  _id: string;
+  id?: string;
+  state: string | PartyStateRecord;
+  name: string;
+  code?: string;
+  description?: string;
+  status?: string;
+  is_active?: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
 export type PartyCityRecord = {
   _id: string;
   id?: string;
   state: string | PartyStateRecord;
+  district?: string | PartyDistrictRecord | null;
+  locality_type?: "city" | "town" | "other";
   country?: string;
   name: string;
-  district?: string;
   description?: string;
   status?: string;
   is_active?: boolean;
@@ -64,6 +78,7 @@ export type PartyShippingAddress = {
   address_line_1?: string;
   address_line_2?: string;
   city?: string;
+  district?: string;
   state?: string;
   pincode?: string;
   country?: string;
@@ -89,6 +104,7 @@ export type PartyWriteBody = {
   country?: string;
   country_id?: string | null;
   state_id?: string | null;
+  district_id?: string | null;
   city_id?: string | null;
   zone_id?: string | null;
   payment_terms?: string;
@@ -234,13 +250,37 @@ export const partiesApi = medicaApi.injectEndpoints({
       },
       providesTags: [{ type: "Parties", id: "STATES" }],
     }),
-    getPartyCities: build.query<
-      PartyCityRecord[],
+    getPartyDistricts: build.query<
+      PartyDistrictRecord[],
       { state_id?: string; country_id?: string; limit?: number; status?: string } | void
     >({
       query: (params) => {
         const query = new URLSearchParams();
         if (params?.state_id) query.append("state_id", params.state_id);
+        if (params?.country_id) query.append("country_id", params.country_id);
+        query.append("limit", String(params?.limit ?? 1000));
+        query.append("status", params?.status ?? "active");
+        return {
+          url: `${PARTY_SERVICE_URL}/api/party-districts?${query.toString()}`,
+        };
+      },
+      transformResponse: (res: any) => {
+        const raw = unwrapEnvelope(res) ?? res;
+        if (Array.isArray(raw)) return raw;
+        if (Array.isArray(raw?.data)) return raw.data;
+        if (Array.isArray(raw?.items)) return raw.items;
+        return [];
+      },
+      providesTags: [{ type: "Parties", id: "DISTRICTS" }],
+    }),
+    getPartyCities: build.query<
+      PartyCityRecord[],
+      { state_id?: string; district_id?: string; country_id?: string; limit?: number; status?: string } | void
+    >({
+      query: (params) => {
+        const query = new URLSearchParams();
+        if (params?.state_id) query.append("state_id", params.state_id);
+        if (params?.district_id) query.append("district_id", params.district_id);
         if (params?.country_id) query.append("country_id", params.country_id);
         query.append("limit", String(params?.limit ?? 5000));
         query.append("status", params?.status ?? "active");
@@ -388,6 +428,73 @@ export const partiesApi = medicaApi.injectEndpoints({
         { type: "Parties", id: "STATES" },
       ],
     }),
+    listPartyDistricts: build.query<
+      { data: PartyDistrictRecord[]; total: number; page: number; limit: number; pages: number },
+      Record<string, string | number | undefined> | void
+    >({
+      query: (params) => ({
+        url: `${PARTY_SERVICE_URL}/api/party-districts`,
+        params: params ?? {},
+      }),
+      transformResponse: (raw: ApiEnvelope<any>) => unwrapEnvelope(raw),
+      providesTags: [
+        { type: "PartyDistricts", id: "LIST" },
+        { type: "Parties", id: "DISTRICTS" },
+      ],
+    }),
+    getPartyDistrict: build.query<PartyDistrictRecord, string>({
+      query: (id) => `${PARTY_SERVICE_URL}/api/party-districts/${id}`,
+      transformResponse: (raw: ApiEnvelope<PartyDistrictRecord>) =>
+        unwrapEnvelope(raw) as PartyDistrictRecord,
+      providesTags: (_r, _e, id) => [{ type: "PartyDistricts", id }],
+    }),
+    createPartyDistrict: build.mutation<
+      PartyDistrictRecord,
+      Partial<PartyDistrictRecord> & { state: string }
+    >({
+      query: (body) => ({
+        url: `${PARTY_SERVICE_URL}/api/party-districts`,
+        method: "POST",
+        body,
+      }),
+      transformResponse: (raw: ApiEnvelope<PartyDistrictRecord>) =>
+        unwrapEnvelope(raw) as PartyDistrictRecord,
+      invalidatesTags: [
+        { type: "PartyDistricts", id: "LIST" },
+        { type: "Parties", id: "DISTRICTS" },
+      ],
+    }),
+    patchPartyDistrict: build.mutation<
+      PartyDistrictRecord,
+      { id: string; patch: Partial<PartyDistrictRecord> & { state?: string } }
+    >({
+      query: ({ id, patch }) => ({
+        url: `${PARTY_SERVICE_URL}/api/party-districts/${id}`,
+        method: "PATCH",
+        body: patch,
+      }),
+      transformResponse: (raw: ApiEnvelope<PartyDistrictRecord>) =>
+        unwrapEnvelope(raw) as PartyDistrictRecord,
+      invalidatesTags: (_r, _e, arg) => [
+        "PartyDistricts",
+        { type: "PartyDistricts", id: arg.id },
+        { type: "PartyDistricts", id: "LIST" },
+        { type: "Parties", id: "DISTRICTS" },
+      ],
+    }),
+    deletePartyDistrict: build.mutation<{ success: boolean }, string>({
+      query: (id) => ({
+        url: `${PARTY_SERVICE_URL}/api/party-districts/${id}`,
+        method: "DELETE",
+      }),
+      transformResponse: (raw: ApiEnvelope<any>) => unwrapEnvelope(raw),
+      invalidatesTags: (_r, _e, id) => [
+        "PartyDistricts",
+        { type: "PartyDistricts", id },
+        { type: "PartyDistricts", id: "LIST" },
+        { type: "Parties", id: "DISTRICTS" },
+      ],
+    }),
     listPartyCities: build.query<
       { data: PartyCityRecord[]; total: number; page: number; limit: number; pages: number },
       Record<string, string | number | undefined> | void
@@ -410,7 +517,7 @@ export const partiesApi = medicaApi.injectEndpoints({
     }),
     createPartyCity: build.mutation<
       PartyCityRecord,
-      Partial<PartyCityRecord> & { state: string }
+      Partial<Omit<PartyCityRecord, "state" | "district">> & { state: string; district?: string | null }
     >({
       query: (body) => ({
         url: `${PARTY_SERVICE_URL}/api/party-cities`,
@@ -426,7 +533,13 @@ export const partiesApi = medicaApi.injectEndpoints({
     }),
     patchPartyCity: build.mutation<
       PartyCityRecord,
-      { id: string; patch: Partial<PartyCityRecord> & { state?: string } }
+      {
+        id: string;
+        patch: Partial<Omit<PartyCityRecord, "state" | "district">> & {
+          state?: string;
+          district?: string | null;
+        };
+      }
     >({
       query: ({ id, patch }) => ({
         url: `${PARTY_SERVICE_URL}/api/party-cities/${id}`,
@@ -486,6 +599,8 @@ export const {
   useLazyGetPartyCountriesQuery,
   useGetPartyStatesQuery,
   useLazyGetPartyStatesQuery,
+  useGetPartyDistrictsQuery,
+  useLazyGetPartyDistrictsQuery,
   useGetPartyCitiesQuery,
   useLazyGetPartyCitiesQuery,
   useListPartyCountriesQuery,
@@ -500,6 +615,12 @@ export const {
   useCreatePartyStateMutation,
   usePatchPartyStateMutation,
   useDeletePartyStateMutation,
+  useListPartyDistrictsQuery,
+  useLazyListPartyDistrictsQuery,
+  useGetPartyDistrictQuery,
+  useCreatePartyDistrictMutation,
+  usePatchPartyDistrictMutation,
+  useDeletePartyDistrictMutation,
   useListPartyCitiesQuery,
   useLazyListPartyCitiesQuery,
   useGetPartyCityQuery,

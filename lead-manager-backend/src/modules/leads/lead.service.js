@@ -27,12 +27,12 @@ const LEAD_POPULATE = [
   { path: 'assigned_by', select: 'name email department' },
   { path: 'created_by', select: 'name email department' },
   { path: 'updated_by', select: 'name email department' },
-  { path: 'party_id', select: 'party_name mobile email district state billing_address' },
+  { path: 'party_id', select: 'party_name mobile email district state country_id state_id district_id city_id billing_address' },
   { path: 'source_id', select: 'name code' },
   { path: 'lost_info.lost_reason_id', select: 'name code' },
   { path: 'conversion.party_id', select: 'party_name mobile email' },
   { path: 'conversion.order_id', select: 'order_no grand_total status lifecycle_status' },
-  { path: 'products.product', select: 'product_name sku base_price unit' },
+  { path: 'products.product', select: 'product_name hsn_code sku base_price unit' },
 ];
 
 function refId(value) {
@@ -588,6 +588,12 @@ async function list(query = {}, user) {
 
   if (query.city) {
     andConditions.push({ 'billing_address.city': { $regex: String(query.city).trim(), $options: 'i' } });
+  }
+
+  if (query.district_id && mongoose.Types.ObjectId.isValid(query.district_id)) {
+    andConditions.push({ 'billing_address.district_id': new mongoose.Types.ObjectId(query.district_id) });
+  } else if (query.district) {
+    andConditions.push({ 'billing_address.district': { $regex: String(query.district).trim(), $options: 'i' } });
   }
 
   if (query.state) {
@@ -1388,8 +1394,12 @@ async function convert(id, body = {}, user) {
         contacts: contactsList,
         gst_no: cleanGst || undefined,
         drug_license_no: partyData.drug_license_no || body.drug_license_no || undefined,
-        district: partyData.district || billingAddr.city || '',
+        district: partyData.district || billingAddr.district || '',
         state: partyData.state || billingAddr.state || '',
+        country_id: partyData.country_id || billingAddr.country_id || undefined,
+        state_id: partyData.state_id || billingAddr.state_id || undefined,
+        district_id: partyData.district_id || billingAddr.district_id || undefined,
+        city_id: partyData.city_id || billingAddr.city_id || undefined,
         payment_terms: partyData.payment_terms || body.payment_terms || 'Advance',
         billing_address: billingAddr,
         shipping_address: shippingAddr,
@@ -1519,6 +1529,7 @@ async function convert(id, body = {}, user) {
           product: productId,
           product_name: pName,
           sku: pDoc?.sku || prodItem.sku || undefined,
+          hsn_code: prodItem.hsn_code || pDoc?.hsn_code || undefined,
           unit: pDoc?.unit || prodItem.unit || 'pcs',
           ordered_quantity: qty,
           unit_price: unitPrice,
@@ -1868,8 +1879,9 @@ async function bulkCreate(body, user) {
           notes: item.notes ? String(item.notes).trim() : '',
           billing_address: item.billing_address || {
             city: item.city ? String(item.city).trim() : '',
+            district: item.district ? String(item.district).trim() : '',
             state: item.state ? String(item.state).trim() : '',
-            address_line1: item.address ? String(item.address).trim() : '',
+            address_line_1: item.address ? String(item.address).trim() : '',
           },
           created_by: item.created_by || user._id,
           updated_by: user._id,

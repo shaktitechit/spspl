@@ -198,8 +198,12 @@ function registerModels() {
       ],
       sku: {
         type: String,
-        unique: true,
-        sparse: true,
+        uppercase: true,
+        trim: true,
+        index: true,
+      },
+      hsn_code: {
+        type: String,
         uppercase: true,
         trim: true,
         index: true,
@@ -311,6 +315,7 @@ function registerModels() {
     generic_name: "text",
     aliases: "text",
     sku: "text",
+    hsn_code: "text",
     brand: "text",
     manufacturer: "text",
     product_group: "text",
@@ -507,11 +512,12 @@ function registerModels() {
   partyStateSchema.plugin(softDeletePlugin);
   mongoose.model("PartyState", partyStateSchema);
 
-  const partyCitySchema = new mongoose.Schema(
+  const partyDistrictSchema = new mongoose.Schema(
     {
       company_id: { type: mongoose.Schema.Types.ObjectId, ref: "CompanyInfo", index: true },
       name: { type: String, required: true, trim: true, index: true },
       state: { type: mongoose.Schema.Types.ObjectId, ref: "PartyState", required: true, index: true },
+      code: { type: String, trim: true, uppercase: true },
       description: { type: String, trim: true },
       is_active: { type: Boolean, default: true, index: true },
       deletedAt: { type: Date, default: null, index: true },
@@ -520,7 +526,36 @@ function registerModels() {
     },
     { timestamps: true }
   );
-  partyCitySchema.index({ name: 1, state: 1 }, { unique: true });
+  partyDistrictSchema.index(
+    { name: 1, state: 1 },
+    { unique: true, partialFilterExpression: { deletedAt: null } }
+  );
+  partyDistrictSchema.plugin(softDeletePlugin);
+  mongoose.model("PartyDistrict", partyDistrictSchema);
+
+  const partyCitySchema = new mongoose.Schema(
+    {
+      company_id: { type: mongoose.Schema.Types.ObjectId, ref: "CompanyInfo", index: true },
+      name: { type: String, required: true, trim: true, index: true },
+      state: { type: mongoose.Schema.Types.ObjectId, ref: "PartyState", required: true, index: true },
+      district: { type: mongoose.Schema.Types.ObjectId, ref: "PartyDistrict", default: null, index: true },
+      locality_type: { type: String, enum: ["city", "town", "other"], default: "city" },
+      description: { type: String, trim: true },
+      is_active: { type: Boolean, default: true, index: true },
+      deletedAt: { type: Date, default: null, index: true },
+      created_by: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+      updated_by: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    },
+    { timestamps: true }
+  );
+  partyCitySchema.index(
+    { name: 1, district: 1 },
+    { unique: true, partialFilterExpression: { district: { $type: "objectId" }, deletedAt: null } }
+  );
+  partyCitySchema.index(
+    { name: 1, state: 1 },
+    { unique: true, partialFilterExpression: { district: null, deletedAt: null } }
+  );
   partyCitySchema.plugin(softDeletePlugin);
   mongoose.model("PartyCity", partyCitySchema);
 
@@ -608,6 +643,7 @@ function registerModels() {
       address_line_1: String,
       address_line_2: String,
       city: String,
+      district: String,
       state: String,
       pincode: String,
       country: { type: String, default: "India" },
@@ -634,6 +670,7 @@ function registerModels() {
       address_line_1: { type: String, trim: true, default: "" },
       address_line_2: { type: String, trim: true, default: "" },
       city: { type: String, trim: true, default: "" },
+      district: { type: String, trim: true, default: "" },
       state: { type: String, trim: true, default: "" },
       pincode: { type: String, trim: true, default: "" },
       country: { type: String, trim: true, default: "India" },
@@ -664,6 +701,7 @@ function registerModels() {
       state: { type: String, trim: true },
       country_id: { type: mongoose.Schema.Types.ObjectId, ref: "PartyCountry", index: true },
       state_id: { type: mongoose.Schema.Types.ObjectId, ref: "PartyState", index: true },
+      district_id: { type: mongoose.Schema.Types.ObjectId, ref: "PartyDistrict", index: true },
       city_id: { type: mongoose.Schema.Types.ObjectId, ref: "PartyCity", index: true },
       zone_id: { type: mongoose.Schema.Types.ObjectId, ref: "Zone", index: true },
       payment_terms: { type: String, trim: true },
@@ -2926,6 +2964,7 @@ function registerModels() {
     Zone: mongoose.models.Zone || mongoose.model('Zone', zoneSchema),
     PartyCountry: mongoose.models.PartyCountry || mongoose.model('PartyCountry', partyCountrySchema),
     PartyState: mongoose.models.PartyState || mongoose.model('PartyState', partyStateSchema),
+    PartyDistrict: mongoose.models.PartyDistrict || mongoose.model('PartyDistrict', partyDistrictSchema),
     PartyCity: mongoose.models.PartyCity || mongoose.model('PartyCity', partyCitySchema),
     ProductSubgroup: mongoose.models.ProductSubgroup || mongoose.model('ProductSubgroup', productSubgroupSchema),
     ProductBrand: mongoose.models.ProductBrand || mongoose.model('ProductBrand', productBrandSchema),

@@ -26,3 +26,11 @@ exports.update = asyncHandler(async (req, res) => {
 exports.softDelete = asyncHandler(async (req, res) => {
   res.json({ success: true, data: await service.softDelete(req.params.id, req.user) });
 });
+
+exports.bulkCreate = asyncHandler(async (req, res) => {
+  res.status(201).json({ success: true, data: await service.bulkCreate(req.body, req.user) });
+});
+
+exports.bulkDelete = asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await service.bulkDelete(req.body, req.user) });
+});

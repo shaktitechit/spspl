@@ -41,6 +41,7 @@ import {
   useListPartiesQuery,
   useGetPartyCountriesQuery,
   useGetPartyStatesQuery,
+  useGetPartyDistrictsQuery,
   useGetPartyCitiesQuery,
   type LeadPriority,
   type LeadProductItem,
@@ -79,6 +80,7 @@ import { PartyDetailModal } from "@/components/portal/shared/parties/modals/Part
 import { ProductDetailModal } from "@/components/portal/shared/products/modals/ProductDetailModal";
 import PartyCountryDetailModal from "@/components/portal/shared/parties/modals/PartyCountryDetailModal";
 import PartyStateDetailModal from "@/components/portal/shared/parties/modals/PartyStateDetailModal";
+import PartyDistrictDetailModal from "@/components/portal/shared/parties/modals/PartyDistrictDetailModal";
 import PartyCityDetailModal from "@/components/portal/shared/parties/modals/PartyCityDetailModal";
 import { LeadMastersModal } from "@/components/leads/shared/modals/LeadMastersModal";
 
@@ -227,6 +229,7 @@ export function LeadFormPage({
   const [editingProductRowIdx, setEditingProductRowIdx] = useState<number | null>(null);
   const [countryModalOpen, setCountryModalOpen] = useState(false);
   const [stateModalOpen, setStateModalOpen] = useState(false);
+  const [districtModalOpen, setDistrictModalOpen] = useState(false);
   const [cityModalOpen, setCityModalOpen] = useState(false);
   const [leadMastersModalOpen, setLeadMastersModalOpen] = useState(false);
 
@@ -259,6 +262,8 @@ export function LeadFormPage({
   const [country, setCountry] = useState<string>("");
   const [stateId, setStateId] = useState<string>("");
   const [state, setState] = useState<string>("");
+  const [districtId, setDistrictId] = useState<string>("");
+  const [district, setDistrict] = useState<string>("");
   const [cityId, setCityId] = useState<string>("");
   const [city, setCity] = useState<string>("");
   const [pincode, setPincode] = useState<string>("");
@@ -272,9 +277,28 @@ export function LeadFormPage({
     { skip: !countryId }
   );
 
-  const { data: citiesData = [], isLoading: isCitiesLoading } = useGetPartyCitiesQuery(
-    stateId ? { state_id: stateId, limit: 5000, status: "active" } : undefined,
+  const {
+    data: districtsData = [],
+    isLoading: isDistrictsLoading,
+    isFetching: isDistrictsFetching,
+  } = useGetPartyDistrictsQuery(
+    stateId ? { state_id: stateId, limit: 1000, status: "active" } : undefined,
     { skip: !stateId }
+  );
+
+  const hasDistrictsForState = Boolean(stateId && districtsData.length > 0);
+  const shouldFetchCitiesByDistrict = Boolean(districtId);
+  const shouldFetchCitiesByStateFallback = Boolean(
+    stateId && !districtId && !isDistrictsLoading && !isDistrictsFetching && districtsData.length === 0
+  );
+
+  const { data: citiesData = [], isLoading: isCitiesLoading } = useGetPartyCitiesQuery(
+    shouldFetchCitiesByDistrict
+      ? { district_id: districtId, limit: 2000, status: "active" }
+      : shouldFetchCitiesByStateFallback
+        ? { state_id: stateId, limit: 2000, status: "active" }
+        : undefined,
+    { skip: !shouldFetchCitiesByDistrict && !shouldFetchCitiesByStateFallback }
   );
 
   // Match country name to country ID if set by text from lead or party
@@ -312,6 +336,28 @@ export function LeadFormPage({
       }
     }
   }, [statesData, stateId, isStatesLoading]);
+
+  // Match district name to district ID if set by text from lead or party
+  useEffect(() => {
+    if (district && !districtId && districtsData.length > 0) {
+      const dMatch = districtsData.find(
+        (d) => d.name.trim().toLowerCase() === district.trim().toLowerCase()
+      );
+      if (dMatch) {
+        setDistrictId(dMatch._id || dMatch.id || "");
+      }
+    }
+  }, [districtsData, district, districtId]);
+
+  // If districtId is set but does not belong to the currently loaded districts for this state, clear the ID (keep district text)
+  useEffect(() => {
+    if (districtId && districtsData.length > 0 && !isDistrictsLoading) {
+      const exists = districtsData.some((d) => (d._id || d.id) === districtId);
+      if (!exists) {
+        setDistrictId("");
+      }
+    }
+  }, [districtsData, districtId, isDistrictsLoading]);
 
   // Match city name to city ID if set by text from lead or party
   useEffect(() => {
@@ -450,6 +496,8 @@ export function LeadFormPage({
         setAddressLine2(b.address_line_2 || "");
         setCity(b.city || "");
         setCityId(b.city_id || "");
+        setDistrict(b.district || "");
+        setDistrictId(b.district_id || "");
         setState(b.state || "");
         setStateId(b.state_id || "");
         setPincode(b.pincode || "");
@@ -725,7 +773,7 @@ export function LeadFormPage({
     const prodItem: CatalogProduct = {
       _id: pId,
       product_name: newProd.product_name,
-      sku: newProd.sku,
+      hsn_code: newProd.hsn_code,
       brand: newProd.brand,
       base_price: typeof newProd.base_price === "number" ? newProd.base_price : Number(newProd.base_price || 0),
       unit: newProd.unit,
@@ -753,7 +801,7 @@ export function LeadFormPage({
     const prodItem: CatalogProduct = {
       _id: pId,
       product_name: newProd.product_name,
-      sku: newProd.sku,
+      hsn_code: newProd.hsn_code,
       brand: newProd.brand,
       base_price: typeof newProd.base_price === "number" ? newProd.base_price : Number(newProd.base_price || 0),
       unit: newProd.unit,
@@ -969,7 +1017,12 @@ export function LeadFormPage({
     setState(pState);
     setStateId(pStateId);
 
-    const pCity = pAddr?.city || p.district || p.city || "";
+    const pDistrict = pAddr?.district || p.district || "";
+    const pDistrictId = pAddr?.district_id || p.district_id || "";
+    setDistrict(pDistrict);
+    setDistrictId(pDistrictId);
+
+    const pCity = pAddr?.city || p.city || "";
     const pCityId = pAddr?.city_id || p.city_id || "";
     setCity(pCity);
     setCityId(pCityId);
@@ -1025,8 +1078,12 @@ export function LeadFormPage({
       toast.error("State is required");
       return;
     }
+    if (hasDistrictsForState && !district.trim()) {
+      toast.error("District is required");
+      return;
+    }
     if (!city.trim()) {
-      toast.error("City / District is required");
+      toast.error("City / Town is required");
       return;
     }
     if (selectedDepartments.length === 0) {
@@ -1081,11 +1138,13 @@ export function LeadFormPage({
         address_line_1: addressLine1.trim() || undefined,
         address_line_2: addressLine2.trim() || undefined,
         city: city.trim() || undefined,
+        district: district.trim() || undefined,
         state: state.trim() || undefined,
         pincode: pincode.trim() || undefined,
         country: country.trim() || undefined,
         country_id: countryId || undefined,
         state_id: stateId || undefined,
+        district_id: districtId || undefined,
         city_id: cityId || undefined,
       },
       requirement: requirement.trim() || undefined,
@@ -1142,7 +1201,7 @@ export function LeadFormPage({
 
   // Human-Friendly Form Completion Guide Computations
   const filledContactCount = [name, companyName, phone, email, alternatePhone, designation, industry, gstNo].filter((v) => Boolean(v && v.trim())).length;
-  const filledLocationCount = [addressLine1, addressLine2, countryId, stateId, cityId, pincode].filter((v) => Boolean(v && v.trim())).length;
+  const filledLocationCount = [addressLine1, addressLine2, countryId, stateId, districtId || district, cityId || city, pincode].filter((v) => Boolean(v && v.trim())).length;
   const filledPipelineCount = [
     selectedDepartments.length > 0,
     Boolean(source && source.trim()),
@@ -1156,13 +1215,14 @@ export function LeadFormPage({
   const filledNotesCount = notes.trim().length > 0 ? 1 : 0;
 
   const totalFilled = filledContactCount + filledLocationCount + filledPipelineCount + filledProductCount + filledNotesCount;
-  const totalFields = 24;
+  const totalFields = 25;
 
   const mandatoryChecks = [
     Boolean(name.trim()),
     Boolean(phone.trim() || email.trim()),
     Boolean(country.trim()),
     Boolean(state.trim()),
+    ...(hasDistrictsForState ? [Boolean(district.trim())] : []),
     Boolean(city.trim()),
     selectedDepartments.length > 0,
     Boolean(source.trim()),
@@ -1170,7 +1230,7 @@ export function LeadFormPage({
   const mandatoryCount = mandatoryChecks.filter(Boolean).length;
 
   const isContactActive = ["name", "companyName", "phone", "email", "alternatePhone", "designation", "industry", "gstNo"].includes(activeField || "");
-  const isLocationActive = ["addressLine1", "addressLine2", "country", "state", "city", "pincode"].includes(activeField || "");
+  const isLocationActive = ["addressLine1", "addressLine2", "country", "state", "district", "city", "pincode"].includes(activeField || "");
   const isPipelineActive = ["source", "priority", "expectedClosingDate", "tagsInput", "createdBy", "primaryAssignee", "departments"].includes(activeField || "");
   const isProductActive = ["requirement", "product"].includes(activeField || "");
   const isNotesActive = activeField === "notes";
@@ -1189,7 +1249,8 @@ export function LeadFormPage({
       case "addressLine2": return "Address 2";
       case "country": return "Country";
       case "state": return "State";
-      case "city": return "City";
+      case "district": return "District";
+      case "city": return "City / Town";
       case "pincode": return "Pincode";
       case "departments": return "Departments";
       case "source": return "Lead Source";
@@ -1818,7 +1879,7 @@ export function LeadFormPage({
                     <span className={`h-1.5 w-1.5 rounded-full ${
                       isLocationActive ? "bg-blue-500 animate-pulse" : filledLocationCount > 0 ? "bg-emerald-500" : "bg-slate-400"
                     }`} />
-                    {isLocationActive ? "Active" : `${filledLocationCount}/6 Filled`}
+                    {isLocationActive ? "Active" : `${filledLocationCount}/7 Filled`}
                   </span>
                 </div>
               </div>
@@ -1877,7 +1938,7 @@ export function LeadFormPage({
                 </div>
               </div>
 
-              <div className="mt-1.5 grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+              <div className="mt-1.5 grid grid-cols-2 sm:grid-cols-5 gap-1.5">
                 {/* Country */}
                 <div>
                   <div className="flex items-center justify-between">
@@ -1906,6 +1967,8 @@ export function LeadFormPage({
                       setCountry(matched?.name || "");
                       setStateId("");
                       setState("");
+                      setDistrictId("");
+                      setDistrict("");
                       setCityId("");
                       setCity("");
                     }}
@@ -1950,6 +2013,8 @@ export function LeadFormPage({
                       setStateId(sId);
                       const matched = statesData.find((s) => (s._id || s.id) === sId);
                       setState(matched?.name || "");
+                      setDistrictId("");
+                      setDistrict("");
                       setCityId("");
                       setCity("");
                     }}
@@ -1972,24 +2037,86 @@ export function LeadFormPage({
                   </select>
                 </div>
 
-                {/* City */}
+                {/* District */}
                 <div>
                   <div className="flex items-center justify-between">
-                    <label className={getLabelClass(getFieldStatus(cityId, "city"))}>
-                      City <span className="text-rose-500">*</span>
+                    <label className={getLabelClass(getFieldStatus(districtId || district, "district"))}>
+                      District {hasDistrictsForState && <span className="text-rose-500">*</span>}
                     </label>
                     <div className="flex items-center gap-1.5">
                       {!isPartyLocked && (
                         <button
                           type="button"
-                          onClick={() => setCityModalOpen(true)}
+                          onClick={() => setDistrictModalOpen(true)}
                           disabled={!stateId}
                           className="text-xs font-semibold text-blue-600 hover:underline disabled:opacity-40 dark:text-blue-400 cursor-pointer"
                         >
                           +Add
                         </button>
                       )}
-                      {renderFieldStatusBadge(getFieldStatus(cityId, "city"), true)}
+                      {renderFieldStatusBadge(
+                        getFieldStatus(districtId || district, "district"),
+                        hasDistrictsForState
+                      )}
+                    </div>
+                  </div>
+                  <select
+                    value={districtId}
+                    onChange={(e) => {
+                      const dId = e.target.value;
+                      setDistrictId(dId);
+                      const matched = districtsData.find((d) => (d._id || d.id) === dId);
+                      setDistrict(matched?.name || "");
+                      setCityId("");
+                      setCity("");
+                    }}
+                    onFocus={() => setActiveField("district")}
+                    onBlur={() => setActiveField(null)}
+                    disabled={isPartyLocked || !stateId || isDistrictsLoading}
+                    className={getInputClass(
+                      getFieldStatus(districtId || district, "district"),
+                      isPartyLocked,
+                      true
+                    )}
+                  >
+                    <option value="">
+                      {!stateId
+                        ? "Select State First"
+                        : isDistrictsLoading
+                          ? "..."
+                          : districtsData.length === 0
+                            ? "No Districts"
+                            : "Select District"}
+                    </option>
+                    {districtsData.map((d) => (
+                      <option key={d._id || d.id} value={d._id || d.id}>
+                        {d.name}
+                      </option>
+                    ))}
+                    {district && !districtsData.some((d) => (d._id || d.id) === districtId) && (
+                      <option value={districtId || district}>{district}</option>
+                    )}
+                  </select>
+                </div>
+
+                {/* City / Town */}
+                <div>
+                  <div className="flex items-center justify-between">
+                    <label className={getLabelClass(getFieldStatus(cityId || city, "city"))}>
+                      City / Town <span className="text-rose-500">*</span>
+                    </label>
+                    <div className="flex items-center gap-1.5">
+                      {!isPartyLocked && (
+                        <button
+                          type="button"
+                          onClick={() => setCityModalOpen(true)}
+                          disabled={!stateId || (hasDistrictsForState && !districtId)}
+                          className="text-xs font-semibold text-blue-600 hover:underline disabled:opacity-40 dark:text-blue-400 cursor-pointer"
+                        >
+                          +Add
+                        </button>
+                      )}
+                      {renderFieldStatusBadge(getFieldStatus(cityId || city, "city"), true)}
                     </div>
                   </div>
                   <select
@@ -2002,11 +2129,22 @@ export function LeadFormPage({
                     }}
                     onFocus={() => setActiveField("city")}
                     onBlur={() => setActiveField(null)}
-                    disabled={isPartyLocked || !stateId || isCitiesLoading}
-                    className={getInputClass(getFieldStatus(cityId, "city"), isPartyLocked, true)}
+                    disabled={
+                      isPartyLocked ||
+                      !stateId ||
+                      (hasDistrictsForState && !districtId) ||
+                      isCitiesLoading
+                    }
+                    className={getInputClass(getFieldStatus(cityId || city, "city"), isPartyLocked, true)}
                   >
                     <option value="">
-                      {!stateId ? "Select State First" : isCitiesLoading ? "..." : "Select City"}
+                      {!stateId
+                        ? "Select State First"
+                        : hasDistrictsForState && !districtId
+                          ? "Select District First"
+                          : isCitiesLoading
+                            ? "..."
+                            : "Select City / Town"}
                     </option>
                     {citiesData.map((ci) => (
                       <option key={ci._id || ci.id} value={ci._id || ci.id}>
@@ -2544,7 +2682,7 @@ export function LeadFormPage({
                   onChange={(id, p) => handleQuickAddProduct(id, p)}
                   onQuickAdd={canQuickAdd ? (searchName) => openQuickProductModal(null, searchName) : undefined}
                   showPrice={isAdmin}
-                  placeholder="Type product name, SKU, or brand to add directly..."
+                  placeholder="Type product name, HSN code, or brand to add directly..."
                   className="w-full rounded-lg border border-blue-200 bg-white px-2.5 py-1.5 text-sm text-slate-800 shadow-xs focus:border-primary focus:outline-none dark:border-white/10 dark:bg-slate-900 dark:text-white"
                 />
               </div>
@@ -2900,6 +3038,8 @@ export function LeadFormPage({
               setCountry(createdCountry.name);
               setStateId("");
               setState("");
+              setDistrictId("");
+              setDistrict("");
               setCityId("");
               setCity("");
             }
@@ -2919,6 +3059,8 @@ export function LeadFormPage({
             if (sId) {
               setStateId(sId);
               setState(createdState.name);
+              setDistrictId("");
+              setDistrict("");
               setCityId("");
               setCity("");
             }
@@ -2926,13 +3068,33 @@ export function LeadFormPage({
         />
       )}
 
-      {/* Quick Add City Modal */}
+      {/* Quick Add District Modal */}
+      {districtModalOpen && (
+        <PartyDistrictDetailModal
+          create={true}
+          defaultCountryId={countryId}
+          defaultStateId={stateId}
+          onClose={() => setDistrictModalOpen(false)}
+          onSuccess={(createdDistrict) => {
+            const dId = createdDistrict?._id || createdDistrict?.id || "";
+            if (dId) {
+              setDistrictId(dId);
+              setDistrict(createdDistrict.name);
+              setCityId("");
+              setCity("");
+            }
+          }}
+        />
+      )}
+
+      {/* Quick Add City / Town Modal */}
       {cityModalOpen && (
         <PartyCityDetailModal
           create={true}
           defaultCountryId={countryId}
           defaultStateId={stateId}
           defaultStateName={state}
+          defaultDistrictId={districtId}
           onClose={() => setCityModalOpen(false)}
           onSuccess={(createdCity) => {
             const ciId = createdCity._id || createdCity.id || "";

@@ -65,7 +65,7 @@ type ProductState = {
   product_name: string;
   product_type: "individual" | "kit";
   generic_name: string;
-  sku: string;
+  hsn_code: string;
   product_group: string;
   product_subgroup: string;
   brand: string;
@@ -89,7 +89,7 @@ const defaultProductState = (): ProductState => ({
   product_name: "",
   product_type: "individual",
   generic_name: "",
-  sku: "",
+  hsn_code: "",
   product_group: "",
   product_subgroup: "",
   brand: "",
@@ -124,8 +124,8 @@ function productToFormState(
       ? (p.product_type as ProductState["product_type"])
       : "individual",
     generic_name: stringField(p.generic_name),
-    // Clear SKU on duplicate so the new product can get a unique code
-    sku: opts?.asCopy ? "" : stringField(p.sku),
+    // HSN code can be shared across multiple products, so keep it on duplicate
+    hsn_code: stringField(p.hsn_code),
     product_group: productRefLabel(p.product_group),
     product_subgroup: productRefLabel(p.product_subgroup),
     brand: productRefLabel(p.brand),
@@ -292,7 +292,7 @@ export function ProductDetailModal({
       product_name: form.product_name.trim(),
       product_type: form.product_type,
       generic_name: form.generic_name.trim() || undefined,
-      sku: form.sku.trim() || undefined,
+      hsn_code: form.hsn_code.trim() || undefined,
       product_group: groupName || undefined,
       product_subgroup: subgroupName || undefined,
       brand: form.brand.trim() || undefined,
@@ -350,7 +350,7 @@ export function ProductDetailModal({
             : "individual";
         if (form.product_type !== oldType) patch.product_type = form.product_type;
         if (!valsEqual(form.generic_name.trim(), pObj.generic_name)) patch.generic_name = form.generic_name.trim() || null;
-        if (!valsEqual(form.sku.trim(), pObj.sku)) patch.sku = form.sku.trim() || null;
+        if (!valsEqual(form.hsn_code.trim(), pObj.hsn_code)) patch.hsn_code = form.hsn_code.trim() || null;
 
         const groupChanged = !valsEqual(groupName, oldGroup);
         const subgroupChanged = !valsEqual(subgroupName, oldSubgroup);
@@ -413,8 +413,9 @@ export function ProductDetailModal({
           return;
         }
 
-        await patchProduct({ id: productId, patch }).unwrap();
+        const updatedRes = (await patchProduct({ id: productId, patch }).unwrap()) as Record<string, unknown>;
         toast.success(mutationSuccessCopy("patchProduct"));
+        onSuccess?.(updatedRes);
         onClose();
       }
     } catch (err) {
@@ -551,13 +552,13 @@ export function ProductDetailModal({
               </div>
 
               <div className="space-y-1">
-                <label className={labelClass}>SKU / Catalog No</label>
+                <label className={labelClass}>HSN Code</label>
                 <input
                   type="text"
                   className={inputClass}
-                  placeholder="e.g. PAR-500"
-                  value={form.sku}
-                  onChange={(e) => setForm((f) => ({ ...f, sku: e.target.value.toUpperCase() }))}
+                  placeholder="e.g. 9018"
+                  value={form.hsn_code}
+                  onChange={(e) => setForm((f) => ({ ...f, hsn_code: e.target.value.toUpperCase() }))}
                   disabled={isSaving}
                 />
               </div>

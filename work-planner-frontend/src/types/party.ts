@@ -20,6 +20,7 @@ export type PartyShippingAddress = {
   address_line_1?: string;
   address_line_2?: string;
   city?: string;
+  district?: string;
   state?: string;
   pincode?: string;
   country?: string;
@@ -47,6 +48,7 @@ export interface PartyRecord {
   billing_address?: {
     street?: string;
     city?: string;
+    district?: string;
     state?: string;
     pincode?: string;
     country?: string;
@@ -55,6 +57,7 @@ export interface PartyRecord {
   shipping_address?: {
     street?: string;
     city?: string;
+    district?: string;
     state?: string;
     pincode?: string;
     country?: string;
@@ -66,6 +69,7 @@ export interface PartyRecord {
   city?: string;
   country_id?: string;
   state_id?: string;
+  district_id?: string;
   city_id?: string;
   zone_id?: string;
   contacts?: PartyContact[];
@@ -99,11 +103,23 @@ export interface PartyStateRecord {
   is_active?: boolean;
 }
 
+export interface PartyDistrictRecord {
+  _id: string;
+  id?: string;
+  name: string;
+  state?: string | PartyStateRecord;
+  code?: string;
+  description?: string;
+  is_active?: boolean;
+}
+
 export interface PartyCityRecord {
   _id: string;
   id?: string;
   name: string;
   state?: string | PartyStateRecord;
+  district?: string | PartyDistrictRecord | null;
+  locality_type?: "city" | "town" | "other";
   description?: string;
   is_active?: boolean;
 }
@@ -115,8 +131,10 @@ export interface PartyListParams {
   is_featured?: string;
   country_id?: string;
   state_id?: string;
+  district_id?: string;
   city_id?: string;
   state?: string;
+  district?: string;
   city?: string;
   page?: number | string;
   limit?: number | string;

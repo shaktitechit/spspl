@@ -33,11 +33,13 @@ const leadQuotationSchema = new mongoose.Schema(
     address: {
       address_line_1: { type: String, default: "" },
       city: { type: String, default: "" },
+      district: { type: String, default: "" },
       state: { type: String, default: "" },
       pincode: { type: String, default: "" },
       country: { type: String, default: "India" },
       country_id: { type: mongoose.Schema.Types.ObjectId, ref: "PartyCountry" },
       state_id: { type: mongoose.Schema.Types.ObjectId, ref: "PartyState" },
+      district_id: { type: mongoose.Schema.Types.ObjectId, ref: "PartyDistrict" },
       city_id: { type: mongoose.Schema.Types.ObjectId, ref: "PartyCity" },
     },
     items: [

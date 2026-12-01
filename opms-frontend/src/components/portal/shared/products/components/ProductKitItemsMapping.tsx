@@ -37,7 +37,7 @@ type CatalogProduct = {
   _id?: string;
   id?: string;
   product_name?: string;
-  sku?: string;
+  hsn_code?: string;
   product_type?: string;
   generic_name?: string;
   base_price?: number;
@@ -62,20 +62,20 @@ function productId(p: CatalogProduct | string | null | undefined): string {
 
 function productLabel(ref: ProductKitComponent["individual"]): {
   name: string;
-  sku: string;
+  hsn_code: string;
 } {
-  if (!ref) return { name: "—", sku: "" };
-  if (typeof ref === "string") return { name: ref, sku: "" };
+  if (!ref) return { name: "—", hsn_code: "" };
+  if (typeof ref === "string") return { name: ref, hsn_code: "" };
   return {
     name: ref.product_name || ref._id || "—",
-    sku: ref.sku || "",
+    hsn_code: ref.hsn_code || "",
   };
 }
 
 function formatProductOption(p: CatalogProduct): string {
   const name = p.product_name || productId(p) || "Product";
-  const sku = p.sku ? ` (${p.sku})` : "";
-  return `${name}${sku}`;
+  const hsn = p.hsn_code ? ` (${p.hsn_code})` : "";
+  return `${name}${hsn}`;
 }
 
 export type ProductKitItemsMappingProps = {
@@ -341,11 +341,11 @@ export function ProductKitItemsMapping({ kitId }: ProductKitItemsMappingProps) {
   const filteredLines = useMemo(() => {
     if (!mappedQuery) return lines;
     return lines.filter((line) => {
-      const { name, sku } = productLabel(line.individual);
+      const { name, hsn_code } = productLabel(line.individual);
       const remarksText = line.remarks || "";
       return (
         name.toLowerCase().includes(mappedQuery) ||
-        sku.toLowerCase().includes(mappedQuery) ||
+        hsn_code.toLowerCase().includes(mappedQuery) ||
         remarksText.toLowerCase().includes(mappedQuery)
       );
     });
@@ -407,7 +407,7 @@ export function ProductKitItemsMapping({ kitId }: ProductKitItemsMappingProps) {
               <input
                 type="text"
                 className={`${inputClass} pl-9 pr-9`}
-                placeholder="Search by name, generic, SKU…"
+                placeholder="Search by name, generic, HSN code…"
                 value={productSearch}
                 onChange={(e) => {
                   setProductSearch(e.target.value);
@@ -465,9 +465,9 @@ export function ProductKitItemsMapping({ kitId }: ProductKitItemsMappingProps) {
                               {p.product_name || id}
                             </div>
                             <div className="mt-0.5 flex flex-wrap gap-x-2 text-2xs text-slate-500 dark:text-slate-400">
-                              {p.sku ? (
+                              {p.hsn_code ? (
                                 <span className="font-mono uppercase">
-                                  SKU: {p.sku}
+                                  HSN: {p.hsn_code}
                                 </span>
                               ) : null}
                               {p.generic_name ? (
@@ -623,7 +623,7 @@ export function ProductKitItemsMapping({ kitId }: ProductKitItemsMappingProps) {
                 <tbody className="divide-y divide-slate-100 dark:divide-white/5">
                   {filteredLines.map((line, lineIdx) => {
                     const lineId = line._id || "";
-                    const { name, sku } = productLabel(line.individual);
+                    const { name, hsn_code } = productLabel(line.individual);
                     const draft = lineDrafts[lineId] ?? {
                       percentage: String(line.percentage ?? 0),
                       quantity:
@@ -640,9 +640,9 @@ export function ProductKitItemsMapping({ kitId }: ProductKitItemsMappingProps) {
                           <div className="font-semibold text-slate-900 dark:text-slate-50">
                             {name}
                           </div>
-                          {sku ? (
+                          {hsn_code ? (
                             <div className="mt-0.5 font-mono text-2xs text-slate-500 uppercase">
-                              SKU: {sku}
+                              HSN: {hsn_code}
                             </div>
                           ) : null}
                         </td>
@@ -704,7 +704,7 @@ export function ProductKitItemsMapping({ kitId }: ProductKitItemsMappingProps) {
                               onClick={() =>
                                 setRemoveTarget({
                                   itemId: lineId,
-                                  label: sku ? `${name} (${sku})` : name,
+                                  label: hsn_code ? `${name} (${hsn_code})` : name,
                                 })
                               }
                               disabled={busy || !lineId}

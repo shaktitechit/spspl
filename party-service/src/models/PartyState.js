@@ -45,7 +45,10 @@ const partyStateSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
-partyStateSchema.index({ name: 1, country: 1 }, { unique: true });
+partyStateSchema.index(
+  { name: 1, country: 1 },
+  { unique: true, partialFilterExpression: { deletedAt: null } }
+);
 
 export default mongoose.models.PartyState ||
   mongoose.model("PartyState", partyStateSchema);

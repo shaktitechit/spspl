@@ -1,5 +1,6 @@
 /**
  * @fileoverview Party geography ID resolution + name normalization (API + scripts).
+ * Hierarchy: Country -> State -> District -> City / Town
  */
 const { getModels } = require('../../data/mongoRegistry');
 const { ApiError } = require('../../utils/ApiError');
@@ -23,6 +24,16 @@ function resolveStateAlias(rawState, stateAliases) {
   return String(rawState).trim().replace(/\s+/g, ' ');
 }
 
+/**
+ * @param {Record<string, string>|undefined} districtAliases map: normalized alias -> canonical district name
+ */
+function resolveDistrictAlias(rawDistrict, districtAliases) {
+  const norm = normalizeGeoName(rawDistrict);
+  if (!norm) return '';
+  if (districtAliases && districtAliases[norm]) return districtAliases[norm];
+  return String(rawDistrict).trim().replace(/\s+/g, ' ');
+}
+
 function isIndiaCountryText(value) {
   const n = normalizeGeoName(value);
   if (!n) return true;
@@ -30,77 +41,105 @@ function isIndiaCountryText(value) {
 }
 
 async function resolvePartyGeoFields(body) {
-  const { PartyCountry, PartyState, PartyCity } = getModels();
+  const { PartyCountry, PartyState, PartyDistrict, PartyCity } = getModels();
 
   let countryId =
     body.country_id != null && body.country_id !== '' ? String(body.country_id) : null;
   let stateId = body.state_id != null && body.state_id !== '' ? String(body.state_id) : null;
+  let districtId =
+    body.district_id != null && body.district_id !== '' ? String(body.district_id) : null;
   let cityId = body.city_id != null && body.city_id !== '' ? String(body.city_id) : null;
 
+  let cityDoc = null;
+  let districtDoc = null;
+  let stateDoc = null;
+  let countryDoc = null;
+
   if (cityId) {
-    const city = await PartyCity.findOne({ _id: cityId, deletedAt: null }).lean();
-    if (!city) throw new ApiError(400, 'Invalid city_id');
-    stateId = String(city.state);
+    cityDoc = await PartyCity.findOne({ _id: cityId, deletedAt: null }).lean();
+    if (!cityDoc) throw new ApiError(400, 'Invalid city_id');
+    const cityDistrictId = cityDoc.district ? String(cityDoc.district) : null;
+    const cityStateId = cityDoc.state ? String(cityDoc.state) : null;
+
+    if (cityDistrictId) {
+      if (districtId && districtId !== cityDistrictId) {
+        throw new ApiError(400, 'city_id does not belong to district_id');
+      }
+      districtId = cityDistrictId;
+    }
+    if (cityStateId) {
+      if (stateId && stateId !== cityStateId) {
+        throw new ApiError(400, 'city_id does not belong to state_id');
+      }
+      stateId = cityStateId;
+    }
+  }
+
+  if (districtId) {
+    districtDoc = await PartyDistrict.findOne({ _id: districtId, deletedAt: null }).lean();
+    if (!districtDoc) throw new ApiError(400, 'Invalid district_id');
+    const distStateId = String(districtDoc.state);
+    if (stateId && stateId !== distStateId) {
+      throw new ApiError(400, 'district_id does not belong to state_id');
+    }
+    stateId = distStateId;
+    body.district = districtDoc.name;
   }
 
   if (stateId) {
-    const state = await PartyState.findOne({ _id: stateId, deletedAt: null }).lean();
-    if (!state) throw new ApiError(400, 'Invalid state_id');
-    if (countryId && String(state.country) !== String(countryId)) {
+    stateDoc = await PartyState.findOne({ _id: stateId, deletedAt: null }).lean();
+    if (!stateDoc) throw new ApiError(400, 'Invalid state_id');
+    const stCountryId = String(stateDoc.country);
+    if (countryId && countryId !== stCountryId) {
       throw new ApiError(400, 'state_id does not belong to country_id');
     }
-    countryId = String(state.country);
-    body.state = state.name;
-  } else if (countryId) {
-    const country = await PartyCountry.findOne({ _id: countryId, deletedAt: null }).lean();
-    if (!country) throw new ApiError(400, 'Invalid country_id');
+    countryId = stCountryId;
+    body.state = stateDoc.name;
   }
-
-  if (cityId) {
-    const city = await PartyCity.findOne({ _id: cityId, deletedAt: null }).lean();
-    if (!city) throw new ApiError(400, 'Invalid city_id');
-    if (stateId && String(city.state) !== String(stateId)) {
-      throw new ApiError(400, 'city_id does not belong to state_id');
-    }
-  }
-
-  body.country_id = countryId || undefined;
-  body.state_id = stateId || undefined;
-  body.city_id = cityId || undefined;
 
   if (countryId) {
-    const country = await PartyCountry.findOne({ _id: countryId, deletedAt: null }).lean();
-    if (country?.name) {
-      if (body.billing_address && typeof body.billing_address === 'object') {
-        body.billing_address.country = country.name;
-      }
-      if (body.shipping_address && typeof body.shipping_address === 'object') {
-        body.shipping_address.country = country.name;
-      }
+    countryDoc = await PartyCountry.findOne({ _id: countryId, deletedAt: null }).lean();
+    if (!countryDoc) throw new ApiError(400, 'Invalid country_id');
+  }
+
+  body.country_id = countryId || null;
+  body.state_id = stateId || null;
+  body.district_id = districtId || null;
+  body.city_id = cityId || null;
+
+  if (countryDoc?.name) {
+    if (body.billing_address && typeof body.billing_address === 'object') {
+      body.billing_address.country = countryDoc.name;
+    }
+    if (body.shipping_address && typeof body.shipping_address === 'object') {
+      body.shipping_address.country = countryDoc.name;
     }
   }
 
-  if (stateId) {
-    const state = await PartyState.findOne({ _id: stateId, deletedAt: null }).lean();
-    if (state?.name) {
-      if (body.billing_address && typeof body.billing_address === 'object') {
-        body.billing_address.state = state.name;
-      }
-      if (body.shipping_address && typeof body.shipping_address === 'object') {
-        body.shipping_address.state = state.name;
-      }
+  if (stateDoc?.name) {
+    if (body.billing_address && typeof body.billing_address === 'object') {
+      body.billing_address.state = stateDoc.name;
+    }
+    if (body.shipping_address && typeof body.shipping_address === 'object') {
+      body.shipping_address.state = stateDoc.name;
     }
   }
 
-  if (cityId) {
-    const city = await PartyCity.findOne({ _id: cityId, deletedAt: null }).lean();
-    if (city?.name) {
-      if (body.billing_address && typeof body.billing_address === 'object') {
-        body.billing_address.city = city.name;
-      }
-      if (body.shipping_address && typeof body.shipping_address === 'object') {
-        body.shipping_address.city = city.name;
-      }
+  if (districtDoc?.name) {
+    if (body.billing_address && typeof body.billing_address === 'object') {
+      body.billing_address.district = districtDoc.name;
+    }
+    if (body.shipping_address && typeof body.shipping_address === 'object') {
+      body.shipping_address.district = districtDoc.name;
+    }
+  }
+
+  if (cityDoc?.name) {
+    if (body.billing_address && typeof body.billing_address === 'object') {
+      body.billing_address.city = cityDoc.name;
+    }
+    if (body.shipping_address && typeof body.shipping_address === 'object') {
+      body.shipping_address.city = cityDoc.name;
     }
   }
 
@@ -110,6 +149,7 @@ async function resolvePartyGeoFields(body) {
 module.exports = {
   normalizeGeoName,
   resolveStateAlias,
+  resolveDistrictAlias,
   isIndiaCountryText,
   resolvePartyGeoFields,
 };

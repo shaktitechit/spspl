@@ -45,7 +45,10 @@ async function connectMongo() {
   if (mongoUri !== MONGODB_URI) {
     console.log('[connectMongo] Using 127.0.0.1 instead of host.docker.internal (host CLI)');
   }
-  const opts = {};
+  const opts = {
+    maxPoolSize: 2,
+    minPoolSize: 0,
+  };
   if (MONGODB_LOOKUP_FAMILY) opts.family = MONGODB_LOOKUP_FAMILY;
   await mongoose.connect(mongoUri, opts);
   const { getModels } = require('../../src/data/mongoRegistry');

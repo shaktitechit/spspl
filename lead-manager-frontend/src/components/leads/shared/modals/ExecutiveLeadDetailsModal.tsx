@@ -406,11 +406,10 @@ export function ExecutiveLeadDetailsModal({
               <button
                 type="button"
                 onClick={() => setActiveTab("products")}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                  activeTab === "products"
-                    ? "bg-white text-blue-600 shadow-sm dark:bg-slate-700 dark:text-blue-300"
-                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
-                }`}
+                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${activeTab === "products"
+                  ? "bg-white text-blue-600 shadow-sm dark:bg-slate-700 dark:text-blue-300"
+                  : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                  }`}
               >
                 <Package className="h-3.5 w-3.5" />
                 Product Breakdown ({aggregatedProducts.length})
@@ -418,11 +417,10 @@ export function ExecutiveLeadDetailsModal({
               <button
                 type="button"
                 onClick={() => setActiveTab("leads")}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
-                  activeTab === "leads"
-                    ? "bg-white text-blue-600 shadow-sm dark:bg-slate-700 dark:text-blue-300"
-                    : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
-                }`}
+                className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${activeTab === "leads"
+                  ? "bg-white text-blue-600 shadow-sm dark:bg-slate-700 dark:text-blue-300"
+                  : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                  }`}
               >
                 <FileText className="h-3.5 w-3.5" />
                 Requirements by Lead ({filteredLeads.length})
@@ -632,8 +630,16 @@ export function ExecutiveLeadDetailsModal({
                                     <Phone className="h-3 w-3" /> {lead.phone}
                                   </span>
                                 )}
-                                {lead.billing_address?.city && (
-                                  <span>• {lead.billing_address.city}</span>
+                                {(lead.billing_address?.city || lead.billing_address?.district) && (
+                                  <span>
+                                    • {[lead.billing_address?.city, lead.billing_address?.district]
+                                      .filter(
+                                        (v, idx, arr) =>
+                                          Boolean(v?.trim()) &&
+                                          arr.findIndex((x) => (x || "").trim().toLowerCase() === (v || "").trim().toLowerCase()) === idx
+                                      )
+                                      .join(", ")}
+                                  </span>
                                 )}
                                 <span>• Created: {formatLeadDate(lead.createdAt)}</span>
                               </div>
@@ -642,16 +648,14 @@ export function ExecutiveLeadDetailsModal({
 
                           <div className="flex items-center gap-2">
                             <span
-                              className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                                statusCfg?.bg || "bg-slate-100"
-                              } ${statusCfg?.text || "text-slate-800"}`}
+                              className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${statusCfg?.bg || "bg-slate-100"
+                                } ${statusCfg?.text || "text-slate-800"}`}
                             >
                               {statusCfg?.label || lead.status}
                             </span>
                             <span
-                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                                priorityCfg?.bg || "bg-slate-100"
-                              } ${priorityCfg?.text || "text-slate-800"}`}
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${priorityCfg?.bg || "bg-slate-100"
+                                } ${priorityCfg?.text || "text-slate-800"}`}
                             >
                               {priorityCfg?.label || lead.priority}
                             </span>

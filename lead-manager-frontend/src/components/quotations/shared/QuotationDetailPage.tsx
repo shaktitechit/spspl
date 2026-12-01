@@ -1331,14 +1331,41 @@ export default function QuotationDetailPage({ quotationId, portalHome = "/dashbo
                     <Tag className="h-3.5 w-3.5 text-slate-400" /> GSTIN: {displayedQuotation.gstin}
                   </div>
                 )}
-                {displayedQuotation.address?.address_line_1 && (
-                  <div className="mt-2 rounded-xl bg-slate-50 p-2.5 text-[11px] text-slate-600 dark:bg-slate-800/60 dark:text-slate-300">
-                    {displayedQuotation.address.address_line_1}
-                    {displayedQuotation.address.city ? `, ${displayedQuotation.address.city}` : ""}
-                    {displayedQuotation.address.state ? `, ${displayedQuotation.address.state}` : ""}
-                    {displayedQuotation.address.pincode ? ` - ${displayedQuotation.address.pincode}` : ""}
-                  </div>
-                )}
+                {(() => {
+                  const addr = displayedQuotation.address;
+                  const line1 = addr?.address_line_1?.trim() || "";
+                  const cityVal = addr?.city?.trim() || "";
+                  const districtVal = addr?.district?.trim() || "";
+                  const stateVal = addr?.state?.trim() || "";
+                  const pincodeVal = addr?.pincode?.trim() || "";
+                  const countryVal = addr?.country?.trim() || "";
+                  const hasAnyAddress = Boolean(line1 || cityVal || districtVal || stateVal || pincodeVal);
+                  if (!hasAnyAddress) return null;
+
+                  const dedupedGeo = [cityVal, districtVal, stateVal].filter(
+                    (v, idx, arr) =>
+                      Boolean(v) &&
+                      arr.findIndex((x) => x.toLowerCase() === v.toLowerCase()) === idx
+                  );
+                  const mainLine = [line1, ...dedupedGeo].filter(Boolean).join(", ");
+
+                  return (
+                    <div className="mt-2 rounded-xl bg-slate-50 p-2.5 text-[11px] text-slate-600 dark:bg-slate-800/60 dark:text-slate-300 space-y-1.5">
+                      <div>
+                        {mainLine}
+                        {pincodeVal ? `${mainLine ? " - " : ""}${pincodeVal}` : ""}
+                        {countryVal ? `${mainLine || pincodeVal ? ", " : ""}${countryVal}` : ""}
+                      </div>
+                      {(stateVal || districtVal || cityVal) && (
+                        <div className="flex flex-wrap gap-x-3 gap-y-0.5 border-t border-slate-200/70 pt-1 text-[10px] text-slate-500 dark:border-white/10 dark:text-slate-400">
+                          {stateVal && <span><strong className="text-slate-600 dark:text-slate-300">State:</strong> {stateVal}</span>}
+                          {districtVal && <span><strong className="text-slate-600 dark:text-slate-300">District:</strong> {districtVal}</span>}
+                          {cityVal && <span><strong className="text-slate-600 dark:text-slate-300">City / Town:</strong> {cityVal}</span>}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             </div>
 

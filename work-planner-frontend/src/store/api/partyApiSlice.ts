@@ -3,6 +3,7 @@ import { PARTY_SERVICE_URL } from "@/lib/env";
 import type {
   PartyCityRecord,
   PartyCountryRecord,
+  PartyDistrictRecord,
   PartyListParams,
   PartyListResponse,
   PartyRecord,
@@ -14,6 +15,7 @@ import type {
 export type {
   PartyCityRecord,
   PartyCountryRecord,
+  PartyDistrictRecord,
   PartyListParams,
   PartyListResponse,
   PartyRecord,
@@ -109,13 +111,39 @@ export const partyApiSlice = baseApi.injectEndpoints({
       },
       providesTags: ["Party" as const],
     }),
-    getPartyCities: builder.query<
-      PartyCityRecord[],
+    getPartyDistricts: builder.query<
+      PartyDistrictRecord[],
       { state_id?: string; country_id?: string; limit?: number; status?: string } | void
     >({
       query: (params) => {
         const query = new URLSearchParams();
         if (params?.state_id) query.append("state_id", params.state_id);
+        if (params?.country_id) query.append("country_id", params.country_id);
+        query.append("limit", String(params?.limit ?? 1000));
+        query.append("status", params?.status ?? "active");
+        const path = `party-districts?${query.toString()}`;
+        if (PARTY_SERVICE_URL && /^https?:\/\//i.test(PARTY_SERVICE_URL)) {
+          return `${PARTY_SERVICE_URL.replace(/\/$/, "")}/api/${path}`;
+        }
+        return path;
+      },
+      transformResponse: (res: any) => {
+        const raw = res?.data ?? res;
+        if (Array.isArray(raw)) return raw;
+        if (Array.isArray(raw?.data)) return raw.data;
+        if (Array.isArray(raw?.items)) return raw.items;
+        return [];
+      },
+      providesTags: ["Party" as const],
+    }),
+    getPartyCities: builder.query<
+      PartyCityRecord[],
+      { state_id?: string; district_id?: string; country_id?: string; limit?: number; status?: string } | void
+    >({
+      query: (params) => {
+        const query = new URLSearchParams();
+        if (params?.state_id) query.append("state_id", params.state_id);
+        if (params?.district_id) query.append("district_id", params.district_id);
         if (params?.country_id) query.append("country_id", params.country_id);
         query.append("limit", String(params?.limit ?? 5000));
         query.append("status", params?.status ?? "active");
@@ -225,6 +253,42 @@ export const partyApiSlice = baseApi.injectEndpoints({
       transformResponse: (res: any) => res?.data ?? res,
       invalidatesTags: ["Party" as const],
     }),
+    getPartyDistrict: builder.query<PartyDistrictRecord, string>({
+      query: (id) => {
+        const path = `party-districts/${id}`;
+        if (PARTY_SERVICE_URL && /^https?:\/\//i.test(PARTY_SERVICE_URL)) {
+          return `${PARTY_SERVICE_URL.replace(/\/$/, "")}/api/${path}`;
+        }
+        return path;
+      },
+      transformResponse: (res: any) => res?.data ?? res,
+      providesTags: (_r, _e, id) => [{ type: "Party" as const, id: `district-${id}` }],
+    }),
+    createPartyDistrict: builder.mutation<PartyDistrictRecord, Partial<PartyDistrictRecord>>({
+      query: (body) => ({
+        url: PARTY_SERVICE_URL && /^https?:\/\//i.test(PARTY_SERVICE_URL)
+          ? `${PARTY_SERVICE_URL.replace(/\/$/, "")}/api/party-districts`
+          : "party-districts",
+        method: "POST",
+        body,
+      }),
+      transformResponse: (res: any) => res?.data ?? res,
+      invalidatesTags: ["Party" as const],
+    }),
+    patchPartyDistrict: builder.mutation<
+      PartyDistrictRecord,
+      { id: string; patch: Partial<PartyDistrictRecord> }
+    >({
+      query: ({ id, patch }) => ({
+        url: PARTY_SERVICE_URL && /^https?:\/\//i.test(PARTY_SERVICE_URL)
+          ? `${PARTY_SERVICE_URL.replace(/\/$/, "")}/api/party-districts/${id}`
+          : `party-districts/${id}`,
+        method: "PATCH",
+        body: patch,
+      }),
+      transformResponse: (res: any) => res?.data ?? res,
+      invalidatesTags: ["Party" as const],
+    }),
     getPartyCity: builder.query<PartyCityRecord, string>({
       query: (id) => {
         const path = `party-cities/${id}`;
@@ -290,6 +354,8 @@ export const {
   useLazyGetPartyCountriesQuery,
   useGetPartyStatesQuery,
   useLazyGetPartyStatesQuery,
+  useGetPartyDistrictsQuery,
+  useLazyGetPartyDistrictsQuery,
   useGetPartyCitiesQuery,
   useLazyGetPartyCitiesQuery,
   useCreatePartyMutation,
@@ -300,6 +366,9 @@ export const {
   useGetPartyStateQuery,
   useCreatePartyStateMutation,
   usePatchPartyStateMutation,
+  useGetPartyDistrictQuery,
+  useCreatePartyDistrictMutation,
+  usePatchPartyDistrictMutation,
   useGetPartyCityQuery,
   useCreatePartyCityMutation,
   usePatchPartyCityMutation,
@@ -313,5 +382,6 @@ export const useListPartiesQuery = useGetPartiesQuery;
 export const useLazyListPartiesQuery = useLazyGetPartiesQuery;
 export const useListPartyCountriesQuery = useGetPartyCountriesQuery;
 export const useListPartyStatesQuery = useGetPartyStatesQuery;
+export const useListPartyDistrictsQuery = useGetPartyDistrictsQuery;
 export const useListPartyCitiesQuery = useGetPartyCitiesQuery;
 

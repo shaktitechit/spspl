@@ -34,11 +34,13 @@ const leadAddressSchema = new mongoose.Schema(
     address_line_1: String,
     address_line_2: String,
     city: { type: String, trim: true },
+    district: { type: String, trim: true },
     state: { type: String, trim: true },
     pincode: { type: String, trim: true },
     country: { type: String, default: "India" },
     country_id: { type: mongoose.Schema.Types.ObjectId, ref: "PartyCountry" },
     state_id: { type: mongoose.Schema.Types.ObjectId, ref: "PartyState" },
+    district_id: { type: mongoose.Schema.Types.ObjectId, ref: "PartyDistrict" },
     city_id: { type: mongoose.Schema.Types.ObjectId, ref: "PartyCity" },
   },
   { _id: false }

@@ -10,7 +10,6 @@ const partyCountrySchema = new mongoose.Schema(
     name: {
       type: String,
       required: true,
-      unique: true,
       trim: true,
       index: true,
     },
@@ -43,6 +42,11 @@ const partyCountrySchema = new mongoose.Schema(
     },
   },
   { timestamps: true }
+);
+
+partyCountrySchema.index(
+  { name: 1 },
+  { unique: true, partialFilterExpression: { deletedAt: null } }
 );
 
 export default mongoose.models.PartyCountry ||

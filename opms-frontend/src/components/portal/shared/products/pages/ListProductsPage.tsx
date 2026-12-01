@@ -74,7 +74,7 @@ type ProductRow = {
   product_type?: "individual" | "kit";
   generic_name?: string;
   aliases?: string[];
-  sku?: string;
+  hsn_code?: string;
   product_group?: string;
   product_subgroup?: string;
   brand?: string;
@@ -102,7 +102,7 @@ function rowKey(row: unknown): string {
 function rowLabel(row: ProductRow, fallbackId: string): string {
   if (typeof row.product_name === "string" && row.product_name.trim())
     return row.product_name.trim();
-  if (typeof row.sku === "string" && row.sku.trim()) return row.sku.trim();
+  if (typeof row.hsn_code === "string" && row.hsn_code.trim()) return row.hsn_code.trim();
   return fallbackId || "Product";
 }
 
@@ -477,7 +477,7 @@ export default function ListProductsPage({
               Product Inventory
             </h1>
             <p className="mt-0.5 text-xs text-slate-600 dark:text-slate-400 max-w-xl">
-              Catalog of SKUs, groups, and active listing status.
+              Catalog of products, HSN codes, groups, and active listing status.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -522,7 +522,7 @@ export default function ListProductsPage({
       <ListEntitySearchPanel
         searchQuery={search}
         onSearchChange={handleSearchChange}
-        desktopPlaceholder="Search by name, generic name, SKU, brand, manufacturer..."
+        desktopPlaceholder="Search by name, generic name, HSN code, brand, manufacturer..."
         mobilePlaceholder="Search products…"
         filters={searchPanelFilters}
         compact
@@ -642,7 +642,7 @@ export default function ListProductsPage({
                     const brandText = [brandPart, mfrPart].filter(Boolean).join(" / ") || "—";
 
                     const generic = p.generic_name?.trim() || "";
-                    const sku = p.sku?.trim() || "";
+                    const hsnCode = p.hsn_code?.trim() || "";
 
                     const unitLabel = productRefLabel(p.unit) || "—";
                     const productType =
@@ -698,9 +698,9 @@ export default function ListProductsPage({
                                 </span>
                               </div>
                               <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-2xs text-slate-500 dark:text-slate-400">
-                                {sku ? (
+                                {hsnCode ? (
                                   <span className="font-mono uppercase tracking-wider bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 rounded">
-                                    SKU: {sku}
+                                    HSN: {hsnCode}
                                   </span>
                                 ) : null}
                                 {generic ? (

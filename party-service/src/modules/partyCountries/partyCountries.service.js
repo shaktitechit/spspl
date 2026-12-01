@@ -5,6 +5,15 @@ const { getModels } = require('../../data/mongoRegistry');
 const { toPlain } = require('../../utils/mongoJson');
 const { ApiError } = require('../../utils/ApiError');
 const activityService = require('../activity/activity.service');
+const {
+  normalizeGeoName,
+  extractBulkItems,
+  extractBulkDeleteIds,
+  parseActiveFlag,
+  aggregateActiveRefCounts,
+  formatBlockerReason,
+  pluralize,
+} = require('../parties/partyGeoBulk.util');
 
 function buildListFilter(query = {}) {
   const filter = { deletedAt: null };
@@ -145,4 +154,190 @@ async function softDelete(id, user) {
   return { success: true };
 }
 
-module.exports = { list, get, create, update, softDelete };
+async function bulkCreate(body, user) {
+  const items = extractBulkItems(body, { entityLabel: 'countries' });
+  const { PartyCountry } = getModels();
+
+  const existingRows = await PartyCountry.find({ deletedAt: null }).select('name').lean();
+  const existingNames = new Set(existingRows.map((r) => normalizeGeoName(r.name)));
+  const seenInBatch = new Set();
+
+  const toInsert = [];
+  const rowMeta = [];
+  const skipped = [];
+  const failed = [];
+
+  for (let index = 0; index < items.length; index++) {
+    const item = items[index];
+    if (!item || typeof item !== 'object') {
+      failed.push({ index, name: '', reason: 'Row must be an object' });
+      continue;
+    }
+
+    const name = item.name != null ? String(item.name).trim() : '';
+    if (!name) {
+      failed.push({ index, name: '', reason: 'name is required' });
+      continue;
+    }
+
+    const norm = normalizeGeoName(name);
+    if (existingNames.has(norm)) {
+      skipped.push({ index, name, reason: `Country "${name}" already exists` });
+      continue;
+    }
+    if (seenInBatch.has(norm)) {
+      skipped.push({ index, name, reason: 'Duplicate entry in upload' });
+      continue;
+    }
+
+    seenInBatch.add(norm);
+    const isoRaw = item.iso_code != null ? String(item.iso_code).trim().toUpperCase() : '';
+    const descRaw = item.description != null ? String(item.description).trim() : undefined;
+
+    toInsert.push({
+      name,
+      iso_code: isoRaw || undefined,
+      description: descRaw || undefined,
+      is_active: parseActiveFlag(item.is_active, true),
+      created_by: user?._id,
+    });
+    rowMeta.push({ index, name });
+  }
+
+  let created = [];
+  if (toInsert.length > 0) {
+    try {
+      const inserted = await PartyCountry.insertMany(toInsert, { ordered: false });
+      created = inserted.map((doc) => toPlain(doc.toObject()));
+    } catch (err) {
+      if (err && (err.code === 11000 || Array.isArray(err.writeErrors))) {
+        const insertedDocs = Array.isArray(err.insertedDocs) ? err.insertedDocs : [];
+        created = insertedDocs.map((doc) => toPlain(doc.toObject ? doc.toObject() : doc));
+        for (const we of err.writeErrors || []) {
+          const meta = rowMeta[we.index] || { index: we.index, name: '' };
+          if (we.code === 11000) {
+            skipped.push({
+              index: meta.index,
+              name: meta.name,
+              reason: `Country "${meta.name}" already exists`,
+            });
+          } else {
+            failed.push({
+              index: meta.index,
+              name: meta.name,
+              reason: we.errmsg || 'Insert failed',
+            });
+          }
+        }
+      } else {
+        throw err;
+      }
+    }
+  }
+
+  if (created.length > 0 && user) {
+    await activityService.create({
+      actor: user._id,
+      entity_type: 'party',
+      entity_id: created[0]._id,
+      action: 'created',
+      message: `Bulk uploaded ${created.length} party ${created.length === 1 ? 'country' : 'countries'}`,
+    });
+  }
+
+  return {
+    createdCount: created.length,
+    skippedCount: skipped.length,
+    failedCount: failed.length,
+    created,
+    skipped,
+    failed,
+  };
+}
+
+async function bulkDelete(body, user) {
+  const { validObjectIds, validIdStrings, invalidIds } = extractBulkDeleteIds(body);
+  if (validObjectIds.length === 0) {
+    return {
+      deletedCount: 0,
+      deletedIds: [],
+      blockedCount: 0,
+      blocked: [],
+      notFoundIds: invalidIds,
+    };
+  }
+
+  const { PartyCountry, PartyState, Party } = getModels();
+  const docs = await PartyCountry.find({ _id: { $in: validObjectIds }, deletedAt: null })
+    .select('_id name')
+    .lean();
+
+  const foundMap = new Map(docs.map((d) => [String(d._id), d]));
+  const notFoundIds = [
+    ...invalidIds,
+    ...validIdStrings.filter((id) => !foundMap.has(id)),
+  ];
+
+  const foundObjectIds = docs.map((d) => d._id);
+  const [stateCounts, partyCounts] = await Promise.all([
+    aggregateActiveRefCounts(PartyState, 'country', foundObjectIds),
+    aggregateActiveRefCounts(Party, 'country_id', foundObjectIds),
+  ]);
+
+  const deletableObjectIds = [];
+  const deletedIds = [];
+  const deletedNames = [];
+  const blocked = [];
+
+  for (const doc of docs) {
+    const idStr = String(doc._id);
+    const statesCount = stateCounts.get(idStr) || 0;
+    const partiesCount = partyCounts.get(idStr) || 0;
+
+    if (statesCount > 0 || partiesCount > 0) {
+      const parts = [];
+      if (statesCount > 0) parts.push(pluralize(statesCount, 'state', 'states'));
+      if (partiesCount > 0) parts.push(pluralize(partiesCount, 'party', 'parties'));
+      blocked.push({
+        id: idStr,
+        name: doc.name,
+        reason: formatBlockerReason(parts, 'country'),
+      });
+    } else {
+      deletableObjectIds.push(doc._id);
+      deletedIds.push(idStr);
+      deletedNames.push(doc.name);
+    }
+  }
+
+  if (deletableObjectIds.length > 0) {
+    await PartyCountry.updateMany(
+      { _id: { $in: deletableObjectIds }, deletedAt: null },
+      { $set: { deletedAt: new Date(), updated_by: user?._id } }
+    );
+
+    if (user) {
+      const preview =
+        deletedNames.length > 10
+          ? `${deletedNames.slice(0, 10).join(', ')} (+${deletedNames.length - 10} more)`
+          : deletedNames.join(', ');
+      await activityService.create({
+        actor: user._id,
+        entity_type: 'party',
+        entity_id: deletedIds[0],
+        action: 'deleted',
+        message: `Bulk deleted ${deletedIds.length} party ${deletedIds.length === 1 ? 'country' : 'countries'}: ${preview}`,
+      });
+    }
+  }
+
+  return {
+    deletedCount: deletedIds.length,
+    deletedIds,
+    blockedCount: blocked.length,
+    blocked,
+    notFoundIds,
+  };
+}
+
+module.exports = { list, get, create, update, softDelete, bulkCreate, bulkDelete };

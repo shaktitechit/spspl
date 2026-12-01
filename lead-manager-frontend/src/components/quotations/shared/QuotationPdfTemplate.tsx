@@ -125,13 +125,16 @@ export default function QuotationPdfTemplate({
 
   const custAddress = quotation.address
     ? [
-      quotation.address.address_line_1,
-      quotation.address.city,
-      quotation.address.state,
-      quotation.address.pincode,
-    ]
-      .filter(Boolean)
-      .join(", ")
+        quotation.address.address_line_1,
+        ...[quotation.address.city, quotation.address.district, quotation.address.state].filter(
+          (v, idx, arr) =>
+            Boolean(v?.trim()) &&
+            arr.findIndex((x) => (x || "").trim().toLowerCase() === (v || "").trim().toLowerCase()) === idx
+        ),
+        quotation.address.pincode,
+      ]
+        .filter(Boolean)
+        .join(", ")
     : "";
 
   const signatoryContacts = [

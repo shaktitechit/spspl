@@ -43,6 +43,7 @@ export type LeadProductItem = {
     _id: string;
     product_name: string;
     sku?: string;
+    hsn_code?: string;
     base_price?: number;
     unit?: string;
   } | string;
@@ -69,11 +70,13 @@ export type LeadAddress = {
   address_line_1?: string;
   address_line_2?: string;
   city?: string;
+  district?: string;
   state?: string;
   pincode?: string;
   country?: string;
   country_id?: string;
   state_id?: string;
+  district_id?: string;
   city_id?: string;
 };
 
@@ -136,8 +139,13 @@ export type LeadRecord = {
     party_name: string;
     mobile?: string;
     email?: string;
+    city?: string;
     district?: string;
     state?: string;
+    country_id?: string;
+    state_id?: string;
+    district_id?: string;
+    city_id?: string;
     billing_address?: LeadAddress;
   };
   contact_person_id?: string;
@@ -182,6 +190,10 @@ export type LeadInputPayload = Omit<
   party_id?: string | null | { _id: string; party_name?: string };
   contact_person_id?: string;
   contacts?: LeadContactItem[];
+  city?: string;
+  district?: string;
+  state?: string;
+  address?: string;
 };
 
 export type FollowUpActionRecord = {

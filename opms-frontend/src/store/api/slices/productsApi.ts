@@ -10,6 +10,7 @@ export type ProductWriteBody = {
   generic_name?: string | null;
   aliases?: string[];
   sku?: string | null;
+  hsn_code?: string | null;
   product_group?: string | null;
   product_subgroup?: string | null;
   brand?: string | null;
@@ -48,6 +49,8 @@ export type ProductListParams = {
   ids?: string;
   /** Comma-separated SKUs (uppercase-insensitive match) */
   skus?: string;
+  /** Comma-separated HSN codes (uppercase-insensitive match) */
+  hsn_codes?: string;
   [key: string]: string | undefined;
 };
 

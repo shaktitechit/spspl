@@ -16,25 +16,43 @@ export type PartyGeoDrawerSectionProps = {
 
 export function PartyGeoDrawerSection({ partyId, initial, disabled, onSave }: PartyGeoDrawerSectionProps) {
   const [geo, setGeo] = useState<PartyGeoFieldsValue>(initial);
-  const [billingNames, setBillingNames] = useState<{ country?: string; state?: string; city?: string }>({});
+  const [billingNames, setBillingNames] = useState<{
+    country?: string;
+    state?: string;
+    district?: string;
+    city?: string;
+  }>({});
 
   useEffect(() => {
     setGeo(initial);
-  }, [partyId, initial.country_id, initial.state_id, initial.city_id, initial.state, initial.district]);
+  }, [
+    partyId,
+    initial.country_id,
+    initial.state_id,
+    initial.district_id,
+    initial.city_id,
+    initial.state,
+    initial.district,
+  ]);
 
-  const persist = async (next: PartyGeoFieldsValue, names: { country?: string; state?: string; city?: string }) => {
+  const persist = async (
+    next: PartyGeoFieldsValue,
+    names: { country?: string; state?: string; district?: string; city?: string }
+  ) => {
     setGeo(next);
     const patch: Record<string, unknown> = {
       country_id: next.country_id || null,
       state_id: next.state_id || null,
+      district_id: next.district_id || null,
       city_id: next.city_id || null,
       state: next.state || "",
       district: next.district || "",
     };
-    if (names.country || names.state || names.city) {
+    if (names.country || names.state || names.district || names.city) {
       patch.billing_address = {
         country: names.country,
         state: names.state,
+        district: names.district,
         city: names.city,
       };
     }
@@ -44,7 +62,7 @@ export function PartyGeoDrawerSection({ partyId, initial, disabled, onSave }: Pa
   return (
     <div className="space-y-3.5 bg-slate-50/50 dark:bg-slate-850/30 border border-slate-200 dark:border-slate-850/50 rounded-xl p-4.5">
       <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider border-b border-slate-200 dark:border-slate-800 pb-2">
-        📍 Geography (Country / State / City)
+        📍 Geography (Country / State / District / City-Town)
       </h4>
       <div className="grid grid-cols-1 gap-3.5">
         <PartyGeoFields
@@ -53,7 +71,7 @@ export function PartyGeoDrawerSection({ partyId, initial, disabled, onSave }: Pa
           inputClass={drawerInputClass}
           labelClass={drawerLabelClass}
           disabled={disabled}
-          onSyncAddressNames={(names) => setBillingNames(names)}
+          onSyncAddressNames={(names) => setBillingNames((prev) => ({ ...prev, ...names }))}
         />
         <button
           type="button"

@@ -129,7 +129,8 @@ const DEFAULT_LEAD_EXPORT_COLUMNS: ColumnDef[] = [
   { key: "departments", label: "Departments*", defaultSelected: true, widthPdf: 1.3 },
   { key: "phone", label: "Phone*", defaultSelected: true, widthPdf: 1.2 },
   { key: "email", label: "Email", defaultSelected: false, widthPdf: 1.4 },
-  { key: "city", label: "City", defaultSelected: false, widthPdf: 1 },
+  { key: "city", label: "City / Town", defaultSelected: false, widthPdf: 1 },
+  { key: "district", label: "District", defaultSelected: false, widthPdf: 1 },
   { key: "state", label: "State", defaultSelected: false, widthPdf: 1 },
   { key: "industry", label: "Industry / Domain", defaultSelected: false, widthPdf: 1.3 },
   { key: "source", label: "Source*", defaultSelected: true, widthPdf: 1.2 },
@@ -369,7 +370,8 @@ export function ListLeadsPage({ portalHome = "/dashboard", scope, fixedSource }:
       (lead as any).company_name || party?.party_name || (party as any)?.legal_name || "N/A";
     const phoneVal = (lead as any).phone || party?.mobile || "N/A";
     const emailVal = (lead as any).email || party?.email || "N/A";
-    const cityVal = lead.billing_address?.city || (lead as any).city || party?.billing_address?.city || party?.district || "N/A";
+    const cityVal = lead.billing_address?.city || (lead as any).city || party?.billing_address?.city || party?.city || "N/A";
+    const districtVal = lead.billing_address?.district || (lead as any).district || party?.billing_address?.district || party?.district || "N/A";
     const stateVal = lead.billing_address?.state || (lead as any).state || party?.billing_address?.state || party?.state || "N/A";
     const createdDate = lead.createdAt || (lead as any).created_at;
     const createdByName = getCreatedByName(lead.created_by, "System");
@@ -382,6 +384,7 @@ export function ListLeadsPage({ portalHome = "/dashboard", scope, fixedSource }:
       phone: phoneVal,
       email: emailVal,
       city: cityVal,
+      district: districtVal,
       state: stateVal,
       industry: lead.industry || "—",
       source: typeof lead.source === "string" ? lead.source : (lead.source as any)?.name || "Direct",
@@ -499,7 +502,8 @@ export function ListLeadsPage({ portalHome = "/dashboard", scope, fixedSource }:
     for (const prod of rawProducts) {
       const name = getFieldText(prod.product_name);
       if (name) {
-        addProd(name, name, getFieldText(prod.sku) || undefined);
+        const hsn = getFieldText(prod.hsn_code);
+        addProd(name, name, hsn ? `HSN: ${hsn}` : undefined);
       }
     }
 

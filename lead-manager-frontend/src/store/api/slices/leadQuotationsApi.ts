@@ -63,11 +63,13 @@ export type QuotationRevisionSnapshot = {
   address?: {
     address_line_1?: string;
     city?: string;
+    district?: string;
     state?: string;
     pincode?: string;
     country?: string;
     country_id?: string;
     state_id?: string;
+    district_id?: string;
     city_id?: string;
   };
   items?: LeadQuotationItem[];
@@ -195,11 +197,13 @@ export type LeadQuotationRecord = {
   address?: {
     address_line_1?: string;
     city?: string;
+    district?: string;
     state?: string;
     pincode?: string;
     country?: string;
     country_id?: string;
     state_id?: string;
+    district_id?: string;
     city_id?: string;
   };
   items: LeadQuotationItem[];
@@ -353,11 +357,13 @@ export type CreateQuotationPayload = {
   address?: {
     address_line_1?: string;
     city?: string;
+    district?: string;
     state?: string;
     pincode?: string;
     country?: string;
     country_id?: string;
     state_id?: string;
+    district_id?: string;
     city_id?: string;
   };
   items: Array<{
@@ -445,6 +451,7 @@ export type ConvertQuotationPayload = {
     address_line_1?: string;
     address_line_2?: string;
     city?: string;
+    district?: string;
     state?: string;
     pincode?: string;
     country?: string;
@@ -460,6 +467,7 @@ export type ConvertQuotationPayload = {
     address_line_1?: string;
     address_line_2?: string;
     city?: string;
+    district?: string;
     state?: string;
     pincode?: string;
     country?: string;
@@ -487,6 +495,7 @@ export type ConvertQuotationPayload = {
     productId?: string;
     product_name?: string;
     sku?: string;
+    hsn_code?: string;
     brand?: string;
     manufacturer?: string;
     product_group?: string;

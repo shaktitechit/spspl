@@ -254,10 +254,14 @@ function requireExpenseRole(...allowedRoles) {
     }
     const isAdmin = isExpenseAdmin(req.user);
     const isFinance = isExpenseFinance(req.user);
+    const isManager = isExpenseManager(req.user);
+    const isCoordinator = isExpenseCoordinator(req.user);
 
     const hasAllowed = allowed.some((role) => {
       if (role === 'admin' && isAdmin) return true;
       if (role === 'finance' && isFinance) return true;
+      if (role === 'manager' && isManager) return true;
+      if (role === 'coordinator' && isCoordinator) return true;
       return false;
     });
 

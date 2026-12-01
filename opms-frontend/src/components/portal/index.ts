@@ -20,6 +20,7 @@ export { default as ZonePartiesPage } from "./shared/parties/pages/ZonePartiesPa
 export { default as ZoneDetailModal } from "./shared/parties/modals/ZoneDetailModal";
 export { default as ListPartyCountriesPage } from "./shared/parties/pages/ListPartyCountriesPage";
 export { default as ListPartyStatesPage } from "./shared/parties/pages/ListPartyStatesPage";
+export { default as ListPartyDistrictsPage } from "./shared/parties/pages/ListPartyDistrictsPage";
 export { default as ListPartyCitiesPage } from "./shared/parties/pages/ListPartyCitiesPage";
 export { default as ListProductsPage } from "./shared/products/pages/ListProductsPage";
 export { default as ListProductGroupsPage } from "./shared/products/pages/ListProductGroupsPage";

@@ -7,25 +7,28 @@ import {
   useGetPartyCityQuery,
   useListPartyCountriesQuery,
   useListPartyStatesQuery,
+  useListPartyDistrictsQuery,
   usePatchPartyCityMutation,
 } from "@/store/api";
 import { LargeModalPortal } from "@/components/portal/shared/ui/modals/LargeModalPortal";
-import { X } from "lucide-react";
+import { Plus, X } from "lucide-react";
+import PartyDistrictDetailModal from "./PartyDistrictDetailModal";
 
 export type PartyCityDetailModalProps = {
   cityId: string | null;
   create?: boolean;
   defaultStateId?: string;
   defaultCountryId?: string;
+  defaultDistrictId?: string;
   onClose: () => void;
   onSuccess?: (city?: any) => void;
 };
 
 const inputClass =
-  "w-full rounded-lg border border-slate-200/95 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-500/25 dark:border-white/15 dark:bg-slate-950 dark:text-slate-55";
+  "w-full rounded-lg border border-slate-200/95 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-500/25 dark:border-white/15 dark:bg-slate-950 dark:text-slate-50";
 const labelClass = "text-xs font-semibold text-slate-700 dark:text-slate-300";
 const btnSecondaryClass =
-  "rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-55 dark:border-white/10 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 cursor-pointer";
+  "rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/10 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 cursor-pointer";
 const btnPrimaryClass =
   "rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-400 cursor-pointer";
 
@@ -34,6 +37,7 @@ export default function PartyCityDetailModal({
   create = false,
   defaultStateId = "",
   defaultCountryId = "",
+  defaultDistrictId = "",
   onClose,
   onSuccess,
 }: PartyCityDetailModalProps) {
@@ -53,14 +57,28 @@ export default function PartyCityDetailModal({
   );
   const states = useMemo(() => (Array.isArray(statesData?.data) ? statesData.data : []), [statesData]);
 
+  const [stateId, setStateId] = useState(defaultStateId);
+  const { data: districtsData } = useListPartyDistrictsQuery(
+    stateId ? { limit: 1000, state_id: stateId, status: "active" } : { limit: 0 },
+    { skip: !stateId }
+  );
+  const districts = useMemo(
+    () => (Array.isArray(districtsData?.data) ? districtsData.data : []),
+    [districtsData]
+  );
+
   const [createCity] = useCreatePartyCityMutation();
   const [patchCity] = usePatchPartyCityMutation();
 
   const [name, setName] = useState("");
-  const [stateId, setStateId] = useState(defaultStateId);
+  const [districtId, setDistrictId] = useState(defaultDistrictId);
+  const [localityType, setLocalityType] = useState<"city" | "town" | "other">("city");
   const [description, setDescription] = useState("");
   const [isActive, setIsActive] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
+  const [districtModalOpen, setDistrictModalOpen] = useState(false);
+
+  const districtRequired = districts.length > 0;
 
   useEffect(() => {
     if (isEdit && cityData) {
@@ -74,16 +92,24 @@ export default function PartyCityDetailModal({
           ? st.country._id
           : st?.country;
       if (c) setCountryId(String(c));
+      const d =
+        cityData.district && typeof cityData.district === "object"
+          ? cityData.district._id
+          : cityData.district;
+      setDistrictId(d ? String(d) : "");
+      setLocalityType(cityData.locality_type || "city");
       setDescription(cityData.description || "");
       setIsActive(cityData.is_active !== false);
     } else if (create) {
       setName("");
       setCountryId(defaultCountryId || countries[0]?._id || "");
       setStateId(defaultStateId || "");
+      setDistrictId(defaultDistrictId || "");
+      setLocalityType("city");
       setDescription("");
       setIsActive(true);
     }
-  }, [isEdit, create, cityData, defaultCountryId, defaultStateId, countries]);
+  }, [isEdit, create, cityData, defaultCountryId, defaultStateId, defaultDistrictId, countries]);
 
   useEffect(() => {
     if (!stateId && states.length > 0 && create) {
@@ -94,11 +120,15 @@ export default function PartyCityDetailModal({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim()) {
-      toast.error("City name is required");
+      toast.error("City / Town name is required");
       return;
     }
     if (!stateId) {
       toast.error("State is required");
+      return;
+    }
+    if (districtRequired && !districtId) {
+      toast.error("District is required");
       return;
     }
 
@@ -107,21 +137,23 @@ export default function PartyCityDetailModal({
       const body = {
         name: name.trim(),
         state: stateId,
+        district: districtId || null,
+        locality_type: localityType,
         description: description.trim(),
         is_active: isActive,
       };
       let savedCity;
       if (isEdit && cityId) {
         savedCity = await patchCity({ id: cityId, patch: body }).unwrap();
-        toast.success("City updated");
+        toast.success("City / Town updated");
       } else {
         savedCity = await createCity(body).unwrap();
-        toast.success("City created");
+        toast.success("City / Town created");
       }
       onSuccess?.(savedCity);
       onClose();
     } catch (err: any) {
-      toast.error(err?.data?.message || "Failed to save city");
+      toast.error(err?.data?.message || "Failed to save city / town");
     } finally {
       setIsSaving(false);
     }
@@ -133,9 +165,13 @@ export default function PartyCityDetailModal({
         <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-xl shadow-2xl border border-slate-200 dark:border-white/10 overflow-hidden">
           <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 dark:border-white/5">
             <h3 className="text-sm font-bold text-slate-900 dark:text-white">
-              {isEdit ? "Edit City" : "Create City"}
+              {isEdit ? "Edit City / Town" : "Create City / Town"}
             </h3>
-            <button onClick={onClose} className="rounded-lg p-1 text-slate-400 cursor-pointer">
+            <button
+              type="button"
+              onClick={onClose}
+              className="rounded-lg p-1 text-slate-400 cursor-pointer"
+            >
               <X className="size-4" />
             </button>
           </div>
@@ -152,6 +188,7 @@ export default function PartyCityDetailModal({
                     onChange={(e) => {
                       setCountryId(e.target.value);
                       setStateId("");
+                      setDistrictId("");
                     }}
                     className={inputClass}
                     required
@@ -168,7 +205,10 @@ export default function PartyCityDetailModal({
                   <label className={labelClass}>State *</label>
                   <select
                     value={stateId}
-                    onChange={(e) => setStateId(e.target.value)}
+                    onChange={(e) => {
+                      setStateId(e.target.value);
+                      setDistrictId("");
+                    }}
                     className={inputClass}
                     required
                     disabled={!countryId}
@@ -182,21 +222,69 @@ export default function PartyCityDetailModal({
                   </select>
                 </div>
                 <div className="space-y-1">
-                  <label className={labelClass}>City Name *</label>
-                  <input
-                    type="text"
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
+                  <div className="flex items-center justify-between">
+                    <label className={labelClass}>
+                      District {districtRequired ? "*" : "(optional)"}
+                    </label>
+                    {stateId && (
+                      <button
+                        type="button"
+                        onClick={() => setDistrictModalOpen(true)}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400 cursor-pointer"
+                      >
+                        <Plus className="size-3" />
+                        <span>Add District</span>
+                      </button>
+                    )}
+                  </div>
+                  <select
+                    value={districtId}
+                    onChange={(e) => setDistrictId(e.target.value)}
                     className={inputClass}
-                  />
+                    required={districtRequired}
+                    disabled={!stateId}
+                  >
+                    <option value="">
+                      {districtRequired ? "Select district" : "Select district (optional)"}
+                    </option>
+                    {districts.map((d: any) => (
+                      <option key={d._id} value={d._id}>
+                        {d.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="space-y-1 sm:col-span-2">
+                    <label className={labelClass}>City / Town Name *</label>
+                    <input
+                      type="text"
+                      required
+                      placeholder="e.g. Pune / Baramati"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      className={inputClass}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className={labelClass}>Type</label>
+                    <select
+                      value={localityType}
+                      onChange={(e) => setLocalityType(e.target.value as "city" | "town" | "other")}
+                      className={inputClass}
+                    >
+                      <option value="city">City</option>
+                      <option value="town">Town</option>
+                      <option value="other">Other</option>
+                    </select>
+                  </div>
                 </div>
                 <div className="space-y-1">
                   <label className={labelClass}>Description</label>
                   <textarea
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
-                    rows={3}
+                    rows={2}
                     className={`${inputClass} resize-none`}
                   />
                 </div>
@@ -222,6 +310,20 @@ export default function PartyCityDetailModal({
           </form>
         </div>
       </div>
+
+      {districtModalOpen && (
+        <PartyDistrictDetailModal
+          districtId={null}
+          create={true}
+          defaultCountryId={countryId || undefined}
+          defaultStateId={stateId || undefined}
+          onClose={() => setDistrictModalOpen(false)}
+          onSuccess={(created) => {
+            const id = String(created?._id ?? created?.id ?? "");
+            if (id) setDistrictId(id);
+          }}
+        />
+      )}
     </LargeModalPortal>
   );
 }

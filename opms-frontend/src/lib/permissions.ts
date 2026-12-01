@@ -21,6 +21,11 @@ export function canBulkUploadParties(user: unknown): boolean {
   return userHasAnyPermission(user, ["parties:manage", "*"]);
 }
 
+/** Admin and finance OPMS roles may bulk-upload/delete party geo master data (plus super_admin). */
+export function canBulkManagePartyGeo(user: unknown): boolean {
+  return canBulkUploadParties(user);
+}
+
 /** Check if user has permission to manage all leads and lead masters. */
 export function canManageLeads(user: unknown): boolean {
   if (isOpmsAdmin(user)) return true;

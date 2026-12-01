@@ -1,11 +1,25 @@
 import { medicaApi } from "../baseApi";
 import { unwrapEnvelope, type ApiEnvelope } from "../unwrap";
 import type { PartyStateRecord } from "./partyStatesApi";
+import type { PartyDistrictRecord } from "./partyDistrictsApi";
+import type { GeoBulkCreateResult, GeoBulkDeleteResult } from "./partyGeoBulkTypes";
+
+export type PartyCityBulkInput = {
+  name: string;
+  state?: string;
+  district?: string | null;
+  country?: string;
+  locality_type?: "city" | "town" | "other";
+  description?: string;
+  is_active?: boolean;
+};
 
 export type PartyCityRecord = {
   _id: string;
   name: string;
   state: string | PartyStateRecord;
+  district?: string | PartyDistrictRecord | null;
+  locality_type?: "city" | "town" | "other";
   description?: string;
   is_active: boolean;
   createdAt?: string;
@@ -33,7 +47,10 @@ export const partyCitiesApi = medicaApi.injectEndpoints({
     }),
     createPartyCity: build.mutation<
       PartyCityRecord,
-      Partial<PartyCityRecord> & { state: string }
+      Partial<Omit<PartyCityRecord, "state" | "district">> & {
+        state: string;
+        district?: string | null;
+      }
     >({
       query: (body) => ({ url: "party-cities", method: "POST", body }),
       transformResponse: (raw: ApiEnvelope<PartyCityRecord>) =>
@@ -42,7 +59,13 @@ export const partyCitiesApi = medicaApi.injectEndpoints({
     }),
     patchPartyCity: build.mutation<
       PartyCityRecord,
-      { id: string; patch: Partial<PartyCityRecord> & { state?: string } }
+      {
+        id: string;
+        patch: Partial<Omit<PartyCityRecord, "state" | "district">> & {
+          state?: string;
+          district?: string | null;
+        };
+      }
     >({
       query: ({ id, patch }) => ({
         url: `party-cities/${id}`,
@@ -66,6 +89,25 @@ export const partyCitiesApi = medicaApi.injectEndpoints({
         { type: "PartyCities", id: "LIST" },
       ],
     }),
+    bulkCreatePartyCities: build.mutation<
+      GeoBulkCreateResult<PartyCityRecord>,
+      PartyCityBulkInput[]
+    >({
+      query: (body) => ({ url: "party-cities/bulk", method: "POST", body }),
+      transformResponse: (raw: ApiEnvelope<GeoBulkCreateResult<PartyCityRecord>>) =>
+        unwrapEnvelope(raw) as GeoBulkCreateResult<PartyCityRecord>,
+      invalidatesTags: ["PartyCities", { type: "PartyCities", id: "LIST" }],
+    }),
+    bulkDeletePartyCities: build.mutation<GeoBulkDeleteResult, string[]>({
+      query: (ids) => ({
+        url: "party-cities/bulk-delete",
+        method: "POST",
+        body: { ids },
+      }),
+      transformResponse: (raw: ApiEnvelope<GeoBulkDeleteResult>) =>
+        unwrapEnvelope(raw) as GeoBulkDeleteResult,
+      invalidatesTags: ["PartyCities", { type: "PartyCities", id: "LIST" }],
+    }),
   }),
 });
 
@@ -76,4 +118,6 @@ export const {
   useCreatePartyCityMutation,
   usePatchPartyCityMutation,
   useDeletePartyCityMutation,
+  useBulkCreatePartyCitiesMutation,
+  useBulkDeletePartyCitiesMutation,
 } = partyCitiesApi;

@@ -539,8 +539,11 @@ export async function buildQuotationPdf(input: BuildQuotationPdfInput): Promise<
   const customerAddress = quotation.address
     ? [
       quotation.address.address_line_1,
-      quotation.address.city,
-      quotation.address.state,
+      ...[quotation.address.city, quotation.address.district, quotation.address.state].filter(
+        (v, idx, arr) =>
+          Boolean(v?.trim()) &&
+          arr.findIndex((x) => (x || "").trim().toLowerCase() === (v || "").trim().toLowerCase()) === idx
+      ),
       quotation.address.pincode,
     ]
       .filter(Boolean)
@@ -1085,13 +1088,13 @@ export async function buildQuotationPdf(input: BuildQuotationPdfInput): Promise<
     pdf.setFontSize(7.5);
     const cleanDesc = it.description
       ? it.description
-          .replace(/<br\s*\/?>/gi, "\n")
-          .replace(/<\/p>/gi, "\n")
-          .replace(/<\/li>/gi, "\n")
-          .replace(/<li[^>]*>/gi, "• ")
-          .replace(/<[^>]+>/g, "")
-          .replace(/&nbsp;/gi, " ")
-          .trim()
+        .replace(/<br\s*\/?>/gi, "\n")
+        .replace(/<\/p>/gi, "\n")
+        .replace(/<\/li>/gi, "\n")
+        .replace(/<li[^>]*>/gi, "• ")
+        .replace(/<[^>]+>/g, "")
+        .replace(/&nbsp;/gi, " ")
+        .trim()
       : "";
     const descLines = cleanDesc ? pdf.splitTextToSize(cleanDesc, 51) : [];
     if (quotation.show_mrp && (it.mrp || 0) > 0) {

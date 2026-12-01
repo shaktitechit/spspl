@@ -26,11 +26,13 @@ export type PartyItem = {
     address_line_1?: string;
     address_line_2?: string;
     city?: string;
+    district?: string;
     state?: string;
     pincode?: string;
     country?: string;
     country_id?: string;
     state_id?: string;
+    district_id?: string;
     city_id?: string;
   };
   district?: string;
@@ -39,6 +41,7 @@ export type PartyItem = {
   country?: string;
   country_id?: string;
   state_id?: string;
+  district_id?: string;
   city_id?: string;
   sra?: boolean;
 };
@@ -82,7 +85,9 @@ export function PartySearchAutocomplete({ parties, selectedPartyId, onSelect, on
         const person = String(p.contact_person || "").toLowerCase();
         const mobile = String(p.mobile || p.phone || "").toLowerCase();
         const email = String(p.email || "").toLowerCase();
-        const city = String(p.billing_address?.city || p.district || "").toLowerCase();
+        const city = String(p.billing_address?.city || p.city || "").toLowerCase();
+        const district = String(p.billing_address?.district || p.district || "").toLowerCase();
+        const state = String(p.billing_address?.state || p.state || "").toLowerCase();
         const gst = String(p.gst_no || "").toLowerCase();
         return (
           name.includes(q) ||
@@ -91,6 +96,8 @@ export function PartySearchAutocomplete({ parties, selectedPartyId, onSelect, on
           mobile.includes(q) ||
           email.includes(q) ||
           city.includes(q) ||
+          district.includes(q) ||
+          state.includes(q) ||
           gst.includes(q)
         );
       })
@@ -183,8 +190,16 @@ export function PartySearchAutocomplete({ parties, selectedPartyId, onSelect, on
               {filteredParties.map((p) => {
                 const id = String(p._id ?? p.id ?? "");
                 const isSelected = id === selectedPartyId;
-                const location = [p.billing_address?.city || p.district, p.billing_address?.state || p.state]
-                  .filter(Boolean)
+                const location = [
+                  p.billing_address?.city || p.city,
+                  p.billing_address?.district || p.district,
+                  p.billing_address?.state || p.state,
+                ]
+                  .filter(
+                    (v, idx, arr) =>
+                      Boolean(v?.trim()) &&
+                      arr.findIndex((x) => (x || "").trim().toLowerCase() === (v || "").trim().toLowerCase()) === idx
+                  )
                   .join(", ");
                 return (
                   <button

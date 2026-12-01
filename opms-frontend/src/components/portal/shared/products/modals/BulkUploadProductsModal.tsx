@@ -21,7 +21,7 @@ type ParsedProduct = {
   product_name: string;
   generic_name: string;
   aliases: string;
-  sku: string;
+  hsn_code: string;
   product_group: string;
   product_subgroup: string;
   brand: string;
@@ -125,7 +125,7 @@ export function BulkUploadProductsModal({
       const aliases = raw.aliases || "";
       const priceRaw = raw.base_price || raw.default_price || raw.price || "";
       const minSaleRaw = raw.minimum_sale_rate || raw.min_sale_rate || priceRaw;
-      const sku = raw.sku || "";
+      const hsn_code = raw.hsn_code || raw.hsn || raw["hsn code"] || "";
       const product_group = raw.product_group || raw.group || raw.category || "";
       const product_subgroup = raw.product_subgroup || raw.subgroup || "";
       const brand = raw.brand || "";
@@ -185,7 +185,7 @@ export function BulkUploadProductsModal({
         product_name: name,
         generic_name,
         aliases,
-        sku,
+        hsn_code,
         product_group,
         product_subgroup,
         brand,
@@ -226,7 +226,7 @@ export function BulkUploadProductsModal({
             const minSaleRaw = String(item.minimum_sale_rate ?? item.min_sale_rate ?? price);
             const generic_name = String(item.generic_name ?? item.generic ?? "");
             const aliases = Array.isArray(item.aliases) ? item.aliases.join(", ") : String(item.aliases ?? "");
-            const sku = String(item.sku ?? "");
+            const hsn_code = String(item.hsn_code ?? item.hsn ?? "");
             const product_group = String(item.product_group ?? item.group ?? item.category ?? "");
             const product_subgroup = String(item.product_subgroup ?? item.subgroup ?? "");
             const brand = String(item.brand ?? "");
@@ -285,7 +285,7 @@ export function BulkUploadProductsModal({
               product_name: name,
               generic_name,
               aliases,
-              sku,
+              hsn_code,
               product_group,
               product_subgroup,
               brand,
@@ -344,9 +344,9 @@ export function BulkUploadProductsModal({
 
   const downloadTemplate = useCallback(() => {
     const csvContent =
-      "product_name,generic_name,aliases,sku,product_group,product_subgroup,brand,manufacturer,unit,base_price,minimum_sale_rate,mrp,gst_percent,warranty_months,unit_weight_kg,units_per_box,description,tags\n" +
-      '"Surgical Mask Box","Disposable surgical masks","face mask, 3-ply mask","MSK-001","Consumables","Face Masks","Asep","Pfizer","box","450.00","400.00","499.00","12","24","0.05","50","High-quality surgical masks","surgical,mask,covid"\n' +
-      '"Paracetamol 500mg","Paracetamol IP","pcm, acetaminophen","PAR-500","Tablets","Analgesics","Crocin","GSK","pcs","12.50","10.00","15.00","18","36","0.02","100","Pain reliever","tablet,pain,fever"';
+      "product_name,generic_name,aliases,hsn_code,product_group,product_subgroup,brand,manufacturer,unit,base_price,minimum_sale_rate,mrp,gst_percent,warranty_months,unit_weight_kg,units_per_box,description,tags\n" +
+      '"Surgical Mask Box","Disposable surgical masks","face mask, 3-ply mask","63079090","Consumables","Face Masks","Asep","Pfizer","box","450.00","400.00","499.00","12","24","0.05","50","High-quality surgical masks","surgical,mask,covid"\n' +
+      '"Paracetamol 500mg","Paracetamol IP","pcm, acetaminophen","30049099","Tablets","Analgesics","Crocin","GSK","pcs","12.50","10.00","15.00","18","36","0.02","100","Pain reliever","tablet,pain,fever"';
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
@@ -376,7 +376,7 @@ export function BulkUploadProductsModal({
         product_name: p.product_name,
         generic_name: p.generic_name || undefined,
         aliases: p.aliases ? p.aliases.split(",").map((s) => s.trim()).filter(Boolean) : undefined,
-        sku: p.sku || undefined,
+        hsn_code: p.hsn_code || undefined,
         product_group: p.product_group || undefined,
         product_subgroup: p.product_subgroup || undefined,
         brand: p.brand || undefined,
@@ -567,7 +567,7 @@ export function BulkUploadProductsModal({
                     <tr>
                       <th className="px-3 py-2 font-medium">Product Name</th>
                       <th className="px-3 py-2 font-medium">Generic Name</th>
-                      <th className="px-3 py-2 font-medium">SKU</th>
+                      <th className="px-3 py-2 font-medium">HSN Code</th>
                       <th className="px-3 py-2 font-medium">Unit</th>
                       <th className="px-3 py-2 font-medium">Base Price</th>
                       <th className="px-3 py-2 font-medium">Min Sale Rate</th>
@@ -600,7 +600,7 @@ export function BulkUploadProductsModal({
                           {p.generic_name || "—"}
                         </td>
                         <td className="px-3 py-2 font-mono text-xs max-w-[120px] truncate">
-                          {p.sku || "—"}
+                          {p.hsn_code || "—"}
                         </td>
                         <td className="px-3 py-2 capitalize">
                           {p.unit || "—"}

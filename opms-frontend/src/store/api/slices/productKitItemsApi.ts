@@ -8,6 +8,7 @@ export type ProductKitComponentRef =
       product_name?: string;
       product_type?: string;
       sku?: string;
+      hsn_code?: string;
       generic_name?: string;
       unit?: string;
       base_price?: number;

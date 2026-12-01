@@ -206,11 +206,13 @@ function registerModels() {
           address_line_1: String,
           address_line_2: String,
           city: { type: String, trim: true },
+          district: { type: String, trim: true },
           state: { type: String, trim: true },
           pincode: { type: String, trim: true },
           country: { type: String, default: 'India' },
           country_id: { type: mongoose.Schema.Types.ObjectId, ref: 'PartyCountry' },
           state_id: { type: mongoose.Schema.Types.ObjectId, ref: 'PartyState' },
+          district_id: { type: mongoose.Schema.Types.ObjectId, ref: 'PartyDistrict' },
           city_id: { type: mongoose.Schema.Types.ObjectId, ref: 'PartyCity' },
         },
 
@@ -421,11 +423,13 @@ function registerModels() {
         address: {
           address_line_1: { type: String, default: '' },
           city: { type: String, default: '' },
+          district: { type: String, default: '' },
           state: { type: String, default: '' },
           pincode: { type: String, default: '' },
           country: { type: String, default: 'India' },
           country_id: { type: mongoose.Schema.Types.ObjectId, ref: 'PartyCountry' },
           state_id: { type: mongoose.Schema.Types.ObjectId, ref: 'PartyState' },
+          district_id: { type: mongoose.Schema.Types.ObjectId, ref: 'PartyDistrict' },
           city_id: { type: mongoose.Schema.Types.ObjectId, ref: 'PartyCity' },
         },
         items: [

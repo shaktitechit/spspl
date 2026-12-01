@@ -1,5 +1,13 @@
 import { medicaApi } from "../baseApi";
 import { unwrapEnvelope, type ApiEnvelope } from "../unwrap";
+import type { GeoBulkCreateResult, GeoBulkDeleteResult } from "./partyGeoBulkTypes";
+
+export type PartyCountryBulkInput = {
+  name: string;
+  iso_code?: string;
+  description?: string;
+  is_active?: boolean;
+};
 
 export type PartyCountryRecord = {
   _id: string;
@@ -62,6 +70,25 @@ export const partyCountriesApi = medicaApi.injectEndpoints({
         { type: "PartyCountries", id: "LIST" },
       ],
     }),
+    bulkCreatePartyCountries: build.mutation<
+      GeoBulkCreateResult<PartyCountryRecord>,
+      PartyCountryBulkInput[]
+    >({
+      query: (body) => ({ url: "party-countries/bulk", method: "POST", body }),
+      transformResponse: (raw: ApiEnvelope<GeoBulkCreateResult<PartyCountryRecord>>) =>
+        unwrapEnvelope(raw) as GeoBulkCreateResult<PartyCountryRecord>,
+      invalidatesTags: ["PartyCountries", { type: "PartyCountries", id: "LIST" }],
+    }),
+    bulkDeletePartyCountries: build.mutation<GeoBulkDeleteResult, string[]>({
+      query: (ids) => ({
+        url: "party-countries/bulk-delete",
+        method: "POST",
+        body: { ids },
+      }),
+      transformResponse: (raw: ApiEnvelope<GeoBulkDeleteResult>) =>
+        unwrapEnvelope(raw) as GeoBulkDeleteResult,
+      invalidatesTags: ["PartyCountries", { type: "PartyCountries", id: "LIST" }],
+    }),
   }),
 });
 
@@ -72,4 +99,6 @@ export const {
   useCreatePartyCountryMutation,
   usePatchPartyCountryMutation,
   useDeletePartyCountryMutation,
+  useBulkCreatePartyCountriesMutation,
+  useBulkDeletePartyCountriesMutation,
 } = partyCountriesApi;

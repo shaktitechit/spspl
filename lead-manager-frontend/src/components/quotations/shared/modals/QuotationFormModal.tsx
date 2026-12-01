@@ -54,6 +54,10 @@ import {
   useListProductsQuery,
   useListQuotationsQuery,
   useListCatalogsQuery,
+  useGetPartyCountriesQuery,
+  useGetPartyStatesQuery,
+  useGetPartyDistrictsQuery,
+  useGetPartyCitiesQuery,
   type LeadRecord,
   type LeadQuotationRecord,
   type CreateQuotationPayload,
@@ -78,6 +82,10 @@ import { RichTextDisplay } from "../RichTextDisplay";
 import QuotationPdfTemplate from "../QuotationPdfTemplate";
 import { ProductDetailModal } from "@/components/portal/shared/products/modals/ProductDetailModal";
 import { PartyDetailModal } from "@/components/portal/shared/parties/modals/PartyDetailModal";
+import PartyCountryDetailModal from "@/components/portal/shared/parties/modals/PartyCountryDetailModal";
+import PartyStateDetailModal from "@/components/portal/shared/parties/modals/PartyStateDetailModal";
+import PartyDistrictDetailModal from "@/components/portal/shared/parties/modals/PartyDistrictDetailModal";
+import PartyCityDetailModal from "@/components/portal/shared/parties/modals/PartyCityDetailModal";
 import { getFieldText } from "@/components/leads/shared/LeadFormPage";
 import { splitLeadAssignees } from "@/components/leads/leadUtils";
 import {
@@ -433,14 +441,12 @@ function QuickProductSearchAndAdd({
     return products
       .filter((p) => {
         const name = getFieldText(p.product_name).toLowerCase();
-        const sku = getFieldText(p.sku).toLowerCase();
         const brand = getFieldText(p.brand).toLowerCase();
         const mfr = getFieldText(p.manufacturer).toLowerCase();
         const group = getFieldText(p.product_group).toLowerCase();
         const hsn = getFieldText(p.hsn_code).toLowerCase();
         return (
           name.includes(q) ||
-          sku.includes(q) ||
           brand.includes(q) ||
           mfr.includes(q) ||
           group.includes(q) ||
@@ -489,7 +495,7 @@ function QuickProductSearchAndAdd({
               setIsOpen(false);
             }
           }}
-          placeholder="🔍 Quick search product from catalog to add (type product name, SKU, brand)..."
+          placeholder="🔍 Quick search product from catalog to add (type product name, HSN code, brand)..."
           className="w-full rounded-xl border border-primary/30 bg-white py-2 pl-9 pr-8 text-xs font-semibold text-slate-800 placeholder-slate-400 shadow-2xs focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 dark:border-white/10 dark:bg-slate-900 dark:text-white"
         />
         <div className="absolute inset-y-0 left-0 flex items-center pl-3 pointer-events-none text-primary">
@@ -542,7 +548,6 @@ function QuickProductSearchAndAdd({
               {filteredProducts.map((p) => {
                 const price = p.base_price ?? p.minimum_sale_rate ?? p.mrp ?? 0;
                 const prodName = getFieldText(p.product_name);
-                const skuStr = getFieldText(p.sku);
                 const brandStr = getFieldText(p.brand);
                 const hsnStr = getFieldText(p.hsn_code);
                 const unitStr = getFieldText(p.unit);
@@ -559,9 +564,9 @@ function QuickProductSearchAndAdd({
                         <span className="font-bold text-slate-900 dark:text-white truncate">
                           {prodName}
                         </span>
-                        {skuStr && (
+                        {hsnStr && (
                           <span className="rounded bg-slate-100 px-1.5 py-0.2 font-mono text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">
-                            {skuStr}
+                            HSN: {hsnStr}
                           </span>
                         )}
                         {brandStr && (
@@ -571,7 +576,6 @@ function QuickProductSearchAndAdd({
                         )}
                       </div>
                       <div className="mt-0.5 flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
-                        {hsnStr && <span>HSN: {hsnStr}</span>}
                         {unitStr && <span>Unit: {unitStr}</span>}
                         {groupStr && <span>Group: {groupStr}</span>}
                       </div>
@@ -642,9 +646,9 @@ function ProductRowAutocomplete({
     return products
       .filter((p) => {
         const name = getFieldText(p.product_name).toLowerCase();
-        const sku = getFieldText(p.sku).toLowerCase();
+        const hsn = getFieldText(p.hsn_code).toLowerCase();
         const brand = getFieldText(p.brand).toLowerCase();
-        return name.includes(q) || sku.includes(q) || brand.includes(q);
+        return name.includes(q) || hsn.includes(q) || brand.includes(q);
       })
       .slice(0, 30);
   }, [products, search]);
@@ -684,7 +688,7 @@ function ProductRowAutocomplete({
           }}
           placeholder={
             selectedProduct
-              ? `Catalog: ${getFieldText(selectedProduct.product_name)} (${getFieldText(selectedProduct.sku) || "Linked"})`
+              ? `Catalog: ${getFieldText(selectedProduct.product_name)} (${getFieldText(selectedProduct.hsn_code) || "Linked"})`
               : "Search & link catalog product..."
           }
           className="w-full rounded-lg border border-slate-200 bg-white py-1 pl-7 pr-6 text-xs text-slate-700 shadow-2xs focus:border-primary focus:outline-none dark:border-white/10 dark:bg-slate-900 dark:text-slate-200"
@@ -738,7 +742,7 @@ function ProductRowAutocomplete({
                 const isSelected = p._id === selectedId;
                 const price = p.base_price ?? p.minimum_sale_rate ?? p.mrp ?? 0;
                 const prodName = getFieldText(p.product_name);
-                const skuStr = getFieldText(p.sku);
+                const hsnStr = getFieldText(p.hsn_code);
                 return (
                   <button
                     key={p._id}
@@ -753,7 +757,7 @@ function ProductRowAutocomplete({
                   >
                     <span className="truncate pr-2">
                       {prodName}
-                      {skuStr && <span className="text-xs text-slate-400 ml-1 font-mono">({skuStr})</span>}
+                      {hsnStr && <span className="text-xs text-slate-400 ml-1 font-mono">(HSN: {hsnStr})</span>}
                     </span>
                     <span className="shrink-0 font-semibold text-slate-600 dark:text-slate-300">
                       ₹{price.toLocaleString("en-IN")}
@@ -1005,9 +1009,9 @@ export function QuotationFormModal({
   const resolveProductMasterFields = (
     productId?: string,
     productName?: string,
-    populatedObj?: { sku?: unknown; description?: unknown; mrp?: unknown } | null
-  ): { sku: string; description: string; mrp?: number } => {
-    const directSku = populatedObj?.sku ? getFieldText(populatedObj.sku) : "";
+    populatedObj?: { hsn_code?: unknown; description?: unknown; mrp?: unknown } | null
+  ): { hsn_code: string; description: string; mrp?: number } => {
+    const directHsn = populatedObj?.hsn_code ? getFieldText(populatedObj.hsn_code) : "";
     const directDesc = populatedObj?.description ? getFieldText(populatedObj.description) : "";
     const directMrp =
       populatedObj && populatedObj.mrp != null && populatedObj.mrp !== "" ? Number(populatedObj.mrp) : undefined;
@@ -1019,7 +1023,7 @@ export function QuotationFormModal({
         (normName && getFieldText(p.product_name).trim().toLowerCase() === normName)
     );
     return {
-      sku: directSku || (matched?.sku ? getFieldText(matched.sku) : ""),
+      hsn_code: directHsn || (matched?.hsn_code ? getFieldText(matched.hsn_code) : ""),
       description: directDesc || (matched?.description ? getFieldText(matched.description) : ""),
       mrp: directMrp ?? (matched?.mrp != null ? Number(matched.mrp) : undefined),
     };
@@ -1035,7 +1039,7 @@ export function QuotationFormModal({
 
     refetchProductsMaster();
     const nextName = getFieldText(newProd.product_name);
-    const nextSku = getFieldText(newProd.sku);
+    const nextHsn = getFieldText(newProd.hsn_code);
     const nextDesc = getFieldText(newProd.description);
     const nextUnit = getFieldText(newProd.unit);
     const nextPrice = typeof newProd.base_price === "number" ? newProd.base_price : Number(newProd.base_price || 0);
@@ -1047,7 +1051,7 @@ export function QuotationFormModal({
           ...it,
           product: pId,
           product_name: nextName || it.product_name,
-          hsn_code: nextSku || it.hsn_code,
+          hsn_code: nextHsn || it.hsn_code,
           description: nextDesc || it.description,
           unit: nextUnit || it.unit,
           rate: !it.rate && nextPrice ? nextPrice : it.rate,
@@ -1083,10 +1087,22 @@ export function QuotationFormModal({
     const nextGstin = newParty.gst_no || newParty.gstin;
     if (nextGstin !== undefined) setGstin(String(nextGstin || ""));
     if (billing.address_line_1) setAddressLine(String(billing.address_line_1));
-    const nextCity = billing.city || newParty.district;
-    if (nextCity) setCity(String(nextCity));
+    const nextCountry = billing.country || newParty.country || "India";
+    if (nextCountry) setCountry(String(nextCountry));
+    const nextCountryId = billing.country_id || newParty.country_id;
+    if (nextCountryId) setCountryId(String(nextCountryId));
     const nextState = billing.state || newParty.state;
     if (nextState) setState(String(nextState));
+    const nextStateId = billing.state_id || newParty.state_id;
+    if (nextStateId) setStateId(String(nextStateId));
+    const nextDistrict = billing.district || newParty.district;
+    if (nextDistrict !== undefined) setDistrict(String(nextDistrict || ""));
+    const nextDistrictId = billing.district_id || newParty.district_id;
+    if (nextDistrictId !== undefined) setDistrictId(String(nextDistrictId || ""));
+    const nextCity = billing.city || newParty.city;
+    if (nextCity !== undefined) setCity(String(nextCity || ""));
+    const nextCityId = billing.city_id || newParty.city_id;
+    if (nextCityId !== undefined) setCityId(String(nextCityId || ""));
     if (billing.pincode) setPincode(String(billing.pincode));
 
     if (effectiveLeadId) {
@@ -1142,8 +1158,14 @@ export function QuotationFormModal({
       setCell("");
       setEmail("");
       setAddressLine("");
-      setCity("");
+      setCountry("India");
+      setCountryId("");
       setState("");
+      setStateId("");
+      setDistrict("");
+      setDistrictId("");
+      setCity("");
+      setCityId("");
       setPincode("");
       return;
     }
@@ -1177,15 +1199,46 @@ export function QuotationFormModal({
       targetLead.party_id?.billing_address?.address_line_1 ||
       ""
     );
-    setCity(targetLead.billing_address?.city || targetLead.party_id?.district || "");
+    setCountry(
+      targetLead.billing_address?.country ||
+      targetLead.party_id?.billing_address?.country ||
+      "India"
+    );
+    setCountryId(
+      String(targetLead.billing_address?.country_id || targetLead.party_id?.country_id || "")
+    );
     setState(targetLead.billing_address?.state || targetLead.party_id?.state || "");
-    setPincode(targetLead.billing_address?.pincode || "");
+    setStateId(
+      String(targetLead.billing_address?.state_id || targetLead.party_id?.state_id || "")
+    );
+    setDistrict(
+      targetLead.billing_address?.district ||
+      targetLead.party_id?.billing_address?.district ||
+      targetLead.party_id?.district ||
+      ""
+    );
+    setDistrictId(
+      String(targetLead.billing_address?.district_id || targetLead.party_id?.district_id || "")
+    );
+    setCity(
+      targetLead.billing_address?.city ||
+      targetLead.party_id?.billing_address?.city ||
+      ""
+    );
+    setCityId(
+      String(targetLead.billing_address?.city_id || targetLead.party_id?.city_id || "")
+    );
+    setPincode(
+      targetLead.billing_address?.pincode ||
+      targetLead.party_id?.billing_address?.pincode ||
+      ""
+    );
     applyLeadSalesPersons(targetLead);
 
     if (targetLead.products && targetLead.products.length > 0) {
       setItems(
         (targetLead.products as Array<{ product?: unknown; product_name?: string; remarks?: string; quantity?: number; unit?: string; target_price?: number }>).map((p) => {
-          const pObj = typeof p.product === "object" && p.product !== null ? (p.product as { _id?: string; product_name?: string; sku?: unknown; description?: unknown; unit?: string; base_price?: number }) : null;
+          const pObj = typeof p.product === "object" && p.product !== null ? (p.product as { _id?: string; product_name?: string; hsn_code?: unknown; description?: unknown; unit?: string; base_price?: number }) : null;
           const pId = typeof p.product === "string" ? p.product : pObj?._id;
           const pName = p.product_name || pObj?.product_name || "Item / Product";
           const masterFields = resolveProductMasterFields(pId, pName, pObj);
@@ -1193,7 +1246,7 @@ export function QuotationFormModal({
             product: pId,
             product_name: pName,
             description: p.remarks || masterFields.description,
-            hsn_code: masterFields.sku,
+            hsn_code: masterFields.hsn_code,
             quantity: p.quantity || 1,
             unit: p.unit || pObj?.unit || "Nos",
             rate: p.target_price || pObj?.base_price || 0,
@@ -1264,9 +1317,105 @@ export function QuotationFormModal({
   const [showEmail, setShowEmail] = useState(true);
   const [showGstin, setShowGstin] = useState(true);
   const [addressLine, setAddressLine] = useState("");
-  const [city, setCity] = useState("");
+  const [countryId, setCountryId] = useState("");
+  const [country, setCountry] = useState("India");
+  const [stateId, setStateId] = useState("");
   const [state, setState] = useState("");
+  const [districtId, setDistrictId] = useState("");
+  const [district, setDistrict] = useState("");
+  const [cityId, setCityId] = useState("");
+  const [city, setCity] = useState("");
   const [pincode, setPincode] = useState("");
+  const [countryModalOpen, setCountryModalOpen] = useState(false);
+  const [stateModalOpen, setStateModalOpen] = useState(false);
+  const [districtModalOpen, setDistrictModalOpen] = useState(false);
+  const [cityModalOpen, setCityModalOpen] = useState(false);
+
+  const { data: countriesData = [], isLoading: isCountriesLoading } = useGetPartyCountriesQuery(
+    { limit: 500, status: "active" },
+    { skip: !open }
+  );
+  const { data: statesData = [], isLoading: isStatesLoading } = useGetPartyStatesQuery(
+    countryId ? { country_id: countryId, limit: 1000, status: "active" } : undefined,
+    { skip: !open || !countryId }
+  );
+  const {
+    data: districtsData = [],
+    isLoading: isDistrictsLoading,
+    isFetching: isDistrictsFetching,
+  } = useGetPartyDistrictsQuery(
+    stateId ? { state_id: stateId, limit: 1000, status: "active" } : undefined,
+    { skip: !open || !stateId }
+  );
+  const hasDistrictsForState = Boolean(stateId && districtsData.length > 0);
+  const shouldFetchCitiesByDistrict = Boolean(open && districtId);
+  const shouldFetchCitiesByStateFallback = Boolean(
+    open && stateId && !districtId && !isDistrictsLoading && !isDistrictsFetching && districtsData.length === 0
+  );
+  const { data: citiesData = [], isLoading: isCitiesLoading } = useGetPartyCitiesQuery(
+    shouldFetchCitiesByDistrict
+      ? { district_id: districtId, limit: 2000, status: "active" }
+      : shouldFetchCitiesByStateFallback
+        ? { state_id: stateId, limit: 2000, status: "active" }
+        : undefined,
+    { skip: !shouldFetchCitiesByDistrict && !shouldFetchCitiesByStateFallback }
+  );
+
+  // Auto-match text geo names to master IDs when hydrated from Lead / Party / legacy Quotation
+  useEffect(() => {
+    if (!countryId && countriesData.length > 0) {
+      const target = (country || "India").trim().toLowerCase();
+      const match =
+        countriesData.find(
+          (c) => c.name.trim().toLowerCase() === target || c.iso_code?.toLowerCase() === target
+        ) || countriesData.find((c) => c.name.trim().toLowerCase() === "india");
+      if (match) {
+        setCountryId(match._id || match.id || "");
+        if (!country) setCountry(match.name);
+      }
+    }
+  }, [countriesData, country, countryId]);
+
+  useEffect(() => {
+    if (state && !stateId && statesData.length > 0) {
+      const match = statesData.find((s) => s.name.trim().toLowerCase() === state.trim().toLowerCase());
+      if (match) setStateId(match._id || match.id || "");
+    }
+  }, [statesData, state, stateId]);
+
+  useEffect(() => {
+    if (stateId && statesData.length > 0 && !isStatesLoading) {
+      if (!statesData.some((s) => (s._id || s.id) === stateId)) setStateId("");
+    }
+  }, [statesData, stateId, isStatesLoading]);
+
+  useEffect(() => {
+    if (district && !districtId && districtsData.length > 0) {
+      const match = districtsData.find(
+        (d) => d.name.trim().toLowerCase() === district.trim().toLowerCase()
+      );
+      if (match) setDistrictId(match._id || match.id || "");
+    }
+  }, [districtsData, district, districtId]);
+
+  useEffect(() => {
+    if (districtId && districtsData.length > 0 && !isDistrictsLoading) {
+      if (!districtsData.some((d) => (d._id || d.id) === districtId)) setDistrictId("");
+    }
+  }, [districtsData, districtId, isDistrictsLoading]);
+
+  useEffect(() => {
+    if (city && !cityId && citiesData.length > 0) {
+      const match = citiesData.find((c) => c.name.trim().toLowerCase() === city.trim().toLowerCase());
+      if (match) setCityId(match._id || match.id || "");
+    }
+  }, [citiesData, city, cityId]);
+
+  useEffect(() => {
+    if (cityId && citiesData.length > 0 && !isCitiesLoading) {
+      if (!citiesData.some((c) => (c._id || c.id) === cityId)) setCityId("");
+    }
+  }, [citiesData, cityId, isCitiesLoading]);
   const [message, setMessage] = useState("");
 
   const isMessageCustomizedRef = useRef(false);
@@ -1523,8 +1672,14 @@ export function QuotationFormModal({
       setShowEmail(effectiveQuotation.show_email !== false);
       setShowGstin(effectiveQuotation.show_gstin !== false);
       setAddressLine(effectiveQuotation.address?.address_line_1 || "");
-      setCity(effectiveQuotation.address?.city || "");
+      setCountry(effectiveQuotation.address?.country || "India");
+      setCountryId(String(effectiveQuotation.address?.country_id || ""));
       setState(effectiveQuotation.address?.state || "");
+      setStateId(String(effectiveQuotation.address?.state_id || ""));
+      setDistrict(effectiveQuotation.address?.district || "");
+      setDistrictId(String(effectiveQuotation.address?.district_id || ""));
+      setCity(effectiveQuotation.address?.city || "");
+      setCityId(String(effectiveQuotation.address?.city_id || ""));
       setPincode(effectiveQuotation.address?.pincode || "");
 
       // Branch & company profile from quotation
@@ -1674,9 +1829,24 @@ export function QuotationFormModal({
         lead.party_id?.billing_address?.address_line_1 ||
         ""
       );
-      setCity(lead.billing_address?.city || lead.party_id?.district || "");
+      setCountry(
+        lead.billing_address?.country ||
+        lead.party_id?.billing_address?.country ||
+        "India"
+      );
+      setCountryId(String(lead.billing_address?.country_id || lead.party_id?.country_id || ""));
       setState(lead.billing_address?.state || lead.party_id?.state || "");
-      setPincode(lead.billing_address?.pincode || "");
+      setStateId(String(lead.billing_address?.state_id || lead.party_id?.state_id || ""));
+      setDistrict(
+        lead.billing_address?.district ||
+        lead.party_id?.billing_address?.district ||
+        lead.party_id?.district ||
+        ""
+      );
+      setDistrictId(String(lead.billing_address?.district_id || lead.party_id?.district_id || ""));
+      setCity(lead.billing_address?.city || lead.party_id?.billing_address?.city || "");
+      setCityId(String(lead.billing_address?.city_id || lead.party_id?.city_id || ""));
+      setPincode(lead.billing_address?.pincode || lead.party_id?.billing_address?.pincode || "");
 
       // Signatory initially blank, only filled after selecting
       setSignatoryUserId("");
@@ -1700,7 +1870,7 @@ export function QuotationFormModal({
               product: pId,
               product_name: pName,
               description: p.remarks || masterFields.description,
-              hsn_code: masterFields.sku,
+              hsn_code: masterFields.hsn_code,
               quantity: p.quantity || 1,
               unit: p.unit || pObj?.unit || "Nos",
               mrp: pObj?.mrp != null ? Number(pObj.mrp) : masterFields.mrp,
@@ -1756,8 +1926,14 @@ export function QuotationFormModal({
       setShowEmail(true);
       setShowGstin(true);
       setAddressLine("");
-      setCity("");
+      setCountry("India");
+      setCountryId("");
       setState("");
+      setStateId("");
+      setDistrict("");
+      setDistrictId("");
+      setCity("");
+      setCityId("");
       setPincode("");
       // Signatory initially blank, only filled after selecting
       setSignatoryUserId("");
@@ -1780,23 +1956,23 @@ export function QuotationFormModal({
     }
   }, [open, effectiveQuotation, lead, autoNextRefNo, authUser]);
 
-  // Backfill empty HSN/SKU and description from product master once loaded (only for newly created quotes, never overwrite existing quotation items)
+  // Backfill empty HSN code and description from product master once loaded (only for newly created quotes, never overwrite existing quotation items)
   useEffect(() => {
     if (!open || isEditing || productMasterList.length === 0) return;
     /* eslint-disable react-hooks/set-state-in-effect */
     setItems((prev) => {
       let updated = false;
       const next = prev.map((it) => {
-        const needsSku = !it.hsn_code || !it.hsn_code.trim();
+        const needsHsn = !it.hsn_code || !it.hsn_code.trim();
         const needsDesc = !it.description || !it.description.trim();
         const needsMrp = (it.mrp == null || it.mrp === 0);
         const masterFields = resolveProductMasterFields(it.product, it.product_name);
-        const nextSku = needsSku && masterFields.sku ? masterFields.sku : it.hsn_code;
+        const nextHsn = needsHsn && masterFields.hsn_code ? masterFields.hsn_code : it.hsn_code;
         const nextDesc = needsDesc && masterFields.description ? masterFields.description : it.description;
         const nextMrp = needsMrp && masterFields.mrp != null ? masterFields.mrp : it.mrp;
-        if (nextSku === it.hsn_code && nextDesc === it.description && nextMrp === it.mrp) return it;
+        if (nextHsn === it.hsn_code && nextDesc === it.description && nextMrp === it.mrp) return it;
         updated = true;
-        return { ...it, hsn_code: nextSku, description: nextDesc, mrp: nextMrp };
+        return { ...it, hsn_code: nextHsn, description: nextDesc, mrp: nextMrp };
       });
       return updated ? next : prev;
     });
@@ -1836,9 +2012,32 @@ export function QuotationFormModal({
         latestLead.billing_address?.address_line_1 ||
         latestLead.party_id?.billing_address?.address_line_1 ||
         "";
-      const leadCity = latestLead.billing_address?.city || latestLead.party_id?.district || "";
+      const leadCountry =
+        latestLead.billing_address?.country ||
+        latestLead.party_id?.billing_address?.country ||
+        "India";
+      const leadCountryId = String(
+        latestLead.billing_address?.country_id || latestLead.party_id?.country_id || ""
+      );
       const leadState = latestLead.billing_address?.state || latestLead.party_id?.state || "";
-      const leadPincode = latestLead.billing_address?.pincode || "";
+      const leadStateId = String(
+        latestLead.billing_address?.state_id || latestLead.party_id?.state_id || ""
+      );
+      const leadDistrict =
+        latestLead.billing_address?.district ||
+        latestLead.party_id?.billing_address?.district ||
+        latestLead.party_id?.district ||
+        "";
+      const leadDistrictId = String(
+        latestLead.billing_address?.district_id || latestLead.party_id?.district_id || ""
+      );
+      const leadCity =
+        latestLead.billing_address?.city || latestLead.party_id?.billing_address?.city || "";
+      const leadCityId = String(
+        latestLead.billing_address?.city_id || latestLead.party_id?.city_id || ""
+      );
+      const leadPincode =
+        latestLead.billing_address?.pincode || latestLead.party_id?.billing_address?.pincode || "";
 
       if (
         leadPartyId !== String(selectedPartyId || "") ||
@@ -1848,6 +2047,8 @@ export function QuotationFormModal({
         leadCell !== String(cell || "") ||
         leadEmail !== String(email || "") ||
         leadAddr !== String(addressLine || "") ||
+        leadCountry !== String(country || "") ||
+        leadDistrict !== String(district || "") ||
         leadCity !== String(city || "") ||
         leadState !== String(state || "") ||
         leadPincode !== String(pincode || "")
@@ -1859,8 +2060,14 @@ export function QuotationFormModal({
         setCell(leadCell);
         setEmail(leadEmail);
         setAddressLine(leadAddr);
-        setCity(leadCity);
+        setCountry(leadCountry);
+        setCountryId(leadCountryId);
         setState(leadState);
+        setStateId(leadStateId);
+        setDistrict(leadDistrict);
+        setDistrictId(leadDistrictId);
+        setCity(leadCity);
+        setCityId(leadCityId);
         setPincode(leadPincode);
         changed.push("Customer & Address");
       }
@@ -1881,7 +2088,7 @@ export function QuotationFormModal({
             product: pId,
             product_name: pName,
             description: matched?.description || p.remarks || masterFields.description,
-            hsn_code: matched?.hsn_code || masterFields.sku,
+            hsn_code: matched?.hsn_code || masterFields.hsn_code,
             quantity: p.quantity || matched?.quantity || 1,
             unit: p.unit || pObj?.unit || matched?.unit || "Nos",
             rate: matched?.rate ?? p.target_price ?? pObj?.base_price ?? 0,
@@ -2102,9 +2309,14 @@ export function QuotationFormModal({
       address: {
         address_line_1: addressLine.trim() || undefined,
         city: city.trim() || undefined,
+        district: district.trim() || undefined,
         state: state.trim() || undefined,
-        country: "India",
+        country: country.trim() || "India",
         pincode: pincode.trim() || undefined,
+        country_id: countryId || undefined,
+        state_id: stateId || undefined,
+        district_id: districtId || undefined,
+        city_id: cityId || undefined,
       },
       items: items.map((i, idx) => {
         const calc = calculations.items[idx];
@@ -2195,8 +2407,14 @@ export function QuotationFormModal({
     gstin,
     showGstin,
     addressLine,
-    city,
+    country,
+    countryId,
     state,
+    stateId,
+    district,
+    districtId,
+    city,
+    cityId,
     pincode,
     items,
     gstEnabled,
@@ -2518,9 +2736,14 @@ export function QuotationFormModal({
       address: {
         address_line_1: addressLine.trim(),
         city: city.trim(),
+        district: district.trim() || undefined,
         state: state.trim(),
         pincode: pincode.trim(),
-        country: "India",
+        country: country.trim() || "India",
+        country_id: countryId || undefined,
+        state_id: stateId || undefined,
+        district_id: districtId || undefined,
+        city_id: cityId || undefined,
       },
       items: items.map((i) => ({
         product: i.product,
@@ -3268,39 +3491,197 @@ export function QuotationFormModal({
                           />
                         </div>
 
-                        <div className="grid grid-cols-3 gap-2 sm:col-span-2">
+                        <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 sm:col-span-2">
+                          {/* Country */}
                           <div>
                             <div className="flex items-center justify-between mb-1">
-                              <label className={`block text-sm ${getLabelClass(getFieldStatus(city, "city"))}`}>
-                                City
+                              <label className={`block text-sm ${getLabelClass(getFieldStatus(countryId || country, "country"))}`}>
+                                Country
                               </label>
+                              <button
+                                type="button"
+                                onClick={() => setCountryModalOpen(true)}
+                                className="text-[11px] font-semibold text-blue-600 hover:underline dark:text-blue-400 cursor-pointer"
+                              >
+                                +Add
+                              </button>
                             </div>
-                            <input
-                              type="text"
-                              value={city}
-                              onChange={(e) => setCity(e.target.value)}
-                              onFocus={() => setActiveField("city")}
+                            <select
+                              value={countryId}
+                              onChange={(e) => {
+                                const cId = e.target.value;
+                                setCountryId(cId);
+                                const matched = countriesData.find((c) => (c._id || c.id) === cId);
+                                setCountry(matched?.name || "");
+                                setStateId("");
+                                setState("");
+                                setDistrictId("");
+                                setDistrict("");
+                                setCityId("");
+                                setCity("");
+                              }}
+                              onFocus={() => setActiveField("country")}
                               onBlur={() => setActiveField(null)}
-                              placeholder="City"
-                              className={getInputClass(getFieldStatus(city, "city"))}
-                            />
+                              disabled={isCountriesLoading}
+                              className={getInputClass(getFieldStatus(countryId || country, "country"))}
+                            >
+                              <option value="">{isCountriesLoading ? "..." : "Select Country"}</option>
+                              {countriesData.map((c) => (
+                                <option key={c._id || c.id} value={c._id || c.id}>
+                                  {c.name}
+                                </option>
+                              ))}
+                              {country && !countriesData.some((c) => (c._id || c.id) === countryId) && (
+                                <option value={countryId || country}>{country}</option>
+                              )}
+                            </select>
                           </div>
+
+                          {/* State */}
                           <div>
                             <div className="flex items-center justify-between mb-1">
-                              <label className={`block text-sm ${getLabelClass(getFieldStatus(state, "state"))}`}>
+                              <label className={`block text-sm ${getLabelClass(getFieldStatus(stateId || state, "state"))}`}>
                                 State
                               </label>
+                              <button
+                                type="button"
+                                onClick={() => setStateModalOpen(true)}
+                                disabled={!countryId}
+                                className="text-[11px] font-semibold text-blue-600 hover:underline disabled:opacity-40 dark:text-blue-400 cursor-pointer"
+                              >
+                                +Add
+                              </button>
                             </div>
-                            <input
-                              type="text"
-                              value={state}
-                              onChange={(e) => setState(e.target.value)}
+                            <select
+                              value={stateId}
+                              onChange={(e) => {
+                                const sId = e.target.value;
+                                setStateId(sId);
+                                const matched = statesData.find((s) => (s._id || s.id) === sId);
+                                setState(matched?.name || "");
+                                setDistrictId("");
+                                setDistrict("");
+                                setCityId("");
+                                setCity("");
+                              }}
                               onFocus={() => setActiveField("state")}
                               onBlur={() => setActiveField(null)}
-                              placeholder="State"
-                              className={getInputClass(getFieldStatus(state, "state"))}
-                            />
+                              disabled={!countryId || isStatesLoading}
+                              className={getInputClass(getFieldStatus(stateId || state, "state"))}
+                            >
+                              <option value="">
+                                {!countryId ? "Select Country First" : isStatesLoading ? "..." : "Select State"}
+                              </option>
+                              {statesData.map((s) => (
+                                <option key={s._id || s.id} value={s._id || s.id}>
+                                  {s.name}
+                                </option>
+                              ))}
+                              {state && !statesData.some((s) => (s._id || s.id) === stateId) && (
+                                <option value={stateId || state}>{state}</option>
+                              )}
+                            </select>
                           </div>
+
+                          {/* District */}
+                          <div>
+                            <div className="flex items-center justify-between mb-1">
+                              <label className={`block text-sm ${getLabelClass(getFieldStatus(districtId || district, "district"))}`}>
+                                District
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => setDistrictModalOpen(true)}
+                                disabled={!stateId}
+                                className="text-[11px] font-semibold text-blue-600 hover:underline disabled:opacity-40 dark:text-blue-400 cursor-pointer"
+                              >
+                                +Add
+                              </button>
+                            </div>
+                            <select
+                              value={districtId}
+                              onChange={(e) => {
+                                const dId = e.target.value;
+                                setDistrictId(dId);
+                                const matched = districtsData.find((d) => (d._id || d.id) === dId);
+                                setDistrict(matched?.name || "");
+                                setCityId("");
+                                setCity("");
+                              }}
+                              onFocus={() => setActiveField("district")}
+                              onBlur={() => setActiveField(null)}
+                              disabled={!stateId || isDistrictsLoading}
+                              className={getInputClass(getFieldStatus(districtId || district, "district"))}
+                            >
+                              <option value="">
+                                {!stateId
+                                  ? "Select State First"
+                                  : isDistrictsLoading
+                                    ? "..."
+                                    : districtsData.length === 0
+                                      ? "No Districts"
+                                      : "Select District"}
+                              </option>
+                              {districtsData.map((d) => (
+                                <option key={d._id || d.id} value={d._id || d.id}>
+                                  {d.name}
+                                </option>
+                              ))}
+                              {district && !districtsData.some((d) => (d._id || d.id) === districtId) && (
+                                <option value={districtId || district}>{district}</option>
+                              )}
+                            </select>
+                          </div>
+
+                          {/* City / Town */}
+                          <div className="sm:col-span-2">
+                            <div className="flex items-center justify-between mb-1">
+                              <label className={`block text-sm ${getLabelClass(getFieldStatus(cityId || city, "city"))}`}>
+                                City / Town
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => setCityModalOpen(true)}
+                                disabled={!stateId || (hasDistrictsForState && !districtId)}
+                                className="text-[11px] font-semibold text-blue-600 hover:underline disabled:opacity-40 dark:text-blue-400 cursor-pointer"
+                              >
+                                +Add
+                              </button>
+                            </div>
+                            <select
+                              value={cityId}
+                              onChange={(e) => {
+                                const ciId = e.target.value;
+                                setCityId(ciId);
+                                const matched = citiesData.find((ci) => (ci._id || ci.id) === ciId);
+                                setCity(matched?.name || "");
+                              }}
+                              onFocus={() => setActiveField("city")}
+                              onBlur={() => setActiveField(null)}
+                              disabled={!stateId || (hasDistrictsForState && !districtId) || isCitiesLoading}
+                              className={getInputClass(getFieldStatus(cityId || city, "city"))}
+                            >
+                              <option value="">
+                                {!stateId
+                                  ? "Select State First"
+                                  : hasDistrictsForState && !districtId
+                                    ? "Select District First"
+                                    : isCitiesLoading
+                                      ? "..."
+                                      : "Select City / Town"}
+                              </option>
+                              {citiesData.map((ci) => (
+                                <option key={ci._id || ci.id} value={ci._id || ci.id}>
+                                  {ci.name}
+                                </option>
+                              ))}
+                              {city && !citiesData.some((ci) => (ci._id || ci.id) === cityId) && (
+                                <option value={cityId || city}>{city}</option>
+                              )}
+                            </select>
+                          </div>
+
+                          {/* Pincode */}
                           <div>
                             <div className="flex items-center justify-between mb-1">
                               <label className={`block text-sm ${getLabelClass(getFieldStatus(pincode, "pincode"))}`}>
@@ -3495,7 +3876,7 @@ export function QuotationFormModal({
                                       const found = productMasterList.find((p) => String(p._id) === String(prodId));
                                       if (!found) return;
                                       const nextName = getFieldText(found.product_name) || "Item / Product";
-                                      const nextSku = getFieldText(found.sku);
+                                      const nextHsn = getFieldText(found.hsn_code);
                                       const nextDesc = getFieldText(found.description);
                                       const nextUnit = getFieldText(found.unit) || "Nos";
                                       const nextRate = Number(found.base_price) || 0;
@@ -3507,7 +3888,7 @@ export function QuotationFormModal({
                                                 ...x,
                                                 product: String(found._id),
                                                 product_name: nextName,
-                                                hsn_code: nextSku || x.hsn_code,
+                                                hsn_code: nextHsn || x.hsn_code,
                                                 description: nextDesc || x.description,
                                                 unit: nextUnit,
                                                 mrp: found.mrp != null ? Number(found.mrp) : undefined,
@@ -3547,7 +3928,7 @@ export function QuotationFormModal({
                                       prev.map((x, i) => (i === idx ? { ...x, hsn_code: e.target.value } : x))
                                     )
                                   }
-                                  placeholder="SKU / HSN"
+                                  placeholder="e.g. 9018"
                                   className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-sm text-slate-900 dark:border-white/10 dark:bg-slate-900 dark:text-white font-mono"
                                 />
                               </div>
@@ -5179,6 +5560,82 @@ export function QuotationFormModal({
             </div>
           </div>
         </div>
+      )}
+
+      {countryModalOpen && (
+        <PartyCountryDetailModal
+          create={true}
+          onClose={() => setCountryModalOpen(false)}
+          onSuccess={(createdCountry) => {
+            const cId = createdCountry?._id || createdCountry?.id || "";
+            if (cId) {
+              setCountryId(cId);
+              setCountry(createdCountry.name);
+              setStateId("");
+              setState("");
+              setDistrictId("");
+              setDistrict("");
+              setCityId("");
+              setCity("");
+            }
+          }}
+        />
+      )}
+
+      {stateModalOpen && (
+        <PartyStateDetailModal
+          create={true}
+          defaultCountryId={countryId}
+          defaultCountryName={country}
+          onClose={() => setStateModalOpen(false)}
+          onSuccess={(createdState) => {
+            const sId = createdState?._id || createdState?.id || "";
+            if (sId) {
+              setStateId(sId);
+              setState(createdState.name);
+              setDistrictId("");
+              setDistrict("");
+              setCityId("");
+              setCity("");
+            }
+          }}
+        />
+      )}
+
+      {districtModalOpen && (
+        <PartyDistrictDetailModal
+          create={true}
+          defaultCountryId={countryId}
+          defaultStateId={stateId}
+          onClose={() => setDistrictModalOpen(false)}
+          onSuccess={(createdDistrict) => {
+            const dId = createdDistrict?._id || createdDistrict?.id || "";
+            if (dId) {
+              setDistrictId(dId);
+              setDistrict(createdDistrict.name);
+              setCityId("");
+              setCity("");
+            }
+          }}
+        />
+      )}
+
+      {cityModalOpen && (
+        <PartyCityDetailModal
+          create={true}
+          defaultCountryId={countryId}
+          defaultStateId={stateId}
+          defaultStateName={state}
+          defaultDistrictId={districtId}
+          onClose={() => setCityModalOpen(false)}
+          onSuccess={(createdCity) => {
+            const ciId = createdCity?._id || createdCity?.id || "";
+            if (ciId) {
+              setCityId(ciId);
+              setCity(createdCity.name);
+            }
+          }}
+        />
       )}
 
     </div>

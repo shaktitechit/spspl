@@ -54,7 +54,7 @@ type ProductRow = {
   product_name: string;
   product_type?: "individual" | "kit";
   generic_name?: string;
-  sku?: string;
+  hsn_code?: string;
   product_group?: ProductRef;
   product_subgroup?: ProductRef;
   brand?: ProductRef;
@@ -87,7 +87,7 @@ type SelectedCell = {
 const COLUMNS: { key: keyof ProductRow; label: string; headerLetter: string; readonly?: boolean; type?: "text" | "number" | "select" | "boolean"; options?: string[] }[] = [
   { key: "product_name", label: "Product Name*", headerLetter: "A", type: "text" },
   { key: "product_type", label: "Product Type", headerLetter: "B", type: "select", options: ["individual", "kit"] },
-  { key: "sku", label: "SKU", headerLetter: "C", type: "text" },
+  { key: "hsn_code", label: "HSN Code", headerLetter: "C", type: "text" },
   { key: "generic_name", label: "Generic Name", headerLetter: "D", type: "text" },
   { key: "brand", label: "Brand", headerLetter: "E", type: "text" },
   { key: "manufacturer", label: "Manufacturer", headerLetter: "F", type: "text" },
@@ -291,7 +291,7 @@ export function GoogleSheetProductsModal({
   const [colWidths, setColWidths] = useState<Record<string, number>>({
     product_name: 180,
     product_type: 110,
-    sku: 120,
+    hsn_code: 120,
     generic_name: 150,
     brand: 120,
     manufacturer: 150,
@@ -596,7 +596,7 @@ export function GoogleSheetProductsModal({
       rows = rows.filter(
         r =>
           r.product_name?.toLowerCase().includes(query) ||
-          r.sku?.toLowerCase().includes(query) ||
+          r.hsn_code?.toLowerCase().includes(query) ||
           r.generic_name?.toLowerCase().includes(query) ||
           refName(r.brand).toLowerCase().includes(query) ||
           refName(r.manufacturer).toLowerCase().includes(query) ||
@@ -804,6 +804,7 @@ function onEdit(e) {
     if (key === "product_name" || key === "name") key = "product_name";
     if (key === "product_type" || key === "type") key = "product_type";
     if (key === "generic_name" || key === "generic") key = "generic_name";
+    if (key === "hsn_code" || key === "hsn") key = "hsn_code";
     if (key === "base_price" || key === "price") key = "base_price";
     if (key === "gst_" || key === "gst_rate") key = "gst_percent";
     if (key === "active") key = "is_active";
@@ -1635,9 +1636,9 @@ function onEdit(e) {
                                     <span className="font-medium text-slate-800 dark:text-slate-200">
                                       {label.name}
                                     </span>
-                                    {label.sku ? (
+                                    {label.hsn_code ? (
                                       <span className="font-mono text-2xs text-slate-400">
-                                        SKU {label.sku}
+                                        HSN {label.hsn_code}
                                       </span>
                                     ) : null}
                                     <span className="text-2xs tabular-nums text-slate-500 dark:text-slate-400">
@@ -1771,7 +1772,7 @@ function onEdit(e) {
                     <div className="bg-slate-100 dark:bg-slate-850 border border-slate-200 dark:border-slate-850 p-1.5 rounded text-center text-slate-700 dark:text-slate-300">Product ID</div>
                     <div className="bg-slate-100 dark:bg-slate-850 border border-slate-200 dark:border-slate-850 p-1.5 rounded text-center text-slate-700 dark:text-slate-300">Product Name*</div>
                     <div className="bg-slate-100 dark:bg-slate-850 border border-slate-200 dark:border-slate-850 p-1.5 rounded text-center text-slate-700 dark:text-slate-300">Product Type</div>
-                    <div className="bg-slate-100 dark:bg-slate-850 border border-slate-200 dark:border-slate-850 p-1.5 rounded text-center text-slate-700 dark:text-slate-300">SKU</div>
+                    <div className="bg-slate-100 dark:bg-slate-850 border border-slate-200 dark:border-slate-850 p-1.5 rounded text-center text-slate-700 dark:text-slate-300">HSN Code</div>
                     <div className="bg-slate-100 dark:bg-slate-850 border border-slate-200 dark:border-slate-850 p-1.5 rounded text-center text-slate-700 dark:text-slate-300">Generic Name</div>
                     <div className="bg-slate-100 dark:bg-slate-850 border border-slate-200 dark:border-slate-850 p-1.5 rounded text-center text-slate-700 dark:text-slate-300">Brand</div>
                     <div className="bg-slate-100 dark:bg-slate-850 border border-slate-200 dark:border-slate-850 p-1.5 rounded text-center text-slate-700 dark:text-slate-300">Manufacturer</div>
@@ -1834,6 +1835,7 @@ function onEdit(e) {
     if (key === "product_name" || key === "name") key = "product_name";
     if (key === "product_type" || key === "type") key = "product_type";
     if (key === "generic_name" || key === "generic") key = "generic_name";
+    if (key === "hsn_code" || key === "hsn") key = "hsn_code";
     if (key === "base_price" || key === "price") key = "base_price";
     if (key === "gst_" || key === "gst_rate") key = "gst_percent";
     if (key === "active") key = "is_active";

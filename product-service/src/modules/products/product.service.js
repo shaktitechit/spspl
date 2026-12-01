@@ -20,6 +20,7 @@ const PATCHABLE_KEYS = Object.freeze([
   'generic_name',
   'aliases',
   'sku',
+  'hsn_code',
   'product_group',
   'product_subgroup',
   'brand',
@@ -282,7 +283,7 @@ function sanitizePatch(patch) {
       continue;
     }
 
-    if (k === 'sku') {
+    if (k === 'sku' || k === 'hsn_code') {
       if (v === null) {
         out[k] = null;
         continue;
@@ -403,6 +404,16 @@ async function list(query = {}) {
     }
   }
 
+  if (query.hsn_codes && String(query.hsn_codes).trim()) {
+    const hsnList = String(query.hsn_codes)
+      .split(',')
+      .map((s) => s.trim().toUpperCase())
+      .filter(Boolean);
+    if (hsnList.length) {
+      mongoFilter.hsn_code = { $in: hsnList };
+    }
+  }
+
   if (query.search && String(query.search).trim()) {
     const s = String(query.search).trim();
     const [matchingGroups, matchingBrands, matchingMfrs] = await Promise.all([
@@ -415,6 +426,7 @@ async function list(query = {}) {
       { product_name: { $regex: s, $options: 'i' } },
       { generic_name: { $regex: s, $options: 'i' } },
       { sku: { $regex: s, $options: 'i' } },
+      { hsn_code: { $regex: s, $options: 'i' } },
       { product_group: { $in: matchingGroups.map(g => g._id) } },
       { brand: { $in: matchingBrands.map(b => b._id) } },
       { manufacturer: { $in: matchingMfrs.map(m => m._id) } }
@@ -520,6 +532,7 @@ async function get(id) {
 
 async function create(body, user) {
   const skuTrim = body.sku != null ? String(body.sku).trim().toUpperCase() : '';
+  const hsnTrim = body.hsn_code != null ? String(body.hsn_code).trim().toUpperCase() : '';
   const gstPercent = Number(body.gst_percent ?? 18);
   if (!Number.isFinite(gstPercent) || gstPercent < 0 || gstPercent > 100) {
     throw new ApiError(400, 'Invalid GST percent');
@@ -547,6 +560,7 @@ async function create(body, user) {
     generic_name: body.generic_name != null ? String(body.generic_name).trim() : '',
     aliases: Array.isArray(body.aliases) ? body.aliases.map(x => String(x ?? '').trim().toLowerCase()).filter(Boolean) : [],
     sku: skuTrim || undefined,
+    hsn_code: hsnTrim || undefined,
     product_group: body.product_group,
     product_subgroup: body.product_subgroup,
     brand: body.brand,
@@ -686,6 +700,8 @@ async function bulkCreate(items, user) {
     if (!Number.isFinite(minSaleRate) || minSaleRate < 0) continue;
 
     const skuTrim = item.sku != null ? String(item.sku).trim().toUpperCase() : '';
+    const hsnRaw = item.hsn_code ?? item.hsn;
+    const hsnTrim = hsnRaw != null ? String(hsnRaw).trim().toUpperCase() : '';
     const gstPercent = Number(item.gst_percent ?? item.default_gst_rate ?? item.gst_rate ?? 18);
     const unitVal = item.unit != null && String(item.unit).trim() ? String(item.unit).trim() : undefined;
     const typeRaw =
@@ -702,6 +718,7 @@ async function bulkCreate(items, user) {
       generic_name: item.generic_name != null ? String(item.generic_name).trim() : '',
       aliases: Array.isArray(item.aliases) ? item.aliases.map(x => String(x ?? '').trim().toLowerCase()).filter(Boolean) : [],
       sku: skuTrim || undefined,
+      hsn_code: hsnTrim || undefined,
       product_group: item.product_group,
       product_subgroup: item.product_subgroup,
       brand: brandName || undefined,
@@ -797,7 +814,7 @@ async function syncFromGoogleSheet(row) {
     throw new ApiError(400, 'Invalid row payload');
   }
 
-  // Find by ID or SKU
+  // Match strictly by ID (HSN codes can be shared across multiple products)
   const rawId = row._id || row.id || row.product_id;
   const isMongoId = rawId && mongoose.Types.ObjectId.isValid(rawId);
 
@@ -806,10 +823,12 @@ async function syncFromGoogleSheet(row) {
     doc = await Product.findOne({ _id: rawId, deletedAt: null }).lean();
   }
 
-  const skuVal = row.sku ? String(row.sku).trim().toUpperCase() : '';
-  if (!doc && skuVal) {
-    doc = await Product.findOne({ sku: skuVal, deletedAt: null }).lean();
-  }
+  const skuVal = row.sku != null ? String(row.sku).trim().toUpperCase() : '';
+  const hasHsnKey =
+    Object.prototype.hasOwnProperty.call(row, 'hsn_code') ||
+    Object.prototype.hasOwnProperty.call(row, 'hsn');
+  const hsnRaw = row.hsn_code ?? row.hsn;
+  const hsnVal = hsnRaw != null ? String(hsnRaw).trim().toUpperCase() : '';
 
   // Parse attributes
   const priceRaw = row.base_price ?? row.price ?? row.default_price;
@@ -850,6 +869,7 @@ async function syncFromGoogleSheet(row) {
   }
 
   if (skuVal) payload.sku = skuVal;
+  if (hasHsnKey) payload.hsn_code = hsnVal || null;
   if (row.product_group !== undefined || row.group !== undefined) {
     payload.product_group = String(row.product_group ?? row.group ?? '').trim();
   }

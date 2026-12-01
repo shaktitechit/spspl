@@ -106,6 +106,7 @@ app.use(
     '/api/parties',
     '/api/party-countries',
     '/api/party-states',
+    '/api/party-districts',
     '/api/party-cities',
   ],
   proxyToPartyService

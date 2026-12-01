@@ -13,15 +13,18 @@ export interface SyncPartyMasterInput {
     address_line_1?: string;
     address_line_2?: string;
     city?: string;
+    district?: string;
     state?: string;
     pincode?: string;
     country?: string;
     country_id?: string;
     state_id?: string;
+    district_id?: string;
     city_id?: string;
   };
   countryId?: string;
   stateId?: string;
+  districtId?: string;
   cityId?: string;
   contacts?: Array<{
     name: string;
@@ -233,10 +236,14 @@ export async function syncPartyMaster(input: SyncPartyMasterInput): Promise<Sync
       if (input.billingAddress.state_id || input.stateId) {
         patchPayload.state_id = input.billingAddress.state_id || input.stateId;
       }
+      if (input.billingAddress.district_id || input.districtId) {
+        patchPayload.district_id = input.billingAddress.district_id || input.districtId;
+      }
       if (input.billingAddress.city_id || input.cityId) {
         patchPayload.city_id = input.billingAddress.city_id || input.cityId;
       }
       if (input.billingAddress.state) patchPayload.state = input.billingAddress.state;
+      if (input.billingAddress.district) patchPayload.district = input.billingAddress.district;
       if (input.billingAddress.city) patchPayload.city = input.billingAddress.city;
       if (input.billingAddress.country) patchPayload.country = input.billingAddress.country;
     }
@@ -323,8 +330,10 @@ export async function syncPartyMaster(input: SyncPartyMasterInput): Promise<Sync
         : undefined,
       country_id: input.billingAddress?.country_id || input.countryId || undefined,
       state_id: input.billingAddress?.state_id || input.stateId || undefined,
+      district_id: input.billingAddress?.district_id || input.districtId || undefined,
       city_id: input.billingAddress?.city_id || input.cityId || undefined,
       state: input.billingAddress?.state || undefined,
+      district: input.billingAddress?.district || undefined,
       city: input.billingAddress?.city || undefined,
       country: input.billingAddress?.country || undefined,
       contacts: Array.isArray(input.contacts) ? input.contacts : [],

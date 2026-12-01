@@ -88,7 +88,8 @@ export const PORTAL_NAV: Record<PortalKey, readonly PortalNavLeaf[]> = {
         { label: "Zone Management List", query: "view=zones", icon: "Map" },
         { label: "Country List", query: "view=countries", icon: "Landmark" },
         { label: "State List", query: "view=states", icon: "MapPin" },
-        { label: "City List", query: "view=cities", icon: "Building2" },
+        { label: "District List", query: "view=districts", icon: "Map" },
+        { label: "City / Town List", query: "view=cities", icon: "Building2" },
       ],
     },
     {
@@ -150,7 +151,8 @@ export const PORTAL_NAV: Record<PortalKey, readonly PortalNavLeaf[]> = {
         { label: "Zone Management List", query: "view=zones", icon: "Map" },
         { label: "Country List", query: "view=countries", icon: "Landmark" },
         { label: "State List", query: "view=states", icon: "MapPin" },
-        { label: "City List", query: "view=cities", icon: "Building2" },
+        { label: "District List", query: "view=districts", icon: "Map" },
+        { label: "City / Town List", query: "view=cities", icon: "Building2" },
       ],
     },
     {
@@ -200,7 +202,8 @@ export const PORTAL_NAV: Record<PortalKey, readonly PortalNavLeaf[]> = {
         { label: "Zone Management List", query: "view=zones", icon: "Map" },
         { label: "Country List", query: "view=countries", icon: "Landmark" },
         { label: "State List", query: "view=states", icon: "MapPin" },
-        { label: "City List", query: "view=cities", icon: "Building2" },
+        { label: "District List", query: "view=districts", icon: "Map" },
+        { label: "City / Town List", query: "view=cities", icon: "Building2" },
       ],
     },
     {
@@ -262,7 +265,8 @@ export const PORTAL_NAV: Record<PortalKey, readonly PortalNavLeaf[]> = {
         { label: "Zone Management List", query: "view=zones", icon: "Map" },
         { label: "Country List", query: "view=countries", icon: "Landmark" },
         { label: "State List", query: "view=states", icon: "MapPin" },
-        { label: "City List", query: "view=cities", icon: "Building2" },
+        { label: "District List", query: "view=districts", icon: "Map" },
+        { label: "City / Town List", query: "view=cities", icon: "Building2" },
       ],
     },
     {
@@ -313,7 +317,8 @@ export const PORTAL_NAV: Record<PortalKey, readonly PortalNavLeaf[]> = {
         { label: "Zone Management List", query: "view=zones", icon: "Map" },
         { label: "Country List", query: "view=countries", icon: "Landmark" },
         { label: "State List", query: "view=states", icon: "MapPin" },
-        { label: "City List", query: "view=cities", icon: "Building2" },
+        { label: "District List", query: "view=districts", icon: "Map" },
+        { label: "City / Town List", query: "view=cities", icon: "Building2" },
       ],
     },
     {

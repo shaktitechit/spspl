@@ -7,6 +7,7 @@ export interface ProductRecord {
   product_type?: ProductType;
   generic_name?: string | null;
   sku?: string | null;
+  hsn_code?: string | null;
   product_group?: string | null;
   product_subgroup?: string | null;
   brand?: string | null;

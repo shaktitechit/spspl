@@ -32,6 +32,7 @@ export type ParsedLeadRow = {
   source: string;
   priority: string;
   city: string;
+  district: string;
   state: string;
   address: string;
   requirement: string;
@@ -188,7 +189,8 @@ export function BulkUploadLeadsModal({ isOpen, onClose }: Props) {
         const departments = normalizeHeaderValue(row, ["departments", "department", "dept", "depts"]) || "UPS/Batteries";
         const source = normalizeHeaderValue(row, ["source", "lead source"]) || defaultSource;
         const priority = normalizeHeaderValue(row, ["priority"]).toLowerCase() || "medium";
-        const city = normalizeHeaderValue(row, ["city"]);
+        const city = normalizeHeaderValue(row, ["city", "city / town", "town"]);
+        const district = normalizeHeaderValue(row, ["district"]);
         const state = normalizeHeaderValue(row, ["state"]);
         const address = normalizeHeaderValue(row, ["address", "street", "location"]);
         const requirement = normalizeHeaderValue(row, ["requirement", "requirement details", "description"]);
@@ -212,6 +214,7 @@ export function BulkUploadLeadsModal({ isOpen, onClose }: Props) {
           source,
           priority: ["low", "medium", "high", "urgent"].includes(priority) ? priority : "medium",
           city,
+          district,
           state,
           address,
           requirement,
@@ -250,9 +253,9 @@ export function BulkUploadLeadsModal({ isOpen, onClose }: Props) {
 
   const downloadSampleTemplate = () => {
     const csvContent =
-      "Name,Phone,Email,Company,Departments,Source,Priority,City,State,Requirement,Estimated Value,Notes\n" +
-      "John Doe,9876543210,john@example.com,Acme Corp,UPS/Batteries,Website,high,Mumbai,Maharashtra,Looking for enterprise software,150000,Interested in annual contract\n" +
-      "Jane Smith,9876543211,,Globex Ltd,\"Solar, RO\",Referral,medium,Delhi,Delhi,Need demo for 50 users,75000,Follow up next week\n";
+      "Name,Phone,Email,Company,Departments,Source,Priority,City,District,State,Requirement,Estimated Value,Notes\n" +
+      "John Doe,9876543210,john@example.com,Acme Corp,UPS/Batteries,Website,high,Mumbai,Mumbai City,Maharashtra,Looking for enterprise software,150000,Interested in annual contract\n" +
+      "Jane Smith,9876543211,,Globex Ltd,\"Solar, RO\",Referral,medium,New Delhi,New Delhi,Delhi,Need demo for 50 users,75000,Follow up next week\n";
 
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
@@ -285,6 +288,7 @@ export function BulkUploadLeadsModal({ isOpen, onClose }: Props) {
         source: r.source,
         priority: r.priority as any,
         city: r.city || undefined,
+        district: r.district || undefined,
         state: r.state || undefined,
         address: r.address || undefined,
         requirement: r.requirement || undefined,
@@ -382,11 +386,10 @@ export function BulkUploadLeadsModal({ isOpen, onClose }: Props) {
                 onDragLeave={() => setIsDragOver(false)}
                 onDrop={handleDrop}
                 onClick={() => fileInputRef.current?.click()}
-                className={`flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-10 text-center cursor-pointer transition ${
-                  isDragOver
-                    ? "border-indigo-500 bg-indigo-50/50 dark:border-indigo-400 dark:bg-indigo-950/20"
-                    : "border-slate-300 hover:border-indigo-400 hover:bg-slate-50 dark:border-slate-700 dark:hover:border-indigo-500 dark:hover:bg-slate-800/30"
-                }`}
+                className={`flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-10 text-center cursor-pointer transition ${isDragOver
+                  ? "border-indigo-500 bg-indigo-50/50 dark:border-indigo-400 dark:bg-indigo-950/20"
+                  : "border-slate-300 hover:border-indigo-400 hover:bg-slate-50 dark:border-slate-700 dark:hover:border-indigo-500 dark:hover:bg-slate-800/30"
+                  }`}
               >
                 <input
                   ref={fileInputRef}
@@ -439,11 +442,10 @@ export function BulkUploadLeadsModal({ isOpen, onClose }: Props) {
                 {/* Server Response Feedback Box */}
                 {uploadResult && (
                   <div
-                    className={`p-4 rounded-xl border ${
-                      uploadResult.errorCount === 0
-                        ? "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
-                        : "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300"
-                    }`}
+                    className={`p-4 rounded-xl border ${uploadResult.errorCount === 0
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-300"
+                      : "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-300"
+                      }`}
                   >
                     <div className="flex items-center gap-2 font-semibold text-xs">
                       {uploadResult.errorCount === 0 ? (
@@ -540,17 +542,22 @@ export function BulkUploadLeadsModal({ isOpen, onClose }: Props) {
                             {row.company_name || "-"}
                           </td>
                           <td className="px-3 py-2 text-slate-500 dark:text-slate-400">
-                            {row.city || "-"}
+                            {[row.city, row.district]
+                              .filter(
+                                (v, idx, arr) =>
+                                  Boolean(v?.trim()) &&
+                                  arr.findIndex((x) => (x || "").trim().toLowerCase() === (v || "").trim().toLowerCase()) === idx
+                              )
+                              .join(", ") || "-"}
                           </td>
                           <td className="px-3 py-2 capitalize font-medium text-[11px]">
                             <span
-                              className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                                row.priority === "urgent"
-                                  ? "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300"
-                                  : row.priority === "high"
+                              className={`inline-block px-1.5 py-0.5 rounded text-[10px] font-bold ${row.priority === "urgent"
+                                ? "bg-rose-100 text-rose-800 dark:bg-rose-950 dark:text-rose-300"
+                                : row.priority === "high"
                                   ? "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300"
                                   : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                              }`}
+                                }`}
                             >
                               {row.priority}
                             </span>
