@@ -78,7 +78,7 @@ import {
   numberToIndianWords,
 } from "../../quotationLineMath";
 import { RichTextEditor } from "../RichTextEditor";
-import { RichTextDisplay } from "../RichTextDisplay";
+import { RichTextDisplay, isRichHtml, richHtmlToPlainText } from "../RichTextDisplay";
 import QuotationPdfTemplate from "../QuotationPdfTemplate";
 import { ProductDetailModal } from "@/components/portal/shared/products/modals/ProductDetailModal";
 import { PartyDetailModal } from "@/components/portal/shared/parties/modals/PartyDetailModal";
@@ -4138,17 +4138,31 @@ export function QuotationFormModal({
                             {/* Line breakdown */}
                             <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/60 pt-2 text-xs text-slate-600 dark:border-white/5 dark:text-slate-400">
                               <div className="flex-1 min-w-[220px] flex items-center gap-2">
-                                <input
-                                  type="text"
-                                  value={it.description}
-                                  onChange={(e) =>
-                                    setItems((prev) =>
-                                      prev.map((x, i) => (i === idx ? { ...x, description: e.target.value } : x))
-                                    )
-                                  }
-                                  placeholder="Technical specifications / extra notes..."
-                                  className="flex-1 bg-transparent border-0 border-b border-dashed border-slate-300 py-0.5 text-xs focus:border-primary focus:outline-none dark:border-slate-700"
-                                />
+                                {isRichHtml(it.description) ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setRichDescModalItemIdx(idx);
+                                      setRichDescModalText(it.description || "");
+                                    }}
+                                    title={richHtmlToPlainText(it.description) || "Click to edit rich specifications"}
+                                    className="flex-1 min-w-0 truncate text-left bg-transparent border-0 border-b border-dashed border-blue-300 py-0.5 text-xs text-slate-700 hover:text-blue-700 dark:border-blue-800 dark:text-slate-300 dark:hover:text-blue-300 cursor-pointer"
+                                  >
+                                    {richHtmlToPlainText(it.description) || "Rich specifications added"}
+                                  </button>
+                                ) : (
+                                  <input
+                                    type="text"
+                                    value={it.description}
+                                    onChange={(e) =>
+                                      setItems((prev) =>
+                                        prev.map((x, i) => (i === idx ? { ...x, description: e.target.value } : x))
+                                      )
+                                    }
+                                    placeholder="Technical specifications / extra notes..."
+                                    className="flex-1 bg-transparent border-0 border-b border-dashed border-slate-300 py-0.5 text-xs focus:border-primary focus:outline-none dark:border-slate-700"
+                                  />
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -4159,7 +4173,7 @@ export function QuotationFormModal({
                                   title="Open rich text editor for detailed specifications"
                                 >
                                   <Sparkles className="h-3 w-3" />
-                                  {/<[a-z][\s\S]*>/i.test(it.description || "") ? "Rich Specs" : "Rich Editor"}
+                                  {isRichHtml(it.description) ? "Rich Specs" : "Rich Editor"}
                                 </button>
                               </div>
                               <div className="flex flex-wrap items-center gap-3">

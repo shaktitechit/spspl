@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useMemo } from "react";
+import { Edit3, Check, X, Loader2, Trash2, UserPlus, Plus } from "lucide-react";
 import type {
   ProductGroupColumn,
-  MetricViewMode,
+  ProjectionMode,
   GridDensity,
   CellMetric,
 } from "../types/projectionsAchievements.types";
@@ -12,36 +13,134 @@ import type {
   SelectedRepPlannerCellInfo,
 } from "../types/repReports.types";
 import { ProjectionsPlannerCell } from "../projectionsPlanner/ProjectionsPlannerCell";
-import { formatINR } from "../components/SheetCell";
 
 interface RepPlannerTableProps {
   matrices: Rep3DProjectionMatrix[];
   productGroups: readonly ProductGroupColumn[];
-  viewMode: MetricViewMode;
+  projectionMode: ProjectionMode;
   density: GridDensity;
-  isEditMode: boolean;
+  editingRepId: string | null;
+  draftValues: Record<string, Record<string, number>>;
+  dirtyCellKeys: Set<string>;
+  isSavingBlock: boolean;
+  removingRepId?: string | null;
+  removingPgId?: string | null;
+  financialYear?: string;
+  hasActiveSearch?: boolean;
   selectedCell: SelectedRepPlannerCellInfo | null;
   onSelectCell: (info: SelectedRepPlannerCellInfo) => void;
-  onUpdateMetric: (
-    repId: string,
-    monthKey: string,
-    productGroupId: string,
-    newQty: number,
-    newValue: number,
-  ) => void;
+  onStartEditBlock: (repMat: Rep3DProjectionMatrix) => void;
+  onDraftCellChange: (monthKey: string, productGroupId: string, newAmount: number) => void;
+  onSaveBlock: () => void;
+  onCancelEditBlock: () => void;
+  onRemoveRep?: (repMat: Rep3DProjectionMatrix) => void;
+  onRemoveProductGroup?: (pg: ProductGroupColumn) => void;
+  onOpenAddUsers?: () => void;
+  onOpenAddProductGroups?: () => void;
 }
 
 export function RepPlannerTable({
   matrices,
   productGroups,
-  viewMode,
+  projectionMode,
   density,
-  isEditMode,
+  editingRepId,
+  draftValues,
+  dirtyCellKeys,
+  isSavingBlock,
+  removingRepId = null,
+  removingPgId = null,
+  financialYear,
+  hasActiveSearch = false,
   selectedCell,
   onSelectCell,
-  onUpdateMetric,
+  onStartEditBlock,
+  onDraftCellChange,
+  onSaveBlock,
+  onCancelEditBlock,
+  onRemoveRep,
+  onRemoveProductGroup,
+  onOpenAddUsers,
+  onOpenAddProductGroups,
 }: RepPlannerTableProps) {
   const isCompact = density === "compact";
+
+  // Overlay active block draft onto saved matrices for accurate live totals
+  const effectiveMatrices = useMemo(() => {
+    if (!editingRepId) return matrices;
+
+    return matrices.map((mat) => {
+      if (mat.repId !== editingRepId) return mat;
+
+      const pgDeltas: Record<string, number> = {};
+      let annualDelta = 0;
+
+      const updatedMonths = mat.months.map((mRow) => {
+        const monthDraft = draftValues[mRow.monthKey];
+        if (!monthDraft) return mRow;
+
+        let monthDelta = 0;
+        const updatedPgs: Record<string, CellMetric> = { ...mRow.productGroups };
+
+        Object.entries(monthDraft).forEach(([pgId, draftAmount]) => {
+          const existing = mRow.productGroups[pgId] || { quantity: 0, value: 0 };
+          const savedAmount =
+            projectionMode === "value" ? existing.value : existing.quantity;
+          const delta = draftAmount - savedAmount;
+          monthDelta += delta;
+          pgDeltas[pgId] = (pgDeltas[pgId] || 0) + delta;
+
+          updatedPgs[pgId] =
+            projectionMode === "value"
+              ? { ...existing, value: draftAmount }
+              : { ...existing, quantity: draftAmount };
+        });
+
+        annualDelta += monthDelta;
+
+        return {
+          ...mRow,
+          productGroups: updatedPgs,
+          totalQuantity:
+            projectionMode === "quantity"
+              ? mRow.totalQuantity + monthDelta
+              : mRow.totalQuantity,
+          totalValue:
+            projectionMode === "value"
+              ? mRow.totalValue + monthDelta
+              : mRow.totalValue,
+        };
+      });
+
+      const updatedAnnualPgs: Record<string, CellMetric> = {
+        ...mat.annualTotal.productGroups,
+      };
+      Object.entries(pgDeltas).forEach(([pgId, delta]) => {
+        const existing = updatedAnnualPgs[pgId] || { quantity: 0, value: 0 };
+        updatedAnnualPgs[pgId] =
+          projectionMode === "value"
+            ? { ...existing, value: existing.value + delta }
+            : { ...existing, quantity: existing.quantity + delta };
+      });
+
+      return {
+        ...mat,
+        months: updatedMonths,
+        annualTotal: {
+          ...mat.annualTotal,
+          productGroups: updatedAnnualPgs,
+          totalQuantity:
+            projectionMode === "quantity"
+              ? mat.annualTotal.totalQuantity + annualDelta
+              : mat.annualTotal.totalQuantity,
+          totalValue:
+            projectionMode === "value"
+              ? mat.annualTotal.totalValue + annualDelta
+              : mat.annualTotal.totalValue,
+        },
+      };
+    });
+  }, [matrices, editingRepId, draftValues, projectionMode]);
 
   // Compute Grand Totals across all sales reps for each Product Group and Month
   const grandTotal = useMemo(() => {
@@ -53,7 +152,7 @@ export function RepPlannerTable({
       pgGrand[pg.id] = { quantity: 0, value: 0 };
     });
 
-    matrices.forEach((mat) => {
+    effectiveMatrices.forEach((mat) => {
       productGroups.forEach((pg) => {
         const met = mat.annualTotal.productGroups[pg.id];
         if (met) {
@@ -70,21 +169,17 @@ export function RepPlannerTable({
       totalQuantity: totalQty,
       totalValue: totalVal,
     };
-  }, [matrices, productGroups]);
+  }, [effectiveMatrices, productGroups]);
 
-  // Width classes
+  // Width classes (aligned with RepPerformanceTable for full Product Group names)
   const colRepWidth = "w-[240px] min-w-[240px] max-w-[240px]";
   const colMonthWidth = "w-[120px] min-w-[120px] max-w-[120px]";
-  const colDataWidth = isEditMode
-    ? isCompact
-      ? "w-[150px] min-w-[150px]"
-      : "w-[165px] min-w-[165px]"
-    : isCompact
-      ? "w-[115px] min-w-[115px]"
-      : "w-[130px] min-w-[130px]";
+  const colPgWidth = isCompact
+    ? "w-[155px] min-w-[155px]"
+    : "w-[175px] min-w-[175px]";
   const colTotalWidth = isCompact
-    ? "w-[125px] min-w-[125px]"
-    : "w-[145px] min-w-[145px]";
+    ? "w-[130px] min-w-[130px]"
+    : "w-[150px] min-w-[150px]";
 
   const isCellSelected = (
     repId: string,
@@ -109,17 +204,32 @@ export function RepPlannerTable({
               colSpan={2}
               className="sticky left-0 z-40 border-r-2 border-border/90 bg-slate-200/90 px-3 py-1.5 text-center dark:bg-slate-800/90 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.12)]"
             >
-              Sales Representative &amp; Month (3D Mapping Rows)
+              Sales Representative &amp; Month (Block-Wise Edit)
             </th>
             <th
-              colSpan={productGroups.length}
+              colSpan={Math.max(1, productGroups.length)}
               className="border-r border-border bg-purple-100/70 dark:bg-purple-950/40 px-3 py-1.5 text-center text-purple-800 dark:text-purple-200"
             >
               <div className="flex items-center justify-center gap-2">
-                <span>Product Groups Projection Columns (12 Month Lines / Boxes Per Group)</span>
-                {isEditMode && (
-                  <span className="rounded bg-emerald-500 px-1.5 py-0.2 text-[9px] font-bold text-white uppercase tracking-wider">
-                    Edit Mode Active
+                <span>
+                  Product Groups Projection Columns (
+                  {projectionMode === "value" ? "Value in ₹" : "Quantity"})
+                </span>
+                {onOpenAddProductGroups && (
+                  <button
+                    type="button"
+                    disabled={Boolean(editingRepId) || isSavingBlock}
+                    onClick={onOpenAddProductGroups}
+                    className="inline-flex items-center gap-1 rounded bg-purple-600/15 hover:bg-purple-600 hover:text-white px-1.5 py-0.5 text-[10px] font-bold text-purple-800 dark:text-purple-200 transition disabled:opacity-50"
+                    title="Add product group columns horizontally"
+                  >
+                    <Plus className="size-3" />
+                    <span>Add PG</span>
+                  </button>
+                )}
+                {editingRepId && (
+                  <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[9px] font-bold text-white uppercase tracking-wider">
+                    Editing 1 Block
                   </span>
                 )}
               </div>
@@ -150,26 +260,62 @@ export function RepPlannerTable({
               2. Month (12 Lines)
             </th>
 
-            {/* Product Groups Columns */}
-            {productGroups.map((pg) => (
+            {/* Product Groups Columns - FULL NAME MULTI-LINE HEADER */}
+            {productGroups.length === 0 ? (
               <th
-                key={pg.id}
                 scope="col"
-                className={`border-r border-border/80 px-2 py-2 text-center bg-purple-50/40 dark:bg-purple-950/20 ${colDataWidth}`}
-                title={`${pg.label}${pg.isFeatured ? " - Featured Group" : ""}`}
+                className="border-r border-border/80 bg-purple-50/40 dark:bg-purple-950/20 px-3 py-2 text-center min-w-[220px]"
               >
-                <div className="flex items-center justify-center gap-1">
-                  <span className="truncate block font-semibold text-purple-950 dark:text-purple-200">
-                    {pg.shortLabel || pg.label}
-                  </span>
-                  {pg.isFeatured && (
-                    <span className="text-[10px] text-amber-500 font-bold shrink-0" title="Featured Product Group">
-                      ⭐
-                    </span>
+                <div className="flex items-center justify-center gap-2 text-xs text-muted font-medium">
+                  <span>No Product Groups added</span>
+                  {onOpenAddProductGroups && (
+                    <button
+                      type="button"
+                      onClick={onOpenAddProductGroups}
+                      className="inline-flex items-center gap-1 rounded bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary hover:bg-primary hover:text-white transition"
+                    >
+                      <Plus className="size-3" />
+                      <span>Add</span>
+                    </button>
                   )}
                 </div>
               </th>
-            ))}
+            ) : (
+              productGroups.map((pg) => (
+                <th
+                  key={pg.id}
+                  scope="col"
+                  className={`group border-r border-border/80 bg-purple-50/60 dark:bg-purple-950/30 text-purple-950 dark:text-purple-200 px-2.5 py-2 text-center transition-colors ${colPgWidth}`}
+                  title={pg.label}
+                >
+                  <div className="flex items-center justify-between gap-1 w-full">
+                    <span className="flex-1 whitespace-normal break-words leading-tight text-center font-medium text-xs">
+                      {pg.label}
+                    </span>
+                    {onRemoveProductGroup && (
+                      <button
+                        type="button"
+                        disabled={
+                          Boolean(editingRepId) ||
+                          isSavingBlock ||
+                          Boolean(removingPgId)
+                        }
+                        onClick={() => onRemoveProductGroup(pg)}
+                        className="shrink-0 rounded p-0.5 text-muted opacity-60 transition hover:bg-rose-100 hover:text-rose-600 hover:opacity-100 dark:hover:bg-rose-950/60 dark:hover:text-rose-400 group-hover:opacity-100 disabled:opacity-30"
+                        title={`Remove "${pg.label}" column from Sales Rep Projections`}
+                        aria-label={`Remove ${pg.label}`}
+                      >
+                        {removingPgId === pg.id ? (
+                          <Loader2 className="size-3 animate-spin text-rose-500" />
+                        ) : (
+                          <X className="size-3" />
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </th>
+              ))
+            )}
 
             {/* Monthly Total Across All Groups */}
             <th
@@ -183,26 +329,52 @@ export function RepPlannerTable({
 
         {/* Table Body: Each Sales Rep has 12 Months + 1 Rep Subtotal Row = 13 Rows */}
         <tbody className="divide-y divide-border/60">
-          {matrices.length === 0 ? (
+          {effectiveMatrices.length === 0 ? (
             <tr>
               <td
-                colSpan={2 + productGroups.length + 1}
+                colSpan={2 + Math.max(1, productGroups.length) + 1}
                 className="py-12 text-center text-muted"
               >
-                No sales representative projections found.
+                {hasActiveSearch ? (
+                  <span>No added users match your search filter.</span>
+                ) : (
+                  <div className="flex flex-col items-center justify-center gap-3">
+                    <div className="space-y-1">
+                      <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                        No users added for {financialYear ? `FY ${financialYear}` : "this Financial Year"} yet
+                      </p>
+                      <p className="text-xs text-muted">
+                        Add users here to set their monthly projections and show their reports in Sales Rep Performance.
+                      </p>
+                    </div>
+                    {onOpenAddUsers && (
+                      <button
+                        type="button"
+                        onClick={onOpenAddUsers}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-primary/90"
+                      >
+                        <UserPlus className="size-3.5" />
+                        <span>Add Users</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </td>
             </tr>
           ) : (
-            matrices.map((repMat, rIdx) => {
-              const totalLines = repMat.months.length + 1; // 12 months + 1 Rep Total
+            effectiveMatrices.map((repMat, rIdx) => {
+              const totalLines = repMat.months.length + 1;
+              const isBlockEditing = editingRepId === repMat.repId;
               const isEven = rIdx % 2 === 0;
-              const repBg = isEven
-                ? "bg-card hover:bg-slate-50/50 dark:hover:bg-slate-800/20"
-                : "bg-surface-muted/30 hover:bg-slate-50/50 dark:hover:bg-slate-800/20";
+              const repBg = isBlockEditing
+                ? "bg-primary/5 dark:bg-primary/10"
+                : isEven
+                  ? "bg-card hover:bg-slate-50/50 dark:hover:bg-slate-800/20"
+                  : "bg-surface-muted/30 hover:bg-slate-50/50 dark:hover:bg-slate-800/20";
 
               return (
                 <React.Fragment key={repMat.repId}>
-                  {/* 12 Month Lines / Boxes for this Sales Rep */}
+                  {/* 12 Month Lines for this Sales Rep */}
                   {repMat.months.map((mRow, mIdx) => {
                     const isFirst = mIdx === 0;
 
@@ -211,26 +383,129 @@ export function RepPlannerTable({
                         key={`${repMat.repId}-${mRow.monthKey}`}
                         className={`transition-colors ${repBg}`}
                       >
-                        {/* Column 1: Sales Person Name (RowSpan = 13) */}
+                        {/* Column 1: Sales Person Name + Block Edit/Update Controls (RowSpan = 13) */}
                         {isFirst && (
                           <td
                             rowSpan={totalLines}
-                            className={`sticky left-0 z-20 border-r border-b-2 border-border bg-card dark:bg-card px-3 py-2 font-semibold text-slate-900 dark:text-slate-100 align-top ${colRepWidth}`}
+                            className={`sticky left-0 z-20 border-r border-b-2 border-border px-3 py-2 font-semibold text-slate-900 dark:text-slate-100 align-top ${colRepWidth} ${
+                              isBlockEditing
+                                ? "bg-emerald-50/90 dark:bg-emerald-950/40 border-l-4 border-l-emerald-600"
+                                : "bg-card dark:bg-card"
+                            }`}
                           >
-                            <div className="flex flex-col gap-0.5">
-                              <span className="font-semibold text-sm" title={repMat.repName}>
-                                {repMat.repName}
-                              </span>
-                              <span className="text-[10px] text-muted font-normal">
-                                12 Months Rep Projection Plan
-                              </span>
+                            <div className="sticky top-[78px] flex flex-col gap-2">
+                              <div className="flex flex-col gap-0.5">
+                                <div className="flex items-start justify-between gap-1.5">
+                                  <span
+                                    className="font-semibold text-sm line-clamp-2"
+                                    title={repMat.repName}
+                                  >
+                                    {repMat.repName}
+                                  </span>
+                                  {repMat.department && (
+                                    <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-slate-600 dark:text-slate-300 shrink-0">
+                                      {repMat.department.replace(/_/g, " ")}
+                                    </span>
+                                  )}
+                                </div>
+                                <span className="text-[10px] text-muted font-normal">
+                                  12 Months Rep Projection Plan
+                                </span>
+                              </div>
+
+                              {/* Block-wise Edit / Update / Cancel Controls */}
+                              {isBlockEditing ? (
+                                <div className="flex flex-col gap-1.5 pt-1 border-t border-emerald-200 dark:border-emerald-800">
+                                  <div className="flex items-center justify-between text-[10px]">
+                                    <span className="rounded bg-emerald-600/15 px-1.5 py-0.5 font-bold text-emerald-700 dark:text-emerald-300 uppercase">
+                                      Editing
+                                    </span>
+                                    {dirtyCellKeys.size > 0 && (
+                                      <span className="font-mono text-amber-700 dark:text-amber-400 font-semibold">
+                                        {dirtyCellKeys.size} modified
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      disabled={isSavingBlock || dirtyCellKeys.size === 0}
+                                      onClick={onSaveBlock}
+                                      className="flex flex-1 items-center justify-center gap-1 rounded-md bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white shadow-2xs transition hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                                    >
+                                      {isSavingBlock ? (
+                                        <>
+                                          <Loader2 className="size-3 animate-spin" />
+                                          <span>Saving...</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Check className="size-3" />
+                                          <span>Update</span>
+                                        </>
+                                      )}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isSavingBlock}
+                                      onClick={onCancelEditBlock}
+                                      className="flex items-center justify-center gap-1 rounded-md border border-border bg-card px-2 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-300 transition hover:bg-surface-muted disabled:opacity-50"
+                                      title="Discard changes"
+                                    >
+                                      <X className="size-3" />
+                                      <span>Cancel</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="flex items-center gap-1.5 pt-1">
+                                  <button
+                                    type="button"
+                                    disabled={
+                                      isSavingBlock ||
+                                      Boolean(removingRepId) ||
+                                      productGroups.length === 0
+                                    }
+                                    onClick={() => onStartEditBlock(repMat)}
+                                    className="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary-muted/70 px-2 py-1 text-[11px] font-semibold text-primary transition hover:bg-primary hover:text-white disabled:opacity-50 disabled:cursor-not-allowed"
+                                    title={
+                                      productGroups.length === 0
+                                        ? "Add at least one Product Group column first"
+                                        : `Edit 12-month projections for ${repMat.repName}`
+                                    }
+                                  >
+                                    <Edit3 className="size-3" />
+                                    <span>Edit Block</span>
+                                  </button>
+                                  {onRemoveRep && (
+                                    <button
+                                      type="button"
+                                      disabled={isSavingBlock || Boolean(removingRepId)}
+                                      onClick={() => onRemoveRep(repMat)}
+                                      className="inline-flex items-center justify-center rounded-md border border-border bg-card p-1 text-muted transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 dark:hover:border-rose-800 dark:hover:bg-rose-950/40 dark:hover:text-rose-400 disabled:opacity-50"
+                                      title={`Remove ${repMat.repName} from ${financialYear ? `FY ${financialYear}` : "this FY"} projections & performance`}
+                                      aria-label={`Remove ${repMat.repName}`}
+                                    >
+                                      {removingRepId === repMat.repId ? (
+                                        <Loader2 className="size-3.5 animate-spin text-rose-500" />
+                                      ) : (
+                                        <Trash2 className="size-3.5" />
+                                      )}
+                                    </button>
+                                  )}
+                                </div>
+                              )}
                             </div>
                           </td>
                         )}
 
-                        {/* Column 2: Month Line (Apr, May, Jun, etc.) */}
+                        {/* Column 2: Month Line */}
                         <td
-                          className={`sticky left-[240px] z-20 border-r-2 border-border/90 bg-card dark:bg-card px-3 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.12)] ${colMonthWidth}`}
+                          className={`sticky left-[240px] z-20 border-r-2 border-border/90 px-3 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.12)] ${colMonthWidth} ${
+                            isBlockEditing
+                              ? "bg-emerald-50/60 dark:bg-emerald-950/30"
+                              : "bg-card dark:bg-card"
+                          }`}
                         >
                           <div className="flex items-center justify-between">
                             <span className="font-semibold text-slate-800 dark:text-slate-200">
@@ -242,59 +517,72 @@ export function RepPlannerTable({
                           </div>
                         </td>
 
-                        {/* Product Group Projection Columns for this Month Line */}
-                        {productGroups.map((pg) => {
-                          const met = mRow.productGroups[pg.id] || { quantity: 0, value: 0 };
-                          const selected = isCellSelected(
-                            repMat.repId,
-                            mRow.monthKey,
-                            pg.id,
-                          );
+                        {/* Product Group Projection Columns */}
+                        {productGroups.length === 0 ? (
+                          <td className="border-r border-border/60 px-3 py-1 text-center text-muted text-[11px]">
+                            —
+                          </td>
+                        ) : (
+                          productGroups.map((pg) => {
+                            const met = mRow.productGroups[pg.id] || {
+                              quantity: 0,
+                              value: 0,
+                            };
+                            const selected = isCellSelected(
+                              repMat.repId,
+                              mRow.monthKey,
+                              pg.id,
+                            );
+                            const cellKey = `${mRow.monthKey}::${pg.id}`;
+                            const isDirty = isBlockEditing && dirtyCellKeys.has(cellKey);
+                            const draftAmt = isBlockEditing
+                              ? draftValues[mRow.monthKey]?.[pg.id]
+                              : undefined;
 
-                          return (
-                            <td
-                              key={pg.id}
-                              className="border-r border-border/60 p-0"
-                            >
-                              <ProjectionsPlannerCell
-                                metric={met}
-                                viewMode={viewMode}
-                                density={density}
-                                isEditMode={isEditMode}
-                                isSelected={selected}
-                                onUpdateMetric={(newQty, newVal) =>
-                                  onUpdateMetric(
-                                    repMat.repId,
-                                    mRow.monthKey,
-                                    pg.id,
-                                    newQty,
-                                    newVal,
-                                  )
-                                }
-                                onClick={() =>
-                                  onSelectCell({
-                                    repName: repMat.repName,
-                                    monthLabel: mRow.monthLabel,
-                                    productGroupLabel: pg.label,
-                                    repId: repMat.repId,
-                                    monthKey: mRow.monthKey,
-                                    productGroupId: pg.id,
-                                    metric: met,
-                                  })
-                                }
-                              />
-                            </td>
-                          );
-                        })}
+                            return (
+                              <td
+                                key={pg.id}
+                                className={`border-r border-border/60 p-0 ${colPgWidth}`}
+                              >
+                                <ProjectionsPlannerCell
+                                  metric={met}
+                                  projectionMode={projectionMode}
+                                  density={density}
+                                  isEditing={isBlockEditing}
+                                  isDirty={isDirty}
+                                  draftValue={draftAmt}
+                                  disabled={isSavingBlock}
+                                  isSelected={selected}
+                                  onDraftChange={(newAmt) =>
+                                    onDraftCellChange(mRow.monthKey, pg.id, newAmt)
+                                  }
+                                  onClick={() =>
+                                    onSelectCell({
+                                      repName: repMat.repName,
+                                      monthLabel: mRow.monthLabel,
+                                      productGroupLabel: pg.label,
+                                      repId: repMat.repId,
+                                      monthKey: mRow.monthKey,
+                                      productGroupId: pg.id,
+                                      metric: met,
+                                    })
+                                  }
+                                />
+                              </td>
+                            );
+                          })
+                        )}
 
                         {/* Month Total Across All Product Groups */}
-                        <td className={`border-r border-border p-0 bg-slate-50/40 dark:bg-slate-900/40 ${colTotalWidth}`}>
+                        <td
+                          className={`border-r border-border p-0 bg-slate-50/40 dark:bg-slate-900/40 ${colTotalWidth}`}
+                        >
                           <ProjectionsPlannerCell
                             metric={{
                               quantity: mRow.totalQuantity,
                               value: mRow.totalValue,
                             }}
-                            viewMode={viewMode}
+                            projectionMode={projectionMode}
                             density={density}
                             isTotal
                             isSelected={isCellSelected(
@@ -323,7 +611,13 @@ export function RepPlannerTable({
                   })}
 
                   {/* Rep Annual Total Row */}
-                  <tr className="border-b-2 border-border/80 bg-slate-100/70 dark:bg-slate-800/40 font-semibold">
+                  <tr
+                    className={`border-b-2 border-border/80 font-semibold ${
+                      isBlockEditing
+                        ? "bg-emerald-100/60 dark:bg-emerald-950/40"
+                        : "bg-slate-100/70 dark:bg-slate-800/40"
+                    }`}
+                  >
                     <td
                       className={`sticky left-[240px] z-20 border-r-2 border-border/90 bg-slate-100 dark:bg-slate-900 px-3 py-1 text-2xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.12)] ${colMonthWidth}`}
                     >
@@ -331,52 +625,60 @@ export function RepPlannerTable({
                     </td>
 
                     {/* Product Groups Rep Annual Total */}
-                    {productGroups.map((pg) => {
-                      const met = repMat.annualTotal.productGroups[pg.id] || {
-                        quantity: 0,
-                        value: 0,
-                      };
-                      const selected = isCellSelected(
-                        repMat.repId,
-                        "annual",
-                        pg.id,
-                      );
+                    {productGroups.length === 0 ? (
+                      <td className="border-r border-border/60 px-3 py-1 text-center text-muted text-[11px] bg-purple-50/20 dark:bg-purple-950/20">
+                        —
+                      </td>
+                    ) : (
+                      productGroups.map((pg) => {
+                        const met = repMat.annualTotal.productGroups[pg.id] || {
+                          quantity: 0,
+                          value: 0,
+                        };
+                        const selected = isCellSelected(
+                          repMat.repId,
+                          "annual",
+                          pg.id,
+                        );
 
-                      return (
-                        <td
-                          key={pg.id}
-                          className="border-r border-border/60 p-0 bg-purple-50/20 dark:bg-purple-950/20"
-                        >
-                          <ProjectionsPlannerCell
-                            metric={met}
-                            viewMode={viewMode}
-                            density={density}
-                            isTotal
-                            isSelected={selected}
-                            onClick={() =>
-                              onSelectCell({
-                                repName: repMat.repName,
-                                monthLabel: "Annual Total",
-                                productGroupLabel: pg.label,
-                                repId: repMat.repId,
-                                monthKey: "annual",
-                                productGroupId: pg.id,
-                                metric: met,
-                              })
-                            }
-                          />
-                        </td>
-                      );
-                    })}
+                        return (
+                          <td
+                            key={pg.id}
+                            className={`border-r border-border/60 p-0 bg-purple-50/20 dark:bg-purple-950/20 ${colPgWidth}`}
+                          >
+                            <ProjectionsPlannerCell
+                              metric={met}
+                              projectionMode={projectionMode}
+                              density={density}
+                              isTotal
+                              isSelected={selected}
+                              onClick={() =>
+                                onSelectCell({
+                                  repName: repMat.repName,
+                                  monthLabel: "Annual Total",
+                                  productGroupLabel: pg.label,
+                                  repId: repMat.repId,
+                                  monthKey: "annual",
+                                  productGroupId: pg.id,
+                                  metric: met,
+                                })
+                              }
+                            />
+                          </td>
+                        );
+                      })
+                    )}
 
                     {/* Rep Grand Annual Total */}
-                    <td className={`border-r border-border p-0 bg-primary-muted/30 ${colTotalWidth}`}>
+                    <td
+                      className={`border-r border-border p-0 bg-primary-muted/30 ${colTotalWidth}`}
+                    >
                       <ProjectionsPlannerCell
                         metric={{
                           quantity: repMat.annualTotal.totalQuantity,
                           value: repMat.annualTotal.totalValue,
                         }}
-                        viewMode={viewMode}
+                        projectionMode={projectionMode}
                         density={density}
                         isTotal
                         isSelected={isCellSelected(
@@ -408,7 +710,7 @@ export function RepPlannerTable({
         </tbody>
 
         {/* Sticky Grand Total Footer */}
-        {matrices.length > 0 && (
+        {effectiveMatrices.length > 0 && (
           <tfoot className="sticky bottom-0 z-30 select-none border-t-2 border-border bg-slate-200/95 dark:bg-slate-900/95 font-bold shadow-lg backdrop-blur-xs">
             <tr className="text-xs">
               <td
@@ -423,28 +725,36 @@ export function RepPlannerTable({
               </td>
 
               {/* Product Groups Grand Totals */}
-              {productGroups.map((pg) => (
-                <td
-                  key={pg.id}
-                  className={`border-r border-border/80 p-0 ${colDataWidth} bg-purple-100/30 dark:bg-purple-950/30`}
-                >
-                  <ProjectionsPlannerCell
-                    metric={grandTotal.productGroups[pg.id]}
-                    viewMode={viewMode}
-                    density={density}
-                    isTotal
-                  />
+              {productGroups.length === 0 ? (
+                <td className="border-r border-border/80 px-3 py-2 text-center text-muted text-[11px] bg-purple-100/30 dark:bg-purple-950/30">
+                  —
                 </td>
-              ))}
+              ) : (
+                productGroups.map((pg) => (
+                  <td
+                    key={pg.id}
+                    className={`border-r border-border/80 p-0 bg-purple-100/30 dark:bg-purple-950/30 ${colPgWidth}`}
+                  >
+                    <ProjectionsPlannerCell
+                      metric={grandTotal.productGroups[pg.id]}
+                      projectionMode={projectionMode}
+                      density={density}
+                      isTotal
+                    />
+                  </td>
+                ))
+              )}
 
               {/* Final Annual Grand Total */}
-              <td className={`border-r border-border p-0 bg-emerald-100/50 dark:bg-emerald-950/50 ${colTotalWidth}`}>
+              <td
+                className={`border-r border-border p-0 bg-emerald-100/50 dark:bg-emerald-950/50 ${colTotalWidth}`}
+              >
                 <ProjectionsPlannerCell
                   metric={{
                     quantity: grandTotal.totalQuantity,
                     value: grandTotal.totalValue,
                   }}
-                  viewMode={viewMode}
+                  projectionMode={projectionMode}
                   density={density}
                   isTotal
                 />

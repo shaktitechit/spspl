@@ -15,6 +15,11 @@ import {
 } from "@/store/api";
 import { productRefLabel } from "@/components/portal/shared/lib/productRefLabel";
 import { LargeModalPortal } from "@/components/portal/shared/ui/modals/LargeModalPortal";
+import { RichTextEditor } from "@/components/portal/shared/ui/editor/RichTextEditor";
+import {
+  normalizeRichHtml,
+  sanitizeRichHtml,
+} from "@/components/portal/shared/ui/editor/richText";
 import { Plus } from "lucide-react";
 import ProductGroupDetailModal from "./ProductGroupDetailModal";
 import ProductSubgroupDetailModal from "./ProductSubgroupDetailModal";
@@ -181,6 +186,7 @@ export function ProductDetailModal({
   const [quickBrandOpen, setQuickBrandOpen] = useState(false);
   const [quickManufacturerOpen, setQuickManufacturerOpen] = useState(false);
   const [quickUnitOpen, setQuickUnitOpen] = useState(false);
+  const [editorOverlayOpen, setEditorOverlayOpen] = useState(false);
 
   const selectedGroupId = useMemo(() => {
     const name = form.product_group.trim().toLowerCase();
@@ -241,7 +247,7 @@ export function ProductDetailModal({
   useEffect(() => {
     if (!show) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !isSaving) onClose();
+      if (e.key === "Escape" && !isSaving && !editorOverlayOpen) onClose();
     };
     window.addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
@@ -250,7 +256,7 @@ export function ProductDetailModal({
       window.removeEventListener("keydown", onKey);
       document.body.style.overflow = prev;
     };
-  }, [show, isSaving, onClose]);
+  }, [show, isSaving, editorOverlayOpen, onClose]);
 
   // Submit Handler
   const handleSave = useCallback(async () => {
@@ -286,6 +292,8 @@ export function ProductDetailModal({
       return;
     }
 
+    const cleanDescription = normalizeRichHtml(sanitizeRichHtml(form.description));
+
     const payload: Record<string, any> = {
       product_name: form.product_name.trim(),
       product_type: form.product_type,
@@ -301,7 +309,7 @@ export function ProductDetailModal({
       mrp: form.mrp ? Number(form.mrp) : undefined,
       gst_percent: Number(form.gst_percent),
       warranty_months: Number(form.warranty_months),
-      description: form.description.trim() || undefined,
+      description: cleanDescription || undefined,
       aliases: aliasesArr,
       tags: tagsArr,
       is_active: form.is_active,
@@ -370,7 +378,10 @@ export function ProductDetailModal({
 
         if (Number(form.gst_percent) !== pObj.gst_percent) patch.gst_percent = Number(form.gst_percent);
         if (Number(form.warranty_months) !== pObj.warranty_months) patch.warranty_months = Number(form.warranty_months);
-        if (!valsEqual(form.description.trim(), pObj.description)) patch.description = form.description.trim() || "";
+        const oldCleanDescription = normalizeRichHtml(pObj.description);
+        if (!valsEqual(cleanDescription, oldCleanDescription)) {
+          patch.description = cleanDescription || "";
+        }
 
         // Compare string arrays
         const oldAliases = Array.isArray(pObj.aliases) ? pObj.aliases : [];
@@ -411,14 +422,15 @@ export function ProductDetailModal({
           return;
         }
 
-        await patchProduct({ id: productId, patch }).unwrap();
+        const updatedRes = (await patchProduct({ id: productId, patch }).unwrap()) as Record<string, unknown>;
         toast.success(mutationSuccessCopy("patchProduct"));
+        onSuccess?.(updatedRes);
         onClose();
       }
     } catch (err) {
       toast.error(mutationRejectedMessage(err));
     }
-  }, [form, create, productId, rawProduct, createProduct, patchProduct, onClose]);
+  }, [form, create, productId, rawProduct, createProduct, patchProduct, onClose, onSuccess]);
 
   if (!show) return null;
 
@@ -432,7 +444,7 @@ export function ProductDetailModal({
       <div
         role="dialog"
         aria-modal="true"
-        className="flex max-h-[min(90dvh,750px)] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-xl dark:border-white/10 dark:bg-slate-900"
+        className="flex max-h-[min(92dvh,820px)] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-xl dark:border-white/10 dark:bg-slate-900"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -747,14 +759,22 @@ export function ProductDetailModal({
                 </p>
               </div>
 
-              <div className="space-y-1 md:col-span-2">
-                <label className={labelClass}>Description</label>
-                <textarea
-                  className={`${inputClass} min-h-[80px]`}
-                  placeholder="Product description..."
+              <div className="space-y-1.5 md:col-span-2">
+                <div className="flex items-center justify-between">
+                  <label className={labelClass}>Description &amp; Specifications</label>
+                  <span className="text-[10px] text-slate-400 dark:text-slate-500">
+                    Supports headings, lists, colors, links &amp; spec tables
+                  </span>
+                </div>
+                <RichTextEditor
                   value={form.description}
-                  onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+                  onChange={(html) => setForm((f) => ({ ...f, description: html }))}
+                  placeholder="Enter product description, technical specifications, dimensions, compliance notes, or tables..."
+                  minHeight="160px"
+                  maxHeight="340px"
                   disabled={isSaving}
+                  allowExpand
+                  onOverlayStateChange={setEditorOverlayOpen}
                 />
               </div>
             </div>

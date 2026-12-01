@@ -31,6 +31,30 @@ export function formatINR(val: number): string {
   return `₹${val.toLocaleString("en-IN")}`;
 }
 
+function getProjectionTextClass(
+  actual: number,
+  projected: number | undefined,
+  opts: {
+    isTotal: boolean;
+    isGrandTotalRow: boolean;
+    isProjectedRow: boolean;
+    fallbackClass: string;
+  },
+): string {
+  if (opts.isProjectedRow) return opts.fallbackClass;
+  if (projected == null || projected <= 0) return opts.fallbackClass;
+
+  const achieved = actual >= projected;
+  const weight = opts.isGrandTotalRow || opts.isTotal ? "font-bold" : "font-semibold";
+
+  if (opts.isGrandTotalRow) {
+    return achieved ? `text-emerald-400 ${weight}` : `text-rose-400 ${weight}`;
+  }
+  return achieved
+    ? `text-emerald-600 dark:text-emerald-400 ${weight}`
+    : `text-rose-600 dark:text-rose-400 ${weight}`;
+}
+
 export function SheetCell({
   metric,
   viewMode,
@@ -59,8 +83,20 @@ export function SheetCell({
   const { quantity, value, projectedQuantity, projectedValue } = metric;
   const isCompact = density === "compact";
 
-  // Check if completely zero
-  const isZero = quantity === 0 && value === 0 && (!projectedQuantity || projectedQuantity === 0) && (!projectedValue || projectedValue === 0);
+  const hasValueTarget = !isProjectedRow && Boolean(projectedValue && projectedValue > 0);
+  const hasQtyTarget = !isProjectedRow && Boolean(projectedQuantity && projectedQuantity > 0);
+
+  // Only treat as empty "—" when both actual AND its projection target are zero
+  const isZero =
+    viewMode === "value"
+      ? value === 0 && !hasValueTarget
+      : viewMode === "quantity"
+        ? quantity === 0 && !hasQtyTarget
+        : quantity === 0 &&
+          value === 0 &&
+          (!projectedQuantity || projectedQuantity === 0) &&
+          (!projectedValue || projectedValue === 0);
+
   if (isZero) {
     return (
       <div
@@ -78,37 +114,61 @@ export function SheetCell({
 
   // Achievement % based on value or quantity
   const achPercent =
-    projectedValue && projectedValue > 0
-      ? Math.round((value / projectedValue) * 100)
-      : undefined;
+    viewMode === "quantity"
+      ? projectedQuantity && projectedQuantity > 0
+        ? Math.round((quantity / projectedQuantity) * 100)
+        : undefined
+      : projectedValue && projectedValue > 0
+        ? Math.round((value / projectedValue) * 100)
+        : undefined;
 
   let achBadgeColor = "";
   if (achPercent !== undefined) {
     if (achPercent >= 100) {
-      achBadgeColor = "text-emerald-700 bg-emerald-100/90 dark:text-emerald-300 dark:bg-emerald-950/70 border border-emerald-300 dark:border-emerald-800";
-    } else if (achPercent >= 80) {
-      achBadgeColor = "text-amber-800 bg-amber-100/90 dark:text-amber-300 dark:bg-amber-950/70 border border-amber-300 dark:border-amber-800";
+      achBadgeColor =
+        "text-emerald-700 bg-emerald-100/90 dark:text-emerald-300 dark:bg-emerald-950/70 border border-emerald-300 dark:border-emerald-800";
     } else {
-      achBadgeColor = "text-rose-700 bg-rose-100/90 dark:text-rose-300 dark:bg-rose-950/70 border border-rose-300 dark:border-rose-800";
+      achBadgeColor =
+        "text-rose-700 bg-rose-100/90 dark:text-rose-300 dark:bg-rose-950/70 border border-rose-300 dark:border-rose-800";
     }
   }
 
-  // Row tinting logic
-  let textColorClass = "text-slate-700 dark:text-slate-300";
-  let valueColorClass = "text-slate-900 dark:text-slate-100";
+  // Base neutral tinting logic (when no projection target is set or on projected rows)
+  let baseQtyClass = "text-slate-700 dark:text-slate-300";
+  let baseValueClass = "text-slate-900 dark:text-slate-100";
   if (isGrandTotalRow) {
-    textColorClass = "text-slate-200 font-semibold";
-    valueColorClass = "text-emerald-300 font-bold";
+    baseQtyClass = "text-slate-200 font-semibold";
+    baseValueClass = "text-slate-100 font-bold";
   } else if (isProjectedRow) {
-    textColorClass = "text-amber-800/80 dark:text-amber-300/80 italic";
-    valueColorClass = "text-amber-900 dark:text-amber-200 font-semibold";
+    baseQtyClass = "text-amber-800/80 dark:text-amber-300/80 italic";
+    baseValueClass = "text-amber-900 dark:text-amber-200 font-semibold";
   } else if (isTotal) {
-    textColorClass = "text-slate-800 dark:text-slate-200 font-bold";
-    valueColorClass = "text-primary dark:text-primary font-bold";
-  } else if (value > 1000000) {
-    // High performance value accent
-    valueColorClass = "text-emerald-700 dark:text-emerald-400 font-bold";
+    baseQtyClass = "text-slate-800 dark:text-slate-200 font-bold";
+    baseValueClass = "text-primary dark:text-primary font-bold";
   }
+
+  // Apply green (achieved projection) / red (not achieved) when projection target exists
+  const qtyColorClass = getProjectionTextClass(quantity, projectedQuantity, {
+    isTotal,
+    isGrandTotalRow,
+    isProjectedRow,
+    fallbackClass: baseQtyClass,
+  });
+
+  const valueColorClass = getProjectionTextClass(value, projectedValue, {
+    isTotal,
+    isGrandTotalRow,
+    isProjectedRow,
+    fallbackClass: baseValueClass,
+  });
+
+  const valueTooltip = hasValueTarget
+    ? `₹${value.toLocaleString("en-IN")} / Target: ₹${(projectedValue || 0).toLocaleString("en-IN")} (${Math.round((value / (projectedValue || 1)) * 100)}% — ${value >= (projectedValue || 0) ? "Achieved" : "Not Achieved"})`
+    : `₹${value.toLocaleString("en-IN")}`;
+
+  const qtyTooltip = hasQtyTarget
+    ? `${quantity.toLocaleString("en-IN")} units / Target: ${(projectedQuantity || 0).toLocaleString("en-IN")} units (${Math.round((quantity / (projectedQuantity || 1)) * 100)}% — ${quantity >= (projectedQuantity || 0) ? "Achieved" : "Not Achieved"})`
+    : `${quantity.toLocaleString("en-IN")} units`;
 
   return (
     <div
@@ -124,22 +184,22 @@ export function SheetCell({
         isCompact ? "h-7 text-[11px]" : "h-9 text-xs"
       } ${
         isSelected
-          ? "bg-primary/15 ring-2 ring-primary ring-inset font-semibold text-primary dark:text-primary"
+          ? "bg-primary/15 ring-2 ring-primary ring-inset font-semibold"
           : ""
       }`}
     >
       {viewMode === "both" && (
         <>
           <span
-            className={`truncate group-hover:text-slate-700 dark:group-hover:text-slate-200 text-xs ${textColorClass}`}
-            title={`Qty: ${quantity.toLocaleString("en-IN")}`}
+            className={`truncate text-xs ${qtyColorClass}`}
+            title={`Qty: ${qtyTooltip}`}
           >
             {quantity > 0 ? quantity.toLocaleString("en-IN") : "0"}
             <span className="text-[10px] text-muted ml-0.5 font-sans">q</span>
           </span>
           <span
             className={`truncate font-medium text-right ml-1.5 ${valueColorClass}`}
-            title={`Value: ₹${value.toLocaleString("en-IN")}`}
+            title={`Value: ${valueTooltip}`}
           >
             {formatINR(value)}
           </span>
@@ -147,22 +207,24 @@ export function SheetCell({
       )}
 
       {viewMode === "value" && (
-        <div className="w-full text-right truncate" title={`₹${value.toLocaleString("en-IN")}`}>
+        <div className="w-full text-right truncate" title={valueTooltip}>
           <span className={valueColorClass}>{formatINR(value)}</span>
         </div>
       )}
 
       {viewMode === "quantity" && (
-        <div className="w-full text-right truncate" title={`${quantity.toLocaleString("en-IN")} units`}>
-          <span className={textColorClass}>{quantity.toLocaleString("en-IN")}</span>
+        <div className="w-full text-right truncate" title={qtyTooltip}>
+          <span className={qtyColorClass}>{quantity.toLocaleString("en-IN")}</span>
         </div>
       )}
 
       {viewMode === "comparison" && (
         <div className="flex w-full items-center justify-between gap-1">
           <div className="flex flex-col truncate text-left text-[10px] leading-tight">
-            <span className="text-slate-800 dark:text-slate-200 font-semibold">{formatINR(value)}</span>
-            <span className="text-muted line-through text-[9px]">{formatINR(projectedValue || value)}</span>
+            <span className={valueColorClass}>{formatINR(value)}</span>
+            <span className="text-muted line-through text-[9px]">
+              {formatINR(projectedValue || value)}
+            </span>
           </div>
           {achPercent !== undefined ? (
             <span

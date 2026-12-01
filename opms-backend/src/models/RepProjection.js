@@ -51,7 +51,7 @@ const repProjectionSchema = new mongoose.Schema(
 
 repProjectionSchema.index(
   { financial_year: 1, sales_person: 1 },
-  { unique: true, partialFilterExpression: { deletedAt: null } }
+  { unique: true, partialFilterExpression: { deletedAt: { $type: 'null' } } }
 );
 
 repProjectionSchema.plugin(softDeletePlugin);

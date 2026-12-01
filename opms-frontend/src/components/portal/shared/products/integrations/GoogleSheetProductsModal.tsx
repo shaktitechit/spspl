@@ -23,6 +23,7 @@ import {
   ArrowDown,
   ArrowUpDown,
   Package,
+  Sparkles,
 } from "lucide-react";
 import {
   useListProductsQuery,
@@ -40,6 +41,13 @@ import {
   buildKitCompositionMap,
   kitComponentLabel,
 } from "@/components/portal/shared/lib/kitBucketExpand";
+import { RichTextEditor } from "@/components/portal/shared/ui/editor/RichTextEditor";
+import {
+  isRichHtml,
+  normalizeRichHtml,
+  richHtmlToPlainText,
+  sanitizeRichHtml,
+} from "@/components/portal/shared/ui/editor/richText";
 
 export type GoogleSheetProductsModalProps = {
   isOpen: boolean;
@@ -162,6 +170,13 @@ export function GoogleSheetProductsModal({
   } | null>(null);
   /** When set, opens kit-bucket mapping panel for this kit product id. */
   const [kitBucketsKitId, setKitBucketsKitId] = useState<string | null>(null);
+  /** When set, opens rich text editor modal for this product's description. */
+  const [richDescTarget, setRichDescTarget] = useState<{
+    productId: string;
+    productName: string;
+    html: string;
+  } | null>(null);
+  const [richDescOverlayOpen, setRichDescOverlayOpen] = useState(false);
 
   // Filter panel toggle & criteria states
   const [isFilterPanelOpen, setIsFilterPanelOpen] = useState(false);
@@ -440,9 +455,11 @@ export function GoogleSheetProductsModal({
           key === "product_subgroup" ||
           key === "unit"
             ? refName(val)
-            : val !== undefined && val !== null
-              ? String(val)
-              : "";
+            : key === "description" && typeof val === "string" && isRichHtml(val)
+              ? richHtmlToPlainText(val)
+              : val !== undefined && val !== null
+                ? String(val)
+                : "";
         setFormulaValue(valStr);
       }
     } else {
@@ -450,11 +467,16 @@ export function GoogleSheetProductsModal({
     }
   }, [selectedCell, localRows]);
 
-  // Close kit panel or modal with escape key
+  // Close rich description modal, kit panel, or sheet modal with escape key
   useEffect(() => {
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
+      if (richDescOverlayOpen) return;
+      if (richDescTarget) {
+        setRichDescTarget(null);
+        return;
+      }
       if (kitBucketsKitId) {
         setKitBucketsKitId(null);
         return;
@@ -468,10 +490,13 @@ export function GoogleSheetProductsModal({
       window.removeEventListener("keydown", handleKeyDown);
       document.body.style.overflow = originalStyle;
     };
-  }, [isOpen, onClose, kitBucketsKitId]);
+  }, [isOpen, onClose, kitBucketsKitId, richDescTarget, richDescOverlayOpen]);
 
   useEffect(() => {
-    if (!isOpen) setKitBucketsKitId(null);
+    if (!isOpen) {
+      setKitBucketsKitId(null);
+      setRichDescTarget(null);
+    }
   }, [isOpen]);
 
   // Helper to extract sheet ID for embedding
@@ -603,7 +628,7 @@ export function GoogleSheetProductsModal({
           refName(r.product_group).toLowerCase().includes(query) ||
           refName(r.product_subgroup).toLowerCase().includes(query) ||
           refName(r.unit).toLowerCase().includes(query) ||
-          r.description?.toLowerCase().includes(query) ||
+          richHtmlToPlainText(r.description).toLowerCase().includes(query) ||
           (Array.isArray(r.aliases) ? r.aliases.join(", ") : String(r.aliases || "")).toLowerCase().includes(query) ||
           (Array.isArray(r.tags) ? r.tags.join(", ") : String(r.tags || "")).toLowerCase().includes(query)
       );
@@ -859,9 +884,11 @@ function onEdit(e) {
           col.key === "product_group" ||
           col.key === "product_subgroup"
             ? refName(val)
-            : val !== undefined && val !== null
-              ? String(val)
-              : "";
+            : col.key === "description"
+              ? richHtmlToPlainText(typeof val === "string" ? val : "")
+              : val !== undefined && val !== null
+                ? String(val)
+                : "";
         return `"${stringified.replace(/"/g, '""')}"`;
       }).join(",");
     });
@@ -1225,42 +1252,70 @@ function onEdit(e) {
             </div>
           </div>
           {/* Formula Bar */}
-          <div className="flex items-center border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 px-4 py-1.5 text-xs select-none shrink-0 font-mono">
-            <span className="text-slate-450 dark:text-slate-550 font-semibold select-none pr-3 select-none">fx</span>
-            <span className="text-slate-300 dark:text-slate-700 px-1 border-r border-slate-200 dark:border-slate-700 mr-3">|</span>
-            <input
-              type="text"
-              value={formulaValue}
-              onChange={e => {
-                setFormulaValue(e.target.value);
-                if (selectedCell) {
-                  // Instant update in local row state
-                  setLocalRows(prev =>
-                    prev.map(row =>
-                      row._id === selectedCell.productId
-                        ? { ...row, [selectedCell.colKey]: e.target.value }
-                        : row
-                    )
-                  );
-                }
-              }}
-              onBlur={() => {
-                if (selectedCell) {
-                  saveCell(selectedCell.productId, selectedCell.colKey, formulaValue);
-                }
-              }}
-              onKeyDown={e => {
-                if (e.key === "Enter" && selectedCell) {
-                  saveCell(selectedCell.productId, selectedCell.colKey, formulaValue);
-                  // Remove selection focus
-                  setSelectedCell(null);
-                }
-              }}
-              disabled={!selectedCell || COLUMNS.find(c => c.key === selectedCell.colKey)?.readonly}
-              placeholder={selectedCell ? "Enter value..." : "Select a cell to edit its formula/content"}
-              className="flex-1 bg-transparent text-slate-800 dark:text-slate-200 outline-none placeholder-slate-400 dark:placeholder-slate-650"
-            />
-          </div>
+          {(() => {
+            const selectedRow = selectedCell
+              ? localRows.find(r => r._id === selectedCell.productId)
+              : null;
+            const isSelectedRichDesc =
+              selectedCell?.colKey === "description" &&
+              typeof selectedRow?.description === "string" &&
+              isRichHtml(selectedRow.description);
+
+            return (
+              <div className="flex items-center gap-2 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 px-4 py-1.5 text-xs select-none shrink-0 font-mono">
+                <span className="text-slate-450 dark:text-slate-550 font-semibold select-none pr-1">fx</span>
+                <span className="text-slate-300 dark:text-slate-700 px-1 border-r border-slate-200 dark:border-slate-700 mr-1">|</span>
+                <input
+                  type="text"
+                  value={formulaValue}
+                  onChange={e => {
+                    if (isSelectedRichDesc) return;
+                    setFormulaValue(e.target.value);
+                    if (selectedCell) {
+                      setLocalRows(prev =>
+                        prev.map(row =>
+                          row._id === selectedCell.productId
+                            ? { ...row, [selectedCell.colKey]: e.target.value }
+                            : row
+                        )
+                      );
+                    }
+                  }}
+                  onBlur={() => {
+                    if (selectedCell && !isSelectedRichDesc) {
+                      saveCell(selectedCell.productId, selectedCell.colKey, formulaValue);
+                    }
+                  }}
+                  onKeyDown={e => {
+                    if (e.key === "Enter" && selectedCell && !isSelectedRichDesc) {
+                      saveCell(selectedCell.productId, selectedCell.colKey, formulaValue);
+                      setSelectedCell(null);
+                    }
+                  }}
+                  readOnly={isSelectedRichDesc}
+                  disabled={!selectedCell || COLUMNS.find(c => c.key === selectedCell.colKey)?.readonly}
+                  placeholder={selectedCell ? "Enter value..." : "Select a cell to edit its formula/content"}
+                  className="flex-1 bg-transparent text-slate-800 dark:text-slate-200 outline-none placeholder-slate-400 dark:placeholder-slate-650"
+                />
+                {selectedCell?.colKey === "description" && selectedRow ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setRichDescTarget({
+                        productId: selectedRow._id,
+                        productName: selectedRow.product_name || "Product",
+                        html: selectedRow.description || "",
+                      })
+                    }
+                    className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-2 py-0.5 font-sans text-[11px] font-semibold text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300 transition border border-blue-200/70 dark:border-blue-800/40 shrink-0 cursor-pointer"
+                  >
+                    <Sparkles className="h-3 w-3" />
+                    {isSelectedRichDesc ? "Edit Rich Specs" : "Rich Editor"}
+                  </button>
+                ) : null}
+              </div>
+            );
+          })()}
 
 
           {/* The Spreadsheet Grid Table */}
@@ -1559,6 +1614,68 @@ function onEdit(e) {
                                       </option>
                                     ))}
                                   </select>
+                                ) : col.key === "description" ? (
+                                  (() => {
+                                    const descStr = cellVal !== undefined && cellVal !== null ? String(cellVal) : "";
+                                    const hasRich = isRichHtml(descStr);
+                                    const previewText = hasRich ? richHtmlToPlainText(descStr) : descStr;
+                                    const openRichModal = () =>
+                                      setRichDescTarget({
+                                        productId: row._id,
+                                        productName: row.product_name || "Product",
+                                        html: descStr,
+                                      });
+
+                                    return (
+                                      <div className="flex w-full items-center gap-1 px-2 py-1 min-w-0">
+                                        {hasRich ? (
+                                          <button
+                                            type="button"
+                                            onClick={openRichModal}
+                                            title={previewText || "Edit rich description"}
+                                            className="min-w-0 flex-1 truncate text-left text-xs text-slate-700 hover:text-blue-600 dark:text-slate-200 dark:hover:text-blue-400 cursor-pointer"
+                                          >
+                                            {previewText || "Rich description"}
+                                          </button>
+                                        ) : (
+                                          <input
+                                            type="text"
+                                            value={descStr}
+                                            onChange={e => {
+                                              const rawVal = e.target.value;
+                                              setLocalRows(prev =>
+                                                prev.map(r => r._id === row._id ? { ...r, description: rawVal } : r)
+                                              );
+                                            }}
+                                            onBlur={e => saveCell(row._id, "description", e.target.value)}
+                                            onKeyDown={e => {
+                                              if (e.key === "Enter") {
+                                                saveCell(row._id, "description", (e.target as HTMLInputElement).value);
+                                                (e.target as HTMLInputElement).blur();
+                                              }
+                                            }}
+                                            className="min-w-0 flex-1 h-full bg-transparent border-none outline-none focus:ring-0 text-xs text-slate-800 dark:text-slate-200"
+                                          />
+                                        )}
+                                        <button
+                                          type="button"
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            openRichModal();
+                                          }}
+                                          title={hasRich ? "Edit rich text description" : "Open rich text editor"}
+                                          className={`shrink-0 inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-[10px] font-semibold transition cursor-pointer ${
+                                            hasRich
+                                              ? "bg-blue-50 text-blue-700 hover:bg-blue-100 dark:bg-blue-950/60 dark:text-blue-300"
+                                              : "text-slate-400 hover:bg-slate-200/70 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-slate-200"
+                                          }`}
+                                        >
+                                          <Sparkles className="h-2.5 w-2.5" />
+                                          {hasRich ? "Rich" : null}
+                                        </button>
+                                      </div>
+                                    );
+                                  })()
                                 ) : (
                                   <input
                                     type={col.type === "number" ? "number" : "text"}
@@ -1893,6 +2010,77 @@ function onEdit(e) {
           </div>
         </div>
       )}
+
+      {richDescTarget ? (
+        <div
+          className="fixed inset-0 z-[125] flex items-center justify-center bg-black/50 p-4 backdrop-blur-[1px]"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => setRichDescTarget(null)}
+        >
+          <div
+            className="flex max-h-[90dvh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-white/10 dark:bg-slate-900"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 bg-slate-50/80 px-5 py-3.5 dark:border-white/10 dark:bg-slate-800/60">
+              <div className="min-w-0">
+                <h3 className="flex items-center gap-2 text-sm font-bold text-slate-900 dark:text-white">
+                  <Sparkles className="h-4 w-4 text-blue-600 dark:text-blue-400" />
+                  Product Description &amp; Specifications
+                </h3>
+                <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
+                  {richDescTarget.productName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRichDescTarget(null)}
+                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-200 hover:text-slate-700 dark:hover:bg-slate-700 dark:hover:text-white cursor-pointer"
+                aria-label="Close"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-5">
+              <RichTextEditor
+                value={richDescTarget.html}
+                onChange={(html) =>
+                  setRichDescTarget((prev) => (prev ? { ...prev, html } : prev))
+                }
+                minHeight="240px"
+                maxHeight="52vh"
+                allowExpand
+                onOverlayStateChange={setRichDescOverlayOpen}
+              />
+            </div>
+            <div className="flex items-center justify-end gap-2 border-t border-slate-200 bg-slate-50/50 px-5 py-3 dark:border-white/10 dark:bg-slate-800/40">
+              <button
+                type="button"
+                onClick={() => setRichDescTarget(null)}
+                className="rounded-lg border border-slate-200 px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 dark:border-white/10 dark:text-slate-300 dark:hover:bg-white/5 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const cleaned = normalizeRichHtml(sanitizeRichHtml(richDescTarget.html));
+                  const targetId = richDescTarget.productId;
+                  setLocalRows((prev) =>
+                    prev.map((r) => (r._id === targetId ? { ...r, description: cleaned } : r)),
+                  );
+                  void saveCell(targetId, "description", cleaned);
+                  setRichDescTarget(null);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 transition cursor-pointer"
+              >
+                <Check className="h-3.5 w-3.5" />
+                Apply Description
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       {kitBucketsKitId ? (
         <div className="fixed inset-0 z-[120] flex justify-end bg-black/40 backdrop-blur-[1px]">

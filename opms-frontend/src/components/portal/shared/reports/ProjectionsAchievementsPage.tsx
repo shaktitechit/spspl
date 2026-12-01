@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo, useCallback, useEffect } from "react";
+import React, { useState, useMemo, useCallback } from "react";
 import {
   FileSpreadsheet,
   Target,
@@ -12,21 +12,25 @@ import {
 import {
   useGetPartyPerformanceReportQuery,
   useGetPartyProjectionsMatrixQuery,
-  useUpdatePartyProjectionCellMutation,
+  useUpdatePartyProjectionConfigMutation,
+  useUpdatePartyProjectionBlockMutation,
+  useRemovePartyProjectionPartyMutation,
+  useRemovePartyProjectionProductGroupMutation,
   useGetRepPerformanceReportQuery,
   useGetRepProjectionsMatrixQuery,
-  useUpdateRepProjectionCellMutation,
+  useUpdateRepProjectionConfigMutation,
+  useUpdateRepProjectionBlockMutation,
+  useRemoveRepProjectionUserMutation,
+  useRemoveRepProjectionProductGroupMutation,
+  type ProjectionBlockCellUpdate,
 } from "@/store/api";
 import type {
-  MetricViewMode,
+  ProjectionMode,
   GridDensity,
   SelectedCellInfo,
   ProductGroupColumn,
 } from "./types/projectionsAchievements.types";
-import {
-  FINANCIAL_MONTHS,
-  getCurrentMonthKey,
-} from "./types/projectionsAchievements.types";
+import { FINANCIAL_MONTHS } from "./types/projectionsAchievements.types";
 import type {
   Party3DProjectionMatrix,
   SelectedPlannerCellInfo,
@@ -39,15 +43,26 @@ import { SheetToolbar } from "./components/SheetToolbar";
 import { SheetTable } from "./components/SheetTable";
 import { SheetStatusBar } from "./components/SheetStatusBar";
 import { formatINR } from "./components/SheetCell";
+import { AddProductGroupsModal } from "./components/AddProductGroupsModal";
+import { ConfirmActionModal } from "./components/ConfirmActionModal";
 import { ProjectionsPlannerToolbar } from "./projectionsPlanner/ProjectionsPlannerToolbar";
 import { ProjectionsPlannerTable } from "./projectionsPlanner/ProjectionsPlannerTable";
 import { ProjectionsPlannerStatusBar } from "./projectionsPlanner/ProjectionsPlannerStatusBar";
+import { AddProjectionPartiesModal } from "./projectionsPlanner/AddProjectionPartiesModal";
 import { RepPerformanceToolbar } from "./repPerformance/RepPerformanceToolbar";
 import { RepPerformanceTable } from "./repPerformance/RepPerformanceTable";
 import { RepPerformanceStatusBar } from "./repPerformance/RepPerformanceStatusBar";
 import { RepPlannerToolbar } from "./repPlanner/RepPlannerToolbar";
 import { RepPlannerTable } from "./repPlanner/RepPlannerTable";
 import { RepPlannerStatusBar } from "./repPlanner/RepPlannerStatusBar";
+import { AddRepUsersModal } from "./repPlanner/AddRepUsersModal";
+import {
+  exportPartyPerformanceExcel,
+  exportPartyProjectionsExcel,
+  exportRepPerformanceExcel,
+  exportRepProjectionsExcel,
+} from "./export";
+import { toast } from "@/lib/toast";
 
 export interface ProjectionsAchievementsPageProps {
   portalHome: string;
@@ -68,8 +83,17 @@ export type ActiveSheetTab =
   | "rep-performance"
   | "rep-planner";
 
+interface ConfirmDialogState {
+  title: string;
+  description: string;
+  note?: string;
+  confirmLabel: string;
+  confirmingLabel?: string;
+  tone: "danger" | "warning";
+  onConfirm: () => void | Promise<void>;
+}
+
 export default function ProjectionsAchievementsPage({
-  portalHome,
   role,
 }: ProjectionsAchievementsPageProps) {
   const roleLabel = ROLE_LABELS[role] ?? role;
@@ -77,6 +101,29 @@ export default function ProjectionsAchievementsPage({
   // Active Sheet Tab among the 4 workbook sheets
   const [activeTab, setActiveTab] = useState<ActiveSheetTab>("party-performance");
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isExportingExcel, setIsExportingExcel] = useState(false);
+
+  // In-app confirmation modal state (replaces browser window.confirm)
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(
+    null,
+  );
+  const [isConfirmSubmitting, setIsConfirmSubmitting] = useState(false);
+
+  const handleCloseConfirmDialog = useCallback(() => {
+    if (isConfirmSubmitting) return;
+    setConfirmDialog(null);
+  }, [isConfirmSubmitting]);
+
+  const handleConfirmDialogAction = useCallback(async () => {
+    if (!confirmDialog) return;
+    setIsConfirmSubmitting(true);
+    try {
+      await confirmDialog.onConfirm();
+      setConfirmDialog(null);
+    } finally {
+      setIsConfirmSubmitting(false);
+    }
+  }, [confirmDialog]);
 
   // ==========================================
   // SHEET 1: PARTY PERFORMANCE (PARTY × REP × MONTH)
@@ -85,24 +132,24 @@ export default function ProjectionsAchievementsPage({
   const [selectedCity, setSelectedCity] = useState("all");
   const [selectedRep, setSelectedRep] = useState("all");
   const [selectedYear, setSelectedYear] = useState("2026-2027");
-  const [featuredPartyFilter, setFeaturedPartyFilter] = useState<"all" | "featured" | "non_featured">("featured");
-  const [featuredPgFilter, setFeaturedPgFilter] = useState<"all" | "featured">("featured");
   const [activeMonthKey, setActiveMonthKey] = useState<string>("all");
-  const [viewMode, setViewMode] = useState<MetricViewMode>("both");
   const [density, setDensity] = useState<GridDensity>("compact");
   const [selectedCell, setSelectedCell] = useState<SelectedCellInfo | null>(null);
 
-  const { data: partyPerfApiData, isFetching: isPartyPerfFetching } = useGetPartyPerformanceReportQuery(
-    {
-      financialYear: selectedYear,
-      city: selectedCity,
-      salesPersonId: selectedRep,
-      activeMonth: activeMonthKey,
-      search: searchTerm,
-      isFeatured: featuredPartyFilter !== "all" ? (featuredPartyFilter === "featured" ? "true" : "false") : undefined,
-    },
-    { skip: activeTab !== "party-performance" }
-  );
+  const { data: partyPerfApiData, isFetching: isPartyPerfFetching } =
+    useGetPartyPerformanceReportQuery(
+      {
+        financialYear: selectedYear,
+        city: selectedCity,
+        salesPersonId: selectedRep,
+        activeMonth: activeMonthKey,
+        search: searchTerm,
+      },
+      { skip: activeTab !== "party-performance" },
+    );
+
+  const partyPerfMode: ProjectionMode =
+    partyPerfApiData?.projectionMode ?? "value";
 
   const allRows = useMemo(() => {
     return partyPerfApiData?.rows || [];
@@ -139,8 +186,6 @@ export default function ProjectionsAchievementsPage({
     return allRows
       .map((row) => {
         if (selectedCity !== "all" && row.city !== selectedCity) return null;
-        if (featuredPartyFilter === "featured" && !row.isFeatured) return null;
-        if (featuredPartyFilter === "non_featured" && row.isFeatured) return null;
 
         let matchingReps = row.salesPersons;
         if (selectedRep !== "all") {
@@ -163,7 +208,7 @@ export default function ProjectionsAchievementsPage({
         return { ...row, salesPersons: matchingReps };
       })
       .filter((r): r is NonNullable<typeof r> => r !== null);
-  }, [allRows, searchTerm, selectedCity, selectedRep, featuredPartyFilter]);
+  }, [allRows, searchTerm, selectedCity, selectedRep]);
 
   const kpiStats = useMemo(() => {
     let totalRevenue = 0;
@@ -192,36 +237,46 @@ export default function ProjectionsAchievementsPage({
   const [plannerSearch, setPlannerSearch] = useState("");
   const [plannerCity, setPlannerCity] = useState("all");
   const [plannerYear, setPlannerYear] = useState("2026-2027");
-  const [plannerPartyFilter, setPlannerPartyFilter] = useState<"all" | "featured" | "non_featured">("featured");
-  const [plannerPgFilter, setPlannerPgFilter] = useState<"all" | "featured">("featured");
-  const [plannerViewMode, setPlannerViewMode] = useState<MetricViewMode>("both");
   const [plannerDensity, setPlannerDensity] = useState<GridDensity>("compact");
-  const [plannerEditMode, setPlannerEditMode] = useState(false);
-  const [selectedPlannerCell, setSelectedPlannerCell] = useState<SelectedPlannerCellInfo | null>(null);
-  const [plannerModified, setPlannerModified] = useState(false);
+  const [selectedPlannerCell, setSelectedPlannerCell] =
+    useState<SelectedPlannerCellInfo | null>(null);
 
-  const { data: partyPlannerApiData, isFetching: isPartyPlannerFetching } = useGetPartyProjectionsMatrixQuery(
-    {
-      financialYear: plannerYear,
-      city: plannerCity,
-      search: plannerSearch,
-      isFeatured: plannerPartyFilter !== "all" ? (plannerPartyFilter === "featured" ? "true" : "false") : undefined,
-    },
-    { skip: activeTab !== "party-planner" }
+  // Per-Party Block Edit State & Add/Remove Parties/PGs State
+  const [editingPartyId, setEditingPartyId] = useState<string | null>(null);
+  const [partyDraftValues, setPartyDraftValues] = useState<
+    Record<string, Record<string, number>>
+  >({});
+  const [isAddPartiesModalOpen, setIsAddPartiesModalOpen] = useState(false);
+  const [isAddPartyPgsModalOpen, setIsAddPartyPgsModalOpen] = useState(false);
+  const [removingPartyId, setRemovingPartyId] = useState<string | null>(null);
+  const [removingPartyPgId, setRemovingPartyPgId] = useState<string | null>(
+    null,
   );
-  const [updatePartyCell] = useUpdatePartyProjectionCellMutation();
 
-  const initialPlannerData = useMemo(() => {
+  const { data: partyPlannerApiData, isFetching: isPartyPlannerFetching } =
+    useGetPartyProjectionsMatrixQuery(
+      {
+        financialYear: plannerYear,
+        city: plannerCity,
+        search: plannerSearch,
+      },
+      { skip: activeTab !== "party-planner" },
+    );
+
+  const [updatePartyConfig, { isLoading: isUpdatingPartyMode }] =
+    useUpdatePartyProjectionConfigMutation();
+  const [updatePartyBlock, { isLoading: isSavingPartyBlock }] =
+    useUpdatePartyProjectionBlockMutation();
+  const [removePartyProjection] = useRemovePartyProjectionPartyMutation();
+  const [removePartyProductGroup] =
+    useRemovePartyProjectionProductGroupMutation();
+
+  const partyPlannerMode: ProjectionMode =
+    partyPlannerApiData?.projectionMode ?? "value";
+
+  const plannerData = useMemo(() => {
     return partyPlannerApiData?.matrices || [];
   }, [partyPlannerApiData]);
-
-  const [plannerData, setPlannerData] = useState<Party3DProjectionMatrix[]>([]);
-
-  useEffect(() => {
-    if (!plannerModified && initialPlannerData.length > 0) {
-      setPlannerData(initialPlannerData);
-    }
-  }, [initialPlannerData, plannerModified]);
 
   const plannerCities = useMemo(() => {
     const set = new Set<string>();
@@ -231,106 +286,11 @@ export default function ProjectionsAchievementsPage({
     return Array.from(set).sort();
   }, [plannerData]);
 
-  const handleUpdatePlannerMetric = useCallback(
-    (
-      partyId: string,
-      monthKey: string,
-      productGroupId: string,
-      newQty: number,
-      newValue: number,
-    ) => {
-      setPlannerData((prev) =>
-        prev.map((partyMat) => {
-          if (partyMat.partyId !== partyId) return partyMat;
-
-          const updatedMonths = partyMat.months.map((mRow) => {
-            if (mRow.monthKey !== monthKey) return mRow;
-
-            const updatedPgs = {
-              ...mRow.productGroups,
-              [productGroupId]: {
-                quantity: newQty,
-                value: newValue,
-              },
-            };
-
-            const updatedTotalQty = Object.values(updatedPgs).reduce(
-              (sum, m) => sum + m.quantity,
-              0,
-            );
-            const updatedTotalVal = Object.values(updatedPgs).reduce(
-              (sum, m) => sum + m.value,
-              0,
-            );
-
-            return {
-              ...mRow,
-              productGroups: updatedPgs,
-              totalQuantity: updatedTotalQty,
-              totalValue: updatedTotalVal,
-            };
-          });
-
-          // Recompute annual totals for this party
-          const updatedAnnualPgs: Record<string, { quantity: number; value: number }> = {};
-          const pgsKeys = Object.keys(partyMat.annualTotal.productGroups);
-          pgsKeys.forEach((pgId) => {
-            let pgQ = 0;
-            let pgV = 0;
-            updatedMonths.forEach((m) => {
-              const met = m.productGroups[pgId];
-              if (met) {
-                pgQ += met.quantity;
-                pgV += met.value;
-              }
-            });
-            updatedAnnualPgs[pgId] = { quantity: pgQ, value: pgV };
-          });
-
-          const totalAnnualQty = updatedMonths.reduce(
-            (sum, m) => sum + m.totalQuantity,
-            0,
-          );
-          const totalAnnualVal = updatedMonths.reduce(
-            (sum, m) => sum + m.totalValue,
-            0,
-          );
-
-          return {
-            ...partyMat,
-            months: updatedMonths,
-            annualTotal: {
-              productGroups: updatedAnnualPgs,
-              totalQuantity: totalAnnualQty,
-              totalValue: totalAnnualVal,
-            },
-          };
-        }),
-      );
-      setPlannerModified(true);
-      updatePartyCell({
-        financialYear: plannerYear,
-        partyId,
-        monthKey,
-        productGroupId,
-        quantity: newQty,
-        value: newValue,
-      })
-        .unwrap()
-        .catch((err: unknown) => {
-          console.warn("Failed to persist party projection cell update:", err);
-        });
-    },
-    [updatePartyCell, plannerYear],
-  );
-
   const filteredPlannerData = useMemo(() => {
     const q = plannerSearch.trim().toLowerCase();
 
     return plannerData.filter((p) => {
       if (plannerCity !== "all" && p.city !== plannerCity) return false;
-      if (plannerPartyFilter === "featured" && !p.isFeatured) return false;
-      if (plannerPartyFilter === "non_featured" && p.isFeatured) return false;
       if (q) {
         const matchName = p.partyName.toLowerCase().includes(q);
         const matchCity = p.city.toLowerCase().includes(q);
@@ -338,42 +298,306 @@ export default function ProjectionsAchievementsPage({
       }
       return true;
     });
-  }, [plannerData, plannerSearch, plannerCity, plannerPartyFilter]);
+  }, [plannerData, plannerSearch, plannerCity]);
+
+  const handleRemoveParty = useCallback(
+    (partyMat: Party3DProjectionMatrix) => {
+      setConfirmDialog({
+        title: "Remove party from projections?",
+        description: `Remove "${partyMat.partyName}" from FY ${plannerYear} Party Projections and Party Performance?`,
+        note: "Saved targets will be preserved and restored automatically if you re-add this party later.",
+        confirmLabel: "Remove Party",
+        confirmingLabel: "Removing…",
+        tone: "danger",
+        onConfirm: async () => {
+          setRemovingPartyId(partyMat.partyId);
+          try {
+            await removePartyProjection({
+              financialYear: plannerYear,
+              partyId: partyMat.partyId,
+            }).unwrap();
+            if (editingPartyId === partyMat.partyId) {
+              setEditingPartyId(null);
+              setPartyDraftValues({});
+            }
+            setSelectedPlannerCell((prev) =>
+              prev?.partyId === partyMat.partyId ? null : prev,
+            );
+          } catch {
+            // mutationToastMiddleware surfaces API error toast
+          } finally {
+            setRemovingPartyId(null);
+          }
+        },
+      });
+    },
+    [plannerYear, removePartyProjection, editingPartyId],
+  );
+
+  const handleRemovePartyProductGroup = useCallback(
+    (pg: ProductGroupColumn) => {
+      setConfirmDialog({
+        title: "Remove product group column?",
+        description: `Remove "${pg.label}" column from FY ${plannerYear} Party Projections and Party Performance?`,
+        note: "Any saved targets in this column will be preserved if you re-add it later.",
+        confirmLabel: "Remove Column",
+        confirmingLabel: "Removing…",
+        tone: "danger",
+        onConfirm: async () => {
+          setRemovingPartyPgId(pg.id);
+          try {
+            await removePartyProductGroup({
+              financialYear: plannerYear,
+              productGroupId: pg.id,
+            }).unwrap();
+            setSelectedPlannerCell((prev) =>
+              prev?.productGroupId === pg.id ? null : prev,
+            );
+          } catch {
+            // mutationToastMiddleware surfaces API error toast
+          } finally {
+            setRemovingPartyPgId(null);
+          }
+        },
+      });
+    },
+    [plannerYear, removePartyProductGroup],
+  );
+
+  const activeEditingParty = useMemo(
+    () => plannerData.find((p) => p.partyId === editingPartyId) || null,
+    [plannerData, editingPartyId],
+  );
+
+  const partyDirtyCellKeys = useMemo(() => {
+    const dirty = new Set<string>();
+    if (!activeEditingParty) return dirty;
+
+    activeEditingParty.months.forEach((mRow) => {
+      const mDraft = partyDraftValues[mRow.monthKey];
+      if (!mDraft) return;
+      Object.entries(mDraft).forEach(([pgId, draftAmt]) => {
+        const savedCell = mRow.productGroups[pgId] || { quantity: 0, value: 0 };
+        const savedAmt =
+          partyPlannerMode === "value" ? savedCell.value : savedCell.quantity;
+        if (draftAmt !== savedAmt) {
+          dirty.add(`${mRow.monthKey}::${pgId}`);
+        }
+      });
+    });
+
+    return dirty;
+  }, [activeEditingParty, partyDraftValues, partyPlannerMode]);
+
+  const handleStartEditPartyBlock = useCallback(
+    (partyMat: Party3DProjectionMatrix) => {
+      const openBlock = () => {
+        const initialDraft: Record<string, Record<string, number>> = {};
+        partyMat.months.forEach((mRow) => {
+          const pgDraft: Record<string, number> = {};
+          Object.entries(mRow.productGroups).forEach(([pgId, cell]) => {
+            pgDraft[pgId] =
+              partyPlannerMode === "value" ? cell.value : cell.quantity;
+          });
+          initialDraft[mRow.monthKey] = pgDraft;
+        });
+
+        setEditingPartyId(partyMat.partyId);
+        setPartyDraftValues(initialDraft);
+      };
+
+      if (
+        editingPartyId &&
+        editingPartyId !== partyMat.partyId &&
+        partyDirtyCellKeys.size > 0
+      ) {
+        setConfirmDialog({
+          title: "Discard unsaved changes?",
+          description: `You have ${partyDirtyCellKeys.size} unsaved change(s) for "${activeEditingParty?.partyName || "the current party"}". Discard them and edit "${partyMat.partyName}"?`,
+          confirmLabel: "Discard & Switch",
+          tone: "warning",
+          onConfirm: openBlock,
+        });
+        return;
+      }
+
+      openBlock();
+    },
+    [
+      editingPartyId,
+      partyDirtyCellKeys.size,
+      activeEditingParty?.partyName,
+      partyPlannerMode,
+    ],
+  );
+
+  const handlePartyDraftCellChange = useCallback(
+    (monthKey: string, productGroupId: string, newAmount: number) => {
+      setPartyDraftValues((prev) => ({
+        ...prev,
+        [monthKey]: {
+          ...(prev[monthKey] || {}),
+          [productGroupId]: newAmount,
+        },
+      }));
+    },
+    [],
+  );
+
+  const handleCancelPartyBlock = useCallback(() => {
+    setEditingPartyId(null);
+    setPartyDraftValues({});
+  }, []);
+
+  const handleSavePartyBlock = useCallback(async () => {
+    if (!editingPartyId || partyDirtyCellKeys.size === 0) return;
+
+    const cells: ProjectionBlockCellUpdate[] = [];
+    partyDirtyCellKeys.forEach((key) => {
+      const [monthKey, productGroupId] = key.split("::");
+      const amount = partyDraftValues[monthKey]?.[productGroupId] ?? 0;
+      cells.push(
+        partyPlannerMode === "value"
+          ? { monthKey, productGroupId, value: amount }
+          : { monthKey, productGroupId, quantity: amount },
+      );
+    });
+
+    try {
+      await updatePartyBlock({
+        financialYear: plannerYear,
+        partyId: editingPartyId,
+        projectionMode: partyPlannerMode,
+        cells,
+      }).unwrap();
+      setEditingPartyId(null);
+      setPartyDraftValues({});
+    } catch {
+      // Keep edit mode & draft open on failure; mutationToastMiddleware shows error toast
+    }
+  }, [
+    editingPartyId,
+    partyDirtyCellKeys,
+    partyDraftValues,
+    partyPlannerMode,
+    plannerYear,
+    updatePartyBlock,
+  ]);
+
+  const handlePartyModeChange = useCallback(
+    async (newMode: ProjectionMode) => {
+      if (newMode === partyPlannerMode) return;
+      const applySwitch = async () => {
+        setEditingPartyId(null);
+        setPartyDraftValues({});
+        await updatePartyConfig({
+          financialYear: plannerYear,
+          projectionMode: newMode,
+        });
+      };
+
+      if (editingPartyId && partyDirtyCellKeys.size > 0) {
+        setConfirmDialog({
+          title: "Discard unsaved changes?",
+          description: `You have ${partyDirtyCellKeys.size} unsaved change(s) for "${activeEditingParty?.partyName || "the active party"}". Discard them and switch projection mode?`,
+          confirmLabel: "Discard & Switch",
+          confirmingLabel: "Switching…",
+          tone: "warning",
+          onConfirm: applySwitch,
+        });
+        return;
+      }
+      await applySwitch();
+    },
+    [
+      partyPlannerMode,
+      editingPartyId,
+      partyDirtyCellKeys.size,
+      activeEditingParty?.partyName,
+      plannerYear,
+      updatePartyConfig,
+    ],
+  );
+
+  const handlePlannerYearChange = useCallback(
+    (newYear: string) => {
+      if (newYear === plannerYear) return;
+      const applyYear = () => {
+        setEditingPartyId(null);
+        setPartyDraftValues({});
+        setPlannerYear(newYear);
+      };
+
+      if (editingPartyId && partyDirtyCellKeys.size > 0) {
+        setConfirmDialog({
+          title: "Discard unsaved changes?",
+          description: `You have ${partyDirtyCellKeys.size} unsaved projection change(s). Discard them and switch to FY ${newYear}?`,
+          confirmLabel: "Discard & Switch",
+          tone: "warning",
+          onConfirm: applyYear,
+        });
+        return;
+      }
+      applyYear();
+    },
+    [plannerYear, editingPartyId, partyDirtyCellKeys.size],
+  );
 
   const plannerKpiStats = useMemo(() => {
     let totalVal = 0;
     let totalQty = 0;
+
     filteredPlannerData.forEach((p) => {
-      totalVal += p.annualTotal.totalValue;
-      totalQty += p.annualTotal.totalQuantity;
+      let partyVal = p.annualTotal.totalValue;
+      let partyQty = p.annualTotal.totalQuantity;
+
+      if (editingPartyId && p.partyId === editingPartyId) {
+        p.months.forEach((mRow) => {
+          const mDraft = partyDraftValues[mRow.monthKey];
+          if (!mDraft) return;
+          Object.entries(mDraft).forEach(([pgId, draftAmt]) => {
+            const saved = mRow.productGroups[pgId] || { quantity: 0, value: 0 };
+            if (partyPlannerMode === "value") {
+              partyVal += draftAmt - saved.value;
+            } else {
+              partyQty += draftAmt - saved.quantity;
+            }
+          });
+        });
+      }
+
+      totalVal += partyVal;
+      totalQty += partyQty;
     });
+
     return {
       totalVal,
       totalQty,
       partiesCount: filteredPlannerData.length,
     };
-  }, [filteredPlannerData]);
+  }, [filteredPlannerData, editingPartyId, partyDraftValues, partyPlannerMode]);
 
   // ==========================================
   // SHEET 3: SALES REP PERFORMANCE (REP × MONTH × PRODUCT GROUPS)
   // ==========================================
   const [repPerfSearch, setRepPerfSearch] = useState("");
   const [repPerfYear, setRepPerfYear] = useState("2026-2027");
-  const [repPgFilter, setRepPgFilter] = useState<"all" | "featured">("featured");
   const [repPerfActiveMonth, setRepPerfActiveMonth] = useState<string>("all");
-  const [repPerfViewMode, setRepPerfViewMode] = useState<MetricViewMode>("both");
   const [repPerfDensity, setRepPerfDensity] = useState<GridDensity>("compact");
   const [selectedRepPerfCell, setSelectedRepPerfCell] =
     useState<SelectedCellInfo | null>(null);
 
-  const { data: repPerfApiData, isFetching: isRepPerfFetching } = useGetRepPerformanceReportQuery(
-    {
-      financialYear: repPerfYear,
-      search: repPerfSearch,
-      activeMonth: repPerfActiveMonth,
-    },
-    { skip: activeTab !== "rep-performance" }
-  );
+  const { data: repPerfApiData, isFetching: isRepPerfFetching } =
+    useGetRepPerformanceReportQuery(
+      {
+        financialYear: repPerfYear,
+        search: repPerfSearch,
+        activeMonth: repPerfActiveMonth,
+      },
+      { skip: activeTab !== "rep-performance" },
+    );
+
+  const repPerfMode: ProjectionMode = repPerfApiData?.projectionMode ?? "value";
 
   const repPerformanceRows = useMemo(() => {
     return repPerfApiData?.rows || [];
@@ -387,8 +611,11 @@ export default function ProjectionsAchievementsPage({
   const filteredRepPerfRows = useMemo(() => {
     const q = repPerfSearch.trim().toLowerCase();
     if (!q) return repPerformanceRows;
-    return repPerformanceRows.filter((r) =>
-      r.repName.toLowerCase().includes(q),
+    return repPerformanceRows.filter(
+      (r) =>
+        r.repName.toLowerCase().includes(q) ||
+        (r.department || "").toLowerCase().includes(q) ||
+        (r.email || "").toLowerCase().includes(q),
     );
   }, [repPerformanceRows, repPerfSearch]);
 
@@ -411,399 +638,520 @@ export default function ProjectionsAchievementsPage({
   // ==========================================
   const [repPlannerSearch, setRepPlannerSearch] = useState("");
   const [repPlannerYear, setRepPlannerYear] = useState("2026-2027");
-  const [repPlannerPgFilter, setRepPlannerPgFilter] = useState<"all" | "featured">("featured");
-  const [repPlannerViewMode, setRepPlannerViewMode] =
-    useState<MetricViewMode>("both");
   const [repPlannerDensity, setRepPlannerDensity] =
     useState<GridDensity>("compact");
-  const [repPlannerEditMode, setRepPlannerEditMode] = useState(false);
   const [selectedRepPlannerCell, setSelectedRepPlannerCell] =
     useState<SelectedRepPlannerCellInfo | null>(null);
-  const [repPlannerModified, setRepPlannerModified] = useState(false);
 
-  const { data: repPlannerApiData, isFetching: isRepPlannerFetching } = useGetRepProjectionsMatrixQuery(
-    {
-      financialYear: repPlannerYear,
-      search: repPlannerSearch,
-    },
-    { skip: activeTab !== "rep-planner" }
-  );
-  const [updateRepCell] = useUpdateRepProjectionCellMutation();
+  // Per-Rep Block Edit State & Add/Remove Users/PGs State
+  const [editingRepId, setEditingRepId] = useState<string | null>(null);
+  const [repDraftValues, setRepDraftValues] = useState<
+    Record<string, Record<string, number>>
+  >({});
+  const [isAddRepUsersModalOpen, setIsAddRepUsersModalOpen] = useState(false);
+  const [isAddRepPgsModalOpen, setIsAddRepPgsModalOpen] = useState(false);
+  const [removingRepId, setRemovingRepId] = useState<string | null>(null);
+  const [removingRepPgId, setRemovingRepPgId] = useState<string | null>(null);
 
-  const initialRepPlannerData = useMemo(() => {
+  const { data: repPlannerApiData, isFetching: isRepPlannerFetching } =
+    useGetRepProjectionsMatrixQuery(
+      {
+        financialYear: repPlannerYear,
+        search: repPlannerSearch,
+      },
+      { skip: activeTab !== "rep-planner" },
+    );
+
+  const [updateRepConfig, { isLoading: isUpdatingRepMode }] =
+    useUpdateRepProjectionConfigMutation();
+  const [updateRepBlock, { isLoading: isSavingRepBlock }] =
+    useUpdateRepProjectionBlockMutation();
+  const [removeRepUser] = useRemoveRepProjectionUserMutation();
+  const [removeRepProductGroup] = useRemoveRepProjectionProductGroupMutation();
+
+  const repPlannerMode: ProjectionMode =
+    repPlannerApiData?.projectionMode ?? "value";
+
+  const repPlannerData = useMemo(() => {
     return repPlannerApiData?.matrices || [];
   }, [repPlannerApiData]);
-
-  const [repPlannerData, setRepPlannerData] =
-    useState<Rep3DProjectionMatrix[]>([]);
-
-  useEffect(() => {
-    if (!repPlannerModified && initialRepPlannerData.length > 0) {
-      setRepPlannerData(initialRepPlannerData);
-    }
-  }, [initialRepPlannerData, repPlannerModified]);
-
-  const handleUpdateRepPlannerMetric = useCallback(
-    (
-      repId: string,
-      monthKey: string,
-      productGroupId: string,
-      newQty: number,
-      newValue: number,
-    ) => {
-      setRepPlannerData((prev) =>
-        prev.map((repMat) => {
-          if (repMat.repId !== repId) return repMat;
-
-          const updatedMonths = repMat.months.map((mRow) => {
-            if (mRow.monthKey !== monthKey) return mRow;
-
-            const updatedPgs = {
-              ...mRow.productGroups,
-              [productGroupId]: {
-                quantity: newQty,
-                value: newValue,
-              },
-            };
-
-            const updatedTotalQty = Object.values(updatedPgs).reduce(
-              (sum, m) => sum + m.quantity,
-              0,
-            );
-            const updatedTotalVal = Object.values(updatedPgs).reduce(
-              (sum, m) => sum + m.value,
-              0,
-            );
-
-            return {
-              ...mRow,
-              productGroups: updatedPgs,
-              totalQuantity: updatedTotalQty,
-              totalValue: updatedTotalVal,
-            };
-          });
-
-          const updatedAnnualPgs: Record<string, { quantity: number; value: number }> = {};
-          const pgsKeys = Object.keys(repMat.annualTotal.productGroups);
-          pgsKeys.forEach((pgId) => {
-            let pgQ = 0;
-            let pgV = 0;
-            updatedMonths.forEach((m) => {
-              const met = m.productGroups[pgId];
-              if (met) {
-                pgQ += met.quantity;
-                pgV += met.value;
-              }
-            });
-            updatedAnnualPgs[pgId] = { quantity: pgQ, value: pgV };
-          });
-
-          const totalAnnualQty = updatedMonths.reduce(
-            (sum, m) => sum + m.totalQuantity,
-            0,
-          );
-          const totalAnnualVal = updatedMonths.reduce(
-            (sum, m) => sum + m.totalValue,
-            0,
-          );
-
-          return {
-            ...repMat,
-            months: updatedMonths,
-            annualTotal: {
-              productGroups: updatedAnnualPgs,
-              totalQuantity: totalAnnualQty,
-              totalValue: totalAnnualVal,
-            },
-          };
-        }),
-      );
-      setRepPlannerModified(true);
-      updateRepCell({
-        financialYear: repPlannerYear,
-        repId,
-        monthKey,
-        productGroupId,
-        quantity: newQty,
-        value: newValue,
-      })
-        .unwrap()
-        .catch((err: unknown) => {
-          console.warn("Failed to persist rep projection cell update:", err);
-        });
-    },
-    [updateRepCell, repPlannerYear],
-  );
 
   const filteredRepPlannerData = useMemo(() => {
     const q = repPlannerSearch.trim().toLowerCase();
     if (!q) return repPlannerData;
-    return repPlannerData.filter((r) => r.repName.toLowerCase().includes(q));
+    return repPlannerData.filter(
+      (r) =>
+        r.repName.toLowerCase().includes(q) ||
+        (r.department || "").toLowerCase().includes(q) ||
+        (r.email || "").toLowerCase().includes(q),
+    );
   }, [repPlannerData, repPlannerSearch]);
+
+  const handleRemoveRepUser = useCallback(
+    (repMat: Rep3DProjectionMatrix) => {
+      setConfirmDialog({
+        title: "Remove user from projections?",
+        description: `Remove "${repMat.repName}" from FY ${repPlannerYear} Sales Rep Projections and Sales Rep Performance?`,
+        note: "Saved targets will be preserved and restored automatically if you re-add this user later.",
+        confirmLabel: "Remove User",
+        confirmingLabel: "Removing…",
+        tone: "danger",
+        onConfirm: async () => {
+          setRemovingRepId(repMat.repId);
+          try {
+            await removeRepUser({
+              financialYear: repPlannerYear,
+              repId: repMat.repId,
+            }).unwrap();
+            if (editingRepId === repMat.repId) {
+              setEditingRepId(null);
+              setRepDraftValues({});
+            }
+            setSelectedRepPlannerCell((prev) =>
+              prev?.repId === repMat.repId ? null : prev,
+            );
+          } catch {
+            // mutationToastMiddleware surfaces API error toast
+          } finally {
+            setRemovingRepId(null);
+          }
+        },
+      });
+    },
+    [repPlannerYear, removeRepUser, editingRepId],
+  );
+
+  const handleRemoveRepProductGroup = useCallback(
+    (pg: ProductGroupColumn) => {
+      setConfirmDialog({
+        title: "Remove product group column?",
+        description: `Remove "${pg.label}" column from FY ${repPlannerYear} Sales Rep Projections and Sales Rep Performance?`,
+        note: "Any saved targets in this column will be preserved if you re-add it later.",
+        confirmLabel: "Remove Column",
+        confirmingLabel: "Removing…",
+        tone: "danger",
+        onConfirm: async () => {
+          setRemovingRepPgId(pg.id);
+          try {
+            await removeRepProductGroup({
+              financialYear: repPlannerYear,
+              productGroupId: pg.id,
+            }).unwrap();
+            setSelectedRepPlannerCell((prev) =>
+              prev?.productGroupId === pg.id ? null : prev,
+            );
+          } catch {
+            // mutationToastMiddleware surfaces API error toast
+          } finally {
+            setRemovingRepPgId(null);
+          }
+        },
+      });
+    },
+    [repPlannerYear, removeRepProductGroup],
+  );
+
+  const activeEditingRep = useMemo(
+    () => repPlannerData.find((r) => r.repId === editingRepId) || null,
+    [repPlannerData, editingRepId],
+  );
+
+  const repDirtyCellKeys = useMemo(() => {
+    const dirty = new Set<string>();
+    if (!activeEditingRep) return dirty;
+
+    activeEditingRep.months.forEach((mRow) => {
+      const mDraft = repDraftValues[mRow.monthKey];
+      if (!mDraft) return;
+      Object.entries(mDraft).forEach(([pgId, draftAmt]) => {
+        const savedCell = mRow.productGroups[pgId] || { quantity: 0, value: 0 };
+        const savedAmt =
+          repPlannerMode === "value" ? savedCell.value : savedCell.quantity;
+        if (draftAmt !== savedAmt) {
+          dirty.add(`${mRow.monthKey}::${pgId}`);
+        }
+      });
+    });
+
+    return dirty;
+  }, [activeEditingRep, repDraftValues, repPlannerMode]);
+
+  const handleStartEditRepBlock = useCallback(
+    (repMat: Rep3DProjectionMatrix) => {
+      const openBlock = () => {
+        const initialDraft: Record<string, Record<string, number>> = {};
+        repMat.months.forEach((mRow) => {
+          const pgDraft: Record<string, number> = {};
+          Object.entries(mRow.productGroups).forEach(([pgId, cell]) => {
+            pgDraft[pgId] =
+              repPlannerMode === "value" ? cell.value : cell.quantity;
+          });
+          initialDraft[mRow.monthKey] = pgDraft;
+        });
+
+        setEditingRepId(repMat.repId);
+        setRepDraftValues(initialDraft);
+      };
+
+      if (
+        editingRepId &&
+        editingRepId !== repMat.repId &&
+        repDirtyCellKeys.size > 0
+      ) {
+        setConfirmDialog({
+          title: "Discard unsaved changes?",
+          description: `You have ${repDirtyCellKeys.size} unsaved change(s) for "${activeEditingRep?.repName || "the current rep"}". Discard them and edit "${repMat.repName}"?`,
+          confirmLabel: "Discard & Switch",
+          tone: "warning",
+          onConfirm: openBlock,
+        });
+        return;
+      }
+
+      openBlock();
+    },
+    [
+      editingRepId,
+      repDirtyCellKeys.size,
+      activeEditingRep?.repName,
+      repPlannerMode,
+    ],
+  );
+
+  const handleRepDraftCellChange = useCallback(
+    (monthKey: string, productGroupId: string, newAmount: number) => {
+      setRepDraftValues((prev) => ({
+        ...prev,
+        [monthKey]: {
+          ...(prev[monthKey] || {}),
+          [productGroupId]: newAmount,
+        },
+      }));
+    },
+    [],
+  );
+
+  const handleCancelRepBlock = useCallback(() => {
+    setEditingRepId(null);
+    setRepDraftValues({});
+  }, []);
+
+  const handleSaveRepBlock = useCallback(async () => {
+    if (!editingRepId || repDirtyCellKeys.size === 0) return;
+
+    const cells: ProjectionBlockCellUpdate[] = [];
+    repDirtyCellKeys.forEach((key) => {
+      const [monthKey, productGroupId] = key.split("::");
+      const amount = repDraftValues[monthKey]?.[productGroupId] ?? 0;
+      cells.push(
+        repPlannerMode === "value"
+          ? { monthKey, productGroupId, value: amount }
+          : { monthKey, productGroupId, quantity: amount },
+      );
+    });
+
+    try {
+      await updateRepBlock({
+        financialYear: repPlannerYear,
+        repId: editingRepId,
+        projectionMode: repPlannerMode,
+        cells,
+      }).unwrap();
+      setEditingRepId(null);
+      setRepDraftValues({});
+    } catch {
+      // Keep edit mode & draft open on failure; mutationToastMiddleware shows error toast
+    }
+  }, [
+    editingRepId,
+    repDirtyCellKeys,
+    repDraftValues,
+    repPlannerMode,
+    repPlannerYear,
+    updateRepBlock,
+  ]);
+
+  const handleRepModeChange = useCallback(
+    async (newMode: ProjectionMode) => {
+      if (newMode === repPlannerMode) return;
+      const applySwitch = async () => {
+        setEditingRepId(null);
+        setRepDraftValues({});
+        await updateRepConfig({
+          financialYear: repPlannerYear,
+          projectionMode: newMode,
+        });
+      };
+
+      if (editingRepId && repDirtyCellKeys.size > 0) {
+        setConfirmDialog({
+          title: "Discard unsaved changes?",
+          description: `You have ${repDirtyCellKeys.size} unsaved change(s) for "${activeEditingRep?.repName || "the active rep"}". Discard them and switch projection mode?`,
+          confirmLabel: "Discard & Switch",
+          confirmingLabel: "Switching…",
+          tone: "warning",
+          onConfirm: applySwitch,
+        });
+        return;
+      }
+      await applySwitch();
+    },
+    [
+      repPlannerMode,
+      editingRepId,
+      repDirtyCellKeys.size,
+      activeEditingRep?.repName,
+      repPlannerYear,
+      updateRepConfig,
+    ],
+  );
+
+  const handleRepPlannerYearChange = useCallback(
+    (newYear: string) => {
+      if (newYear === repPlannerYear) return;
+      const applyYear = () => {
+        setEditingRepId(null);
+        setRepDraftValues({});
+        setRepPlannerYear(newYear);
+      };
+
+      if (editingRepId && repDirtyCellKeys.size > 0) {
+        setConfirmDialog({
+          title: "Discard unsaved changes?",
+          description: `You have ${repDirtyCellKeys.size} unsaved projection change(s). Discard them and switch to FY ${newYear}?`,
+          confirmLabel: "Discard & Switch",
+          tone: "warning",
+          onConfirm: applyYear,
+        });
+        return;
+      }
+      applyYear();
+    },
+    [repPlannerYear, editingRepId, repDirtyCellKeys.size],
+  );
 
   const repPlannerKpiStats = useMemo(() => {
     let totalVal = 0;
     let totalQty = 0;
+
     filteredRepPlannerData.forEach((r) => {
-      totalVal += r.annualTotal.totalValue;
-      totalQty += r.annualTotal.totalQuantity;
+      let repVal = r.annualTotal.totalValue;
+      let repQty = r.annualTotal.totalQuantity;
+
+      if (editingRepId && r.repId === editingRepId) {
+        r.months.forEach((mRow) => {
+          const mDraft = repDraftValues[mRow.monthKey];
+          if (!mDraft) return;
+          Object.entries(mDraft).forEach(([pgId, draftAmt]) => {
+            const saved = mRow.productGroups[pgId] || { quantity: 0, value: 0 };
+            if (repPlannerMode === "value") {
+              repVal += draftAmt - saved.value;
+            } else {
+              repQty += draftAmt - saved.quantity;
+            }
+          });
+        });
+      }
+
+      totalVal += repVal;
+      totalQty += repQty;
     });
+
     return {
       totalVal,
       totalQty,
       repsCount: filteredRepPlannerData.length,
     };
-  }, [filteredRepPlannerData]);
+  }, [filteredRepPlannerData, editingRepId, repDraftValues, repPlannerMode]);
+
+  // Tab switch guard for unsaved draft changes
+  const handleTabChange = useCallback(
+    (nextTab: ActiveSheetTab) => {
+      if (nextTab === activeTab) return;
+      const switchTab = () => {
+        setEditingPartyId(null);
+        setPartyDraftValues({});
+        setEditingRepId(null);
+        setRepDraftValues({});
+        setActiveTab(nextTab);
+      };
+
+      if (activeTab === "party-planner" && editingPartyId && partyDirtyCellKeys.size > 0) {
+        setConfirmDialog({
+          title: "Discard unsaved changes?",
+          description: `You have ${partyDirtyCellKeys.size} unsaved change(s) in Party Projections. Discard and switch sheets?`,
+          confirmLabel: "Discard & Switch",
+          tone: "warning",
+          onConfirm: switchTab,
+        });
+        return;
+      }
+      if (activeTab === "rep-planner" && editingRepId && repDirtyCellKeys.size > 0) {
+        setConfirmDialog({
+          title: "Discard unsaved changes?",
+          description: `You have ${repDirtyCellKeys.size} unsaved change(s) in Sales Rep Projections. Discard and switch sheets?`,
+          confirmLabel: "Discard & Switch",
+          tone: "warning",
+          onConfirm: switchTab,
+        });
+        return;
+      }
+      switchTab();
+    },
+    [
+      activeTab,
+      editingPartyId,
+      partyDirtyCellKeys.size,
+      editingRepId,
+      repDirtyCellKeys.size,
+    ],
+  );
 
   // ==========================================
-  // DYNAMIC PRODUCT GROUPS (EXTRACTED FROM REAL BACKEND DATA)
+  // TRACKED PRODUCT GROUPS PER SCOPE (INDEPENDENT FOR PARTY VS REP)
   // ==========================================
-  const dynamicProductGroups = useMemo<ProductGroupColumn[]>(() => {
-    if (partyPerfApiData?.productGroups && partyPerfApiData.productGroups.length > 0) {
-      return partyPerfApiData.productGroups;
+  const sheet1Pgs = useMemo<ProductGroupColumn[]>(
+    () => partyPerfApiData?.productGroups || [],
+    [partyPerfApiData],
+  );
+
+  const sheet2Pgs = useMemo<ProductGroupColumn[]>(
+    () => partyPlannerApiData?.productGroups || [],
+    [partyPlannerApiData],
+  );
+
+  const sheet3Pgs = useMemo<ProductGroupColumn[]>(
+    () => repPerfApiData?.productGroups || [],
+    [repPerfApiData],
+  );
+
+  const sheet4Pgs = useMemo<ProductGroupColumn[]>(
+    () => repPlannerApiData?.productGroups || [],
+    [repPlannerApiData],
+  );
+
+  const activeTabPgsCount = useMemo(() => {
+    switch (activeTab) {
+      case "party-performance":
+        return sheet1Pgs.length;
+      case "party-planner":
+        return sheet2Pgs.length;
+      case "rep-performance":
+        return sheet3Pgs.length;
+      case "rep-planner":
+        return sheet4Pgs.length;
     }
-    if (partyPlannerApiData?.productGroups && partyPlannerApiData.productGroups.length > 0) {
-      return partyPlannerApiData.productGroups;
-    }
-    if (repPerfApiData?.productGroups && repPerfApiData.productGroups.length > 0) {
-      return repPerfApiData.productGroups;
-    }
-    if (repPlannerApiData?.productGroups && repPlannerApiData.productGroups.length > 0) {
-      return repPlannerApiData.productGroups;
-    }
-    return [];
-  }, [partyPerfApiData, partyPlannerApiData, repPerfApiData, repPlannerApiData]);
+  }, [activeTab, sheet1Pgs.length, sheet2Pgs.length, sheet3Pgs.length, sheet4Pgs.length]);
 
-  const sheet1Pgs = useMemo(() => {
-    if (featuredPgFilter === "featured") return dynamicProductGroups.filter((pg) => pg.isFeatured);
-    return dynamicProductGroups;
-  }, [dynamicProductGroups, featuredPgFilter]);
-
-  const sheet2Pgs = useMemo(() => {
-    if (plannerPgFilter === "featured") return dynamicProductGroups.filter((pg) => pg.isFeatured);
-    return dynamicProductGroups;
-  }, [dynamicProductGroups, plannerPgFilter]);
-
-  const sheet3Pgs = useMemo(() => {
-    if (repPgFilter === "featured") return dynamicProductGroups.filter((pg) => pg.isFeatured);
-    return dynamicProductGroups;
-  }, [dynamicProductGroups, repPgFilter]);
-
-  const sheet4Pgs = useMemo(() => {
-    if (repPlannerPgFilter === "featured") return dynamicProductGroups.filter((pg) => pg.isFeatured);
-    return dynamicProductGroups;
-  }, [dynamicProductGroups, repPlannerPgFilter]);
-
-  // CSV Export Handlers with Dynamic Product Groups
-  const handleExportCSV = useCallback(() => {
-    const headers = [
-      "Party Name",
-      "City",
-      "Sales Person",
-      ...FINANCIAL_MONTHS.map((m) => `${m.label} Qty`),
-      ...FINANCIAL_MONTHS.map((m) => `${m.label} Value`),
-      ...dynamicProductGroups.map((pg) => `${pg.label} (${activeMonthName}) Qty`),
-      ...dynamicProductGroups.map((pg) => `${pg.label} (${activeMonthName}) Value`),
-      "Total Annual Qty",
-      "Total Annual Value",
-    ];
-
-    const csvRows: string[][] = [headers];
-
-    filteredRows.forEach((row) => {
-      row.salesPersons.forEach((sp) => {
-        const line: string[] = [
-          `"${row.partyName.replace(/"/g, '""')}"`,
-          `"${row.city}"`,
-          `"${sp.salesPersonName}"`,
-          ...FINANCIAL_MONTHS.map((m) => String(sp.monthly[m.key]?.quantity || 0)),
-          ...FINANCIAL_MONTHS.map((m) => String(sp.monthly[m.key]?.value || 0)),
-          ...dynamicProductGroups.map((pg) => {
-            const met =
-              activeMonthKey === "all"
-                ? sp.productGroups[pg.id]
-                : sp.monthlyProductGroups?.[activeMonthKey]?.[pg.id] ??
-                  sp.productGroups[pg.id];
-            return String(met?.quantity || 0);
-          }),
-          ...dynamicProductGroups.map((pg) => {
-            const met =
-              activeMonthKey === "all"
-                ? sp.productGroups[pg.id]
-                : sp.monthlyProductGroups?.[activeMonthKey]?.[pg.id] ??
-                  sp.productGroups[pg.id];
-            return String(met?.value || 0);
-          }),
-          String(sp.totalQuantity),
-          String(sp.totalValue),
-        ];
-        csvRows.push(line);
+  // ==========================================
+  // STYLED EXCEL (.XLSX) EXPORT HANDLERS (ALL 4 SHEETS)
+  // ==========================================
+  const handleExportPartyPerfExcel = useCallback(async () => {
+    setIsExportingExcel(true);
+    try {
+      await exportPartyPerformanceExcel({
+        rows: filteredRows,
+        months: FINANCIAL_MONTHS,
+        productGroups: sheet1Pgs,
+        financialYear: selectedYear,
+        projectionMode: partyPerfMode,
+        activeMonthKey,
+        activeMonthLabel: activeMonthName,
+        selectedCity,
+        selectedRep,
       });
-    });
+    } catch {
+      toast.error("Failed to export Party Performance to Excel.");
+    } finally {
+      setIsExportingExcel(false);
+    }
+  }, [
+    filteredRows,
+    sheet1Pgs,
+    selectedYear,
+    partyPerfMode,
+    activeMonthKey,
+    activeMonthName,
+    selectedCity,
+    selectedRep,
+  ]);
 
-    const csvContent =
-      "data:text/csv;charset=utf-8," +
-      csvRows.map((e) => e.join(",")).join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute(
-      "download",
-      `Party_Performance_${selectedYear}_PG_${activeMonthName}.csv`,
-    );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  }, [filteredRows, selectedYear, activeMonthKey, activeMonthName, dynamicProductGroups]);
-
-  const handleExportPlannerCSV = useCallback(() => {
-    const headers = [
-      "Party Name",
-      "City",
-      "Month",
-      "Quarter",
-      ...dynamicProductGroups.map((pg) => `${pg.label} Qty`),
-      ...dynamicProductGroups.map((pg) => `${pg.label} Value`),
-      "Month Total Qty",
-      "Month Total Value",
-    ];
-
-    const csvRows: string[][] = [headers];
-
-    filteredPlannerData.forEach((p) => {
-      p.months.forEach((m) => {
-        const line: string[] = [
-          `"${p.partyName.replace(/"/g, '""')}"`,
-          `"${p.city}"`,
-          `"${m.monthLabel}"`,
-          `"${m.quarter}"`,
-          ...dynamicProductGroups.map((pg) => String(m.productGroups[pg.id]?.quantity || 0)),
-          ...dynamicProductGroups.map((pg) => String(m.productGroups[pg.id]?.value || 0)),
-          String(m.totalQuantity),
-          String(m.totalValue),
-        ];
-        csvRows.push(line);
+  const handleExportPartyPlannerExcel = useCallback(async () => {
+    setIsExportingExcel(true);
+    try {
+      await exportPartyProjectionsExcel({
+        matrices: filteredPlannerData,
+        productGroups: sheet2Pgs,
+        financialYear: plannerYear,
+        projectionMode: partyPlannerMode,
+        selectedCity: plannerCity,
       });
-    });
+    } catch {
+      toast.error("Failed to export Party Projections to Excel.");
+    } finally {
+      setIsExportingExcel(false);
+    }
+  }, [
+    filteredPlannerData,
+    sheet2Pgs,
+    plannerYear,
+    partyPlannerMode,
+    plannerCity,
+  ]);
 
-    const csvContent =
-      "data:text/csv;charset=utf-8," +
-      csvRows.map((e) => e.join(",")).join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute(
-      "download",
-      `Party_Projections_Planner_3D_${plannerYear}.csv`,
-    );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  }, [filteredPlannerData, plannerYear, dynamicProductGroups]);
-
-  const handleExportRepPerfCSV = useCallback(() => {
-    const headers = [
-      "Sales Representative",
-      ...FINANCIAL_MONTHS.map((m) => `${m.label} Qty`),
-      ...FINANCIAL_MONTHS.map((m) => `${m.label} Value`),
-      ...dynamicProductGroups.map((pg) => `${pg.label} (${repActiveMonthName}) Qty`),
-      ...dynamicProductGroups.map((pg) => `${pg.label} (${repActiveMonthName}) Value`),
-      "Total Annual Qty",
-      "Total Annual Value",
-    ];
-
-    const csvRows: string[][] = [headers];
-
-    filteredRepPerfRows.forEach((row) => {
-      const line: string[] = [
-        `"${row.repName.replace(/"/g, '""')}"`,
-        ...FINANCIAL_MONTHS.map((m) => String(row.monthly[m.key]?.quantity || 0)),
-        ...FINANCIAL_MONTHS.map((m) => String(row.monthly[m.key]?.value || 0)),
-        ...dynamicProductGroups.map((pg) => {
-          const met =
-            repPerfActiveMonth === "all"
-              ? row.productGroups[pg.id]
-              : row.monthlyProductGroups?.[repPerfActiveMonth]?.[pg.id] ??
-                row.productGroups[pg.id];
-          return String(met?.quantity || 0);
-        }),
-        ...dynamicProductGroups.map((pg) => {
-          const met =
-            repPerfActiveMonth === "all"
-              ? row.productGroups[pg.id]
-              : row.monthlyProductGroups?.[repPerfActiveMonth]?.[pg.id] ??
-                row.productGroups[pg.id];
-          return String(met?.value || 0);
-        }),
-        String(row.totalQuantity),
-        String(row.totalValue),
-      ];
-      csvRows.push(line);
-    });
-
-    const csvContent =
-      "data:text/csv;charset=utf-8," +
-      csvRows.map((e) => e.join(",")).join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute(
-      "download",
-      `SalesRep_Performance_${repPerfYear}_PG_${repActiveMonthName}.csv`,
-    );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  }, [filteredRepPerfRows, repPerfYear, repPerfActiveMonth, repActiveMonthName, dynamicProductGroups]);
-
-  const handleExportRepPlannerCSV = useCallback(() => {
-    const headers = [
-      "Sales Representative",
-      "Month",
-      "Quarter",
-      ...dynamicProductGroups.map((pg) => `${pg.label} Qty`),
-      ...dynamicProductGroups.map((pg) => `${pg.label} Value`),
-      "Month Total Qty",
-      "Month Total Value",
-    ];
-
-    const csvRows: string[][] = [headers];
-
-    filteredRepPlannerData.forEach((r) => {
-      r.months.forEach((m) => {
-        const line: string[] = [
-          `"${r.repName.replace(/"/g, '""')}"`,
-          `"${m.monthLabel}"`,
-          `"${m.quarter}"`,
-          ...dynamicProductGroups.map((pg) => String(m.productGroups[pg.id]?.quantity || 0)),
-          ...dynamicProductGroups.map((pg) => String(m.productGroups[pg.id]?.value || 0)),
-          String(m.totalQuantity),
-          String(m.totalValue),
-        ];
-        csvRows.push(line);
+  const handleExportRepPerfExcel = useCallback(async () => {
+    setIsExportingExcel(true);
+    try {
+      await exportRepPerformanceExcel({
+        rows: filteredRepPerfRows,
+        months: FINANCIAL_MONTHS,
+        productGroups: sheet3Pgs,
+        financialYear: repPerfYear,
+        projectionMode: repPerfMode,
+        activeMonthKey: repPerfActiveMonth,
+        activeMonthLabel: repActiveMonthName,
       });
-    });
+    } catch {
+      toast.error("Failed to export Sales Rep Performance to Excel.");
+    } finally {
+      setIsExportingExcel(false);
+    }
+  }, [
+    filteredRepPerfRows,
+    sheet3Pgs,
+    repPerfYear,
+    repPerfMode,
+    repPerfActiveMonth,
+    repActiveMonthName,
+  ]);
 
-    const csvContent =
-      "data:text/csv;charset=utf-8," +
-      csvRows.map((e) => e.join(",")).join("\n");
-    const encodedUri = encodeURI(csvContent);
-    const link = document.createElement("a");
-    link.setAttribute("href", encodedUri);
-    link.setAttribute(
-      "download",
-      `SalesRep_Projections_Planner_3D_${repPlannerYear}.csv`,
-    );
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  }, [filteredRepPlannerData, repPlannerYear, dynamicProductGroups]);
+  const handleExportRepPlannerExcel = useCallback(async () => {
+    setIsExportingExcel(true);
+    try {
+      await exportRepProjectionsExcel({
+        matrices: filteredRepPlannerData,
+        productGroups: sheet4Pgs,
+        financialYear: repPlannerYear,
+        projectionMode: repPlannerMode,
+      });
+    } catch {
+      toast.error("Failed to export Sales Rep Projections to Excel.");
+    } finally {
+      setIsExportingExcel(false);
+    }
+  }, [
+    filteredRepPlannerData,
+    sheet4Pgs,
+    repPlannerYear,
+    repPlannerMode,
+  ]);
 
-  // Quick summary stats for top KPI cards
+  // Quick summary stats for top KPI cards (mode-aware)
   const activeKpis = useMemo(() => {
     switch (activeTab) {
       case "party-performance":
         return {
+          mode: partyPerfMode,
           revenueLabel: "Total Revenue",
           revenue: kpiStats.totalRevenue,
           volumeLabel: "Total Volume",
@@ -813,6 +1161,7 @@ export default function ProjectionsAchievementsPage({
         };
       case "party-planner":
         return {
+          mode: partyPlannerMode,
           revenueLabel: "Planned Value",
           revenue: plannerKpiStats.totalVal,
           volumeLabel: "Planned Volume",
@@ -822,6 +1171,7 @@ export default function ProjectionsAchievementsPage({
         };
       case "rep-performance":
         return {
+          mode: repPerfMode,
           revenueLabel: "Rep Total Revenue",
           revenue: repPerfKpiStats.totalRevenue,
           volumeLabel: "Rep Total Volume",
@@ -831,6 +1181,7 @@ export default function ProjectionsAchievementsPage({
         };
       case "rep-planner":
         return {
+          mode: repPlannerMode,
           revenueLabel: "Rep Planned Value",
           revenue: repPlannerKpiStats.totalVal,
           volumeLabel: "Rep Planned Qty",
@@ -841,6 +1192,10 @@ export default function ProjectionsAchievementsPage({
     }
   }, [
     activeTab,
+    partyPerfMode,
+    partyPlannerMode,
+    repPerfMode,
+    repPlannerMode,
     kpiStats,
     plannerKpiStats,
     repPerfKpiStats,
@@ -886,43 +1241,45 @@ export default function ProjectionsAchievementsPage({
                 </div>
                 <p className="text-xs text-muted sm:text-sm">
                   {activeTab === "party-performance" &&
-                    "Party Performance Sheet: Live commercial orders across all 12 financial months & dynamic product groups."}
+                    `Party Performance Sheet (${partyPerfMode === "value" ? "Value Only" : "Quantity Only"}): Live commercial orders across all 12 financial months & dynamic product groups.`}
                   {activeTab === "party-planner" &&
-                    "Party Projections Planner (3D): Map target quantities and values per party, month, and dynamic product group."}
+                    "Party Projections Planner (3D): Configure Value or Qty basis and edit targets block-wise per party."}
                   {activeTab === "rep-performance" &&
-                    "Sales Rep Performance Sheet: Track sales representative performance across 12 months & product groups."}
+                    `Sales Rep Performance Sheet (${repPerfMode === "value" ? "Value Only" : "Quantity Only"}): Track sales representative performance across 12 months & product groups.`}
                   {activeTab === "rep-planner" &&
-                    "Sales Rep Projections Planner (3D): Set monthly product group projection targets per sales representative."}
+                    "Sales Rep Projections Planner (3D): Configure Value or Qty basis and edit targets block-wise per sales representative."}
                 </p>
               </div>
             </div>
           </div>
 
-          {/* Quick Metrics Cards */}
+          {/* Quick Metrics Cards (Mode-Aware: Shows Value OR Volume, not both) */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 shadow-2xs">
-              <div className="size-2 rounded-full bg-emerald-500" />
-              <div className="flex flex-col text-left">
-                <span className="text-[10px] text-muted uppercase font-semibold">
-                  {activeKpis.revenueLabel}
-                </span>
-                <span className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100">
-                  {formatINR(activeKpis.revenue)}
-                </span>
+            {activeKpis.mode === "value" ? (
+              <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 shadow-2xs">
+                <div className="size-2 rounded-full bg-emerald-500" />
+                <div className="flex flex-col text-left">
+                  <span className="text-[10px] text-muted uppercase font-semibold">
+                    {activeKpis.revenueLabel}
+                  </span>
+                  <span className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100">
+                    {formatINR(activeKpis.revenue)}
+                  </span>
+                </div>
               </div>
-            </div>
-
-            <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 shadow-2xs">
-              <div className="size-2 rounded-full bg-blue-500" />
-              <div className="flex flex-col text-left">
-                <span className="text-[10px] text-muted uppercase font-semibold">
-                  {activeKpis.volumeLabel}
-                </span>
-                <span className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100">
-                  {activeKpis.volume.toLocaleString("en-IN")} units
-                </span>
+            ) : (
+              <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 shadow-2xs">
+                <div className="size-2 rounded-full bg-blue-500" />
+                <div className="flex flex-col text-left">
+                  <span className="text-[10px] text-muted uppercase font-semibold">
+                    {activeKpis.volumeLabel}
+                  </span>
+                  <span className="font-mono text-xs font-bold text-slate-900 dark:text-slate-100">
+                    {activeKpis.volume.toLocaleString("en-IN")} units
+                  </span>
+                </div>
               </div>
-            </div>
+            )}
 
             <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-1.5 shadow-2xs">
               <div className="size-2 rounded-full bg-purple-500" />
@@ -945,7 +1302,7 @@ export default function ProjectionsAchievementsPage({
           {/* Tab 1: Party Performance */}
           <button
             type="button"
-            onClick={() => setActiveTab("party-performance")}
+            onClick={() => handleTabChange("party-performance")}
             className={`flex items-center gap-2 border-b-2 px-3 py-2 text-xs font-semibold transition ${
               activeTab === "party-performance"
                 ? "border-primary bg-card text-primary shadow-2xs rounded-t-lg"
@@ -959,7 +1316,7 @@ export default function ProjectionsAchievementsPage({
           {/* Tab 2: Party Projections Planner */}
           <button
             type="button"
-            onClick={() => setActiveTab("party-planner")}
+            onClick={() => handleTabChange("party-planner")}
             className={`flex items-center gap-2 border-b-2 px-3 py-2 text-xs font-semibold transition ${
               activeTab === "party-planner"
                 ? "border-primary bg-card text-primary shadow-2xs rounded-t-lg"
@@ -976,7 +1333,7 @@ export default function ProjectionsAchievementsPage({
           {/* Tab 3: Sales Rep Performance */}
           <button
             type="button"
-            onClick={() => setActiveTab("rep-performance")}
+            onClick={() => handleTabChange("rep-performance")}
             className={`flex items-center gap-2 border-b-2 px-3 py-2 text-xs font-semibold transition ${
               activeTab === "rep-performance"
                 ? "border-primary bg-card text-primary shadow-2xs rounded-t-lg"
@@ -990,7 +1347,7 @@ export default function ProjectionsAchievementsPage({
           {/* Tab 4: Sales Rep Projections Planner */}
           <button
             type="button"
-            onClick={() => setActiveTab("rep-planner")}
+            onClick={() => handleTabChange("rep-planner")}
             className={`flex items-center gap-2 border-b-2 px-3 py-2 text-xs font-semibold transition ${
               activeTab === "rep-planner"
                 ? "border-primary bg-card text-primary shadow-2xs rounded-t-lg"
@@ -1006,11 +1363,10 @@ export default function ProjectionsAchievementsPage({
         </div>
 
         <div className="hidden lg:flex items-center gap-2 text-[11px] text-muted pr-2">
-          {dynamicProductGroups.length > 0 && (
-            <span className="rounded bg-surface-muted px-2 py-0.5 text-slate-700 dark:text-slate-300 font-medium">
-              {dynamicProductGroups.length} Product Groups
-            </span>
-          )}
+          <span className="rounded bg-surface-muted px-2 py-0.5 text-slate-700 dark:text-slate-300 font-medium">
+            {activeTabPgsCount}{" "}
+            {activeTabPgsCount === 1 ? "Product Group" : "Product Groups"}
+          </span>
           <span>Live Database View</span>
         </div>
       </div>
@@ -1034,36 +1390,48 @@ export default function ProjectionsAchievementsPage({
             activeMonthKey={activeMonthKey}
             onActiveMonthChange={setActiveMonthKey}
             months={FINANCIAL_MONTHS}
-            viewMode={viewMode}
-            onViewModeChange={setViewMode}
+            projectionMode={partyPerfMode}
+            onGoToProjections={() => {
+              setPlannerYear(selectedYear);
+              handleTabChange("party-planner");
+            }}
             density={density}
             onDensityChange={setDensity}
             isFullscreen={isFullscreen}
             onToggleFullscreen={() => setIsFullscreen((prev) => !prev)}
-            onExportCSV={handleExportCSV}
+            onExportExcel={handleExportPartyPerfExcel}
+            isExporting={isExportingExcel}
             totalParties={allRows.length}
             filteredParties={filteredRows.length}
-            featuredPartyFilter={featuredPartyFilter}
-            onFeaturedPartyFilterChange={setFeaturedPartyFilter}
-            featuredPgFilter={featuredPgFilter}
-            onFeaturedPgFilterChange={setFeaturedPgFilter}
           />
 
           <SheetTable
             rows={filteredRows}
             months={FINANCIAL_MONTHS}
             productGroups={sheet1Pgs}
-            viewMode={viewMode}
+            viewMode={partyPerfMode}
             density={density}
             selectedCell={selectedCell}
             onSelectCell={setSelectedCell}
             activeMonthKey={activeMonthKey}
             onSelectMonth={setActiveMonthKey}
+            financialYear={selectedYear}
+            hasActiveFilters={
+              searchTerm.trim().length > 0 ||
+              selectedCity !== "all" ||
+              selectedRep !== "all"
+            }
+            onGoToAddParties={() => {
+              setPlannerYear(selectedYear);
+              handleTabChange("party-planner");
+              setIsAddPartiesModalOpen(true);
+            }}
           />
 
           <SheetStatusBar
             totalParties={kpiStats.totalParties}
             totalSalesLines={kpiStats.totalRepLines}
+            projectionMode={partyPerfMode}
             selectedCell={selectedCell}
             onClearSelection={() => setSelectedCell(null)}
           />
@@ -1082,41 +1450,52 @@ export default function ProjectionsAchievementsPage({
             onCityChange={setPlannerCity}
             availableCities={plannerCities}
             selectedYear={plannerYear}
-            onYearChange={setPlannerYear}
-            viewMode={plannerViewMode}
-            onViewModeChange={setPlannerViewMode}
+            onYearChange={handlePlannerYearChange}
+            projectionMode={partyPlannerMode}
+            onProjectionModeChange={handlePartyModeChange}
+            isUpdatingMode={isUpdatingPartyMode}
             density={plannerDensity}
             onDensityChange={setPlannerDensity}
-            isEditMode={plannerEditMode}
-            onToggleEditMode={() => setPlannerEditMode((prev) => !prev)}
-            onResetDefaults={() => {
-              setPlannerData(initialPlannerData);
-              setPlannerModified(false);
-            }}
             isFullscreen={isFullscreen}
             onToggleFullscreen={() => setIsFullscreen((prev) => !prev)}
-            onExportCSV={handleExportPlannerCSV}
-            hasModifications={plannerModified}
-            featuredPartyFilter={plannerPartyFilter}
-            onFeaturedPartyFilterChange={setPlannerPartyFilter}
-            featuredPgFilter={plannerPgFilter}
-            onFeaturedPgFilterChange={setPlannerPgFilter}
+            onExportExcel={handleExportPartyPlannerExcel}
+            isExporting={isExportingExcel}
+            onOpenAddParties={() => setIsAddPartiesModalOpen(true)}
+            onOpenAddProductGroups={() => setIsAddPartyPgsModalOpen(true)}
           />
 
           <ProjectionsPlannerTable
             matrices={filteredPlannerData}
             productGroups={sheet2Pgs}
-            viewMode={plannerViewMode}
+            projectionMode={partyPlannerMode}
             density={plannerDensity}
-            isEditMode={plannerEditMode}
+            editingPartyId={editingPartyId}
+            draftValues={partyDraftValues}
+            dirtyCellKeys={partyDirtyCellKeys}
+            isSavingBlock={isSavingPartyBlock}
+            removingPartyId={removingPartyId}
+            removingPgId={removingPartyPgId}
+            financialYear={plannerYear}
+            hasActiveFilters={
+              plannerSearch.trim().length > 0 || plannerCity !== "all"
+            }
             selectedCell={selectedPlannerCell}
             onSelectCell={setSelectedPlannerCell}
-            onUpdateMetric={handleUpdatePlannerMetric}
+            onStartEditBlock={handleStartEditPartyBlock}
+            onDraftCellChange={handlePartyDraftCellChange}
+            onSaveBlock={handleSavePartyBlock}
+            onCancelEditBlock={handleCancelPartyBlock}
+            onRemoveParty={handleRemoveParty}
+            onRemoveProductGroup={handleRemovePartyProductGroup}
+            onOpenAddParties={() => setIsAddPartiesModalOpen(true)}
+            onOpenAddProductGroups={() => setIsAddPartyPgsModalOpen(true)}
           />
 
           <ProjectionsPlannerStatusBar
             totalParties={filteredPlannerData.length}
-            isEditMode={plannerEditMode}
+            projectionMode={partyPlannerMode}
+            editingPartyName={activeEditingParty?.partyName || null}
+            dirtyCellCount={partyDirtyCellKeys.size}
             selectedCell={selectedPlannerCell}
             onClearSelection={() => setSelectedPlannerCell(null)}
           />
@@ -1136,33 +1515,43 @@ export default function ProjectionsAchievementsPage({
             activeMonthKey={repPerfActiveMonth}
             onActiveMonthChange={setRepPerfActiveMonth}
             months={FINANCIAL_MONTHS}
-            viewMode={repPerfViewMode}
-            onViewModeChange={setRepPerfViewMode}
+            projectionMode={repPerfMode}
+            onGoToProjections={() => {
+              setRepPlannerYear(repPerfYear);
+              handleTabChange("rep-planner");
+            }}
             density={repPerfDensity}
             onDensityChange={setRepPerfDensity}
             isFullscreen={isFullscreen}
             onToggleFullscreen={() => setIsFullscreen((prev) => !prev)}
-            onExportCSV={handleExportRepPerfCSV}
+            onExportExcel={handleExportRepPerfExcel}
+            isExporting={isExportingExcel}
             totalReps={repPerformanceRows.length}
             filteredReps={filteredRepPerfRows.length}
-            featuredPgFilter={repPgFilter}
-            onFeaturedPgFilterChange={setRepPgFilter}
           />
 
           <RepPerformanceTable
             rows={filteredRepPerfRows}
             months={FINANCIAL_MONTHS}
             productGroups={sheet3Pgs}
-            viewMode={repPerfViewMode}
+            viewMode={repPerfMode}
             density={repPerfDensity}
             selectedCell={selectedRepPerfCell}
             onSelectCell={setSelectedRepPerfCell}
             activeMonthKey={repPerfActiveMonth}
             onSelectMonth={setRepPerfActiveMonth}
+            financialYear={repPerfYear}
+            hasActiveSearch={repPerfSearch.trim().length > 0}
+            onGoToAddUsers={() => {
+              setRepPlannerYear(repPerfYear);
+              handleTabChange("rep-planner");
+              setIsAddRepUsersModalOpen(true);
+            }}
           />
 
           <RepPerformanceStatusBar
             totalReps={filteredRepPerfRows.length}
+            projectionMode={repPerfMode}
             selectedCell={selectedRepPerfCell}
             onClearSelection={() => setSelectedRepPerfCell(null)}
           />
@@ -1178,44 +1567,102 @@ export default function ProjectionsAchievementsPage({
             searchTerm={repPlannerSearch}
             onSearchChange={setRepPlannerSearch}
             selectedYear={repPlannerYear}
-            onYearChange={setRepPlannerYear}
-            viewMode={repPlannerViewMode}
-            onViewModeChange={setRepPlannerViewMode}
+            onYearChange={handleRepPlannerYearChange}
+            projectionMode={repPlannerMode}
+            onProjectionModeChange={handleRepModeChange}
+            isUpdatingMode={isUpdatingRepMode}
             density={repPlannerDensity}
             onDensityChange={setRepPlannerDensity}
-            isEditMode={repPlannerEditMode}
-            onToggleEditMode={() => setRepPlannerEditMode((prev) => !prev)}
-            onResetDefaults={() => {
-              setRepPlannerData(initialRepPlannerData);
-              setRepPlannerModified(false);
-            }}
             isFullscreen={isFullscreen}
             onToggleFullscreen={() => setIsFullscreen((prev) => !prev)}
-            onExportCSV={handleExportRepPlannerCSV}
-            hasModifications={repPlannerModified}
-            featuredPgFilter={repPlannerPgFilter}
-            onFeaturedPgFilterChange={setRepPlannerPgFilter}
+            onExportExcel={handleExportRepPlannerExcel}
+            isExporting={isExportingExcel}
+            onOpenAddUsers={() => setIsAddRepUsersModalOpen(true)}
+            onOpenAddProductGroups={() => setIsAddRepPgsModalOpen(true)}
           />
 
           <RepPlannerTable
             matrices={filteredRepPlannerData}
             productGroups={sheet4Pgs}
-            viewMode={repPlannerViewMode}
+            projectionMode={repPlannerMode}
             density={repPlannerDensity}
-            isEditMode={repPlannerEditMode}
+            editingRepId={editingRepId}
+            draftValues={repDraftValues}
+            dirtyCellKeys={repDirtyCellKeys}
+            isSavingBlock={isSavingRepBlock}
+            removingRepId={removingRepId}
+            removingPgId={removingRepPgId}
+            financialYear={repPlannerYear}
+            hasActiveSearch={repPlannerSearch.trim().length > 0}
             selectedCell={selectedRepPlannerCell}
             onSelectCell={setSelectedRepPlannerCell}
-            onUpdateMetric={handleUpdateRepPlannerMetric}
+            onStartEditBlock={handleStartEditRepBlock}
+            onDraftCellChange={handleRepDraftCellChange}
+            onSaveBlock={handleSaveRepBlock}
+            onCancelEditBlock={handleCancelRepBlock}
+            onRemoveRep={handleRemoveRepUser}
+            onRemoveProductGroup={handleRemoveRepProductGroup}
+            onOpenAddUsers={() => setIsAddRepUsersModalOpen(true)}
+            onOpenAddProductGroups={() => setIsAddRepPgsModalOpen(true)}
           />
 
           <RepPlannerStatusBar
             totalReps={filteredRepPlannerData.length}
-            isEditMode={repPlannerEditMode}
+            projectionMode={repPlannerMode}
+            editingRepName={activeEditingRep?.repName || null}
+            dirtyCellCount={repDirtyCellKeys.size}
             selectedCell={selectedRepPlannerCell}
             onClearSelection={() => setSelectedRepPlannerCell(null)}
           />
         </div>
       )}
+
+      {/* Add Parties Modal for Party Projections & Performance */}
+      <AddProjectionPartiesModal
+        isOpen={isAddPartiesModalOpen}
+        financialYear={plannerYear}
+        onClose={() => setIsAddPartiesModalOpen(false)}
+      />
+
+      {/* Add Product Groups Modal for Party Projections & Performance */}
+      <AddProductGroupsModal
+        isOpen={isAddPartyPgsModalOpen}
+        scope="party"
+        financialYear={plannerYear}
+        onClose={() => setIsAddPartyPgsModalOpen(false)}
+      />
+
+      {/* Add Users Modal for Sales Rep Projections & Performance */}
+      {isAddRepUsersModalOpen && (
+        <AddRepUsersModal
+          key={repPlannerYear}
+          isOpen={isAddRepUsersModalOpen}
+          financialYear={repPlannerYear}
+          onClose={() => setIsAddRepUsersModalOpen(false)}
+        />
+      )}
+
+      {/* Add Product Groups Modal for Sales Rep Projections & Performance */}
+      <AddProductGroupsModal
+        isOpen={isAddRepPgsModalOpen}
+        scope="rep"
+        financialYear={repPlannerYear}
+        onClose={() => setIsAddRepPgsModalOpen(false)}
+      />
+
+      {/* In-app Confirmation Modal (replaces browser alert/confirm dialogs) */}
+      <ConfirmActionModal
+        isOpen={confirmDialog !== null}
+        title={confirmDialog?.title ?? ""}
+        description={confirmDialog?.description ?? ""}
+        note={confirmDialog?.note}
+        confirmLabel={confirmDialog?.confirmLabel}
+        confirmingLabel={confirmDialog?.confirmingLabel}
+        tone={confirmDialog?.tone}
+        isLoading={isConfirmSubmitting}
+        onClose={handleCloseConfirmDialog}
+        onConfirm={handleConfirmDialogAction}
+      />
     </div>
   );
 }

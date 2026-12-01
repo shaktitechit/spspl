@@ -52,7 +52,7 @@ const partyProjectionSchema = new mongoose.Schema(
 
 partyProjectionSchema.index(
   { financial_year: 1, party: 1 },
-  { unique: true, partialFilterExpression: { deletedAt: null } }
+  { unique: true, partialFilterExpression: { deletedAt: { $type: 'null' } } }
 );
 partyProjectionSchema.index({ financial_year: 1, city: 1 });
 

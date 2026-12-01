@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo } from "react";
+import { UserPlus } from "lucide-react";
 import type {
   MonthColumn,
   ProductGroupColumn,
@@ -22,6 +23,9 @@ interface RepPerformanceTableProps {
   onSelectCell: (info: SelectedCellInfo) => void;
   activeMonthKey: string;
   onSelectMonth: (monthKey: string) => void;
+  financialYear?: string;
+  hasActiveSearch?: boolean;
+  onGoToAddUsers?: () => void;
 }
 
 export function RepPerformanceTable({
@@ -34,6 +38,9 @@ export function RepPerformanceTable({
   onSelectCell,
   activeMonthKey,
   onSelectMonth,
+  financialYear,
+  hasActiveSearch = false,
+  onGoToAddUsers,
 }: RepPerformanceTableProps) {
   const isCompact = density === "compact";
 
@@ -51,10 +58,6 @@ export function RepPerformanceTable({
     let totalVal = 0;
     let totalProjQty = 0;
     let totalProjVal = 0;
-    let featuredPgQty = 0;
-    let featuredPgVal = 0;
-    let featuredPgProjQty = 0;
-    let featuredPgProjVal = 0;
 
     months.forEach((m) => {
       monthlyGrand[m.key] = {
@@ -106,11 +109,6 @@ export function RepPerformanceTable({
       totalVal += r.totalValue;
       totalProjQty += r.projectedTotalQuantity;
       totalProjVal += r.projectedTotalValue;
-
-      featuredPgQty += r.featuredProductGroupsTotal?.quantity || 0;
-      featuredPgVal += r.featuredProductGroupsTotal?.value || 0;
-      featuredPgProjQty += r.featuredProductGroupsTotal?.projectedQuantity || 0;
-      featuredPgProjVal += r.featuredProductGroupsTotal?.projectedValue || 0;
     });
 
     return {
@@ -120,12 +118,6 @@ export function RepPerformanceTable({
       totalValue: totalVal,
       totalProjectedQuantity: totalProjQty,
       totalProjectedValue: totalProjVal,
-      featuredPgTotal: {
-        quantity: featuredPgQty,
-        value: featuredPgVal,
-        projectedQuantity: featuredPgProjQty,
-        projectedValue: featuredPgProjVal,
-      },
     };
   }, [rows, months, productGroups, activeMonthKey]);
 
@@ -178,27 +170,29 @@ export function RepPerformanceTable({
                 </span>
               </div>
             </th>
-            <th
-              colSpan={productGroups.length + 1}
-              className="border-r border-border bg-purple-100/70 dark:bg-purple-950/40 px-3 py-1.5 text-center text-purple-800 dark:text-purple-200"
-            >
-              <div className="flex items-center justify-center gap-2">
-                <span>Product Groups Breakdown</span>
-                <span className="rounded-full bg-purple-200/90 dark:bg-purple-900/90 px-2 py-0.5 text-2xs font-bold text-purple-900 dark:text-purple-100">
-                  Showing: {activeMonthLabel}
-                </span>
-                {activeMonthKey !== "all" && (
-                  <button
-                    type="button"
-                    onClick={() => onSelectMonth("all")}
-                    className="underline text-[10px] text-purple-700 dark:text-purple-300 hover:text-purple-950 cursor-pointer"
-                    title="Switch to full-year product group data"
-                  >
-                    View All Months
-                  </button>
-                )}
-              </div>
-            </th>
+            {productGroups.length > 0 && (
+              <th
+                colSpan={productGroups.length}
+                className="border-r border-border bg-purple-100/70 dark:bg-purple-950/40 px-3 py-1.5 text-center text-purple-800 dark:text-purple-200"
+              >
+                <div className="flex items-center justify-center gap-2">
+                  <span>Product Groups Breakdown</span>
+                  <span className="rounded-full bg-purple-200/90 dark:bg-purple-900/90 px-2 py-0.5 text-2xs font-bold text-purple-900 dark:text-purple-100">
+                    Showing: {activeMonthLabel}
+                  </span>
+                  {activeMonthKey !== "all" && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectMonth("all")}
+                      className="underline text-[10px] text-purple-700 dark:text-purple-300 hover:text-purple-950 cursor-pointer"
+                      title="Switch to full-year product group data"
+                    >
+                      View All Months
+                    </button>
+                  )}
+                </div>
+              </th>
+            )}
             <th
               colSpan={1}
               className="bg-emerald-100/70 dark:bg-emerald-950/40 px-3 py-1.5 text-center text-emerald-800 dark:text-emerald-200"
@@ -253,39 +247,16 @@ export function RepPerformanceTable({
               <th
                 key={pg.id}
                 scope="col"
-                className={`border-r border-border/80 px-2.5 py-2 text-center transition-colors ${colPgWidth} ${
-                  pg.isFeatured
-                    ? "bg-amber-100/90 dark:bg-amber-950/70 text-amber-950 dark:text-amber-200 border-b-2 border-b-amber-400 dark:border-b-amber-500 font-bold"
-                    : "bg-purple-50/60 dark:bg-purple-950/30 text-purple-950 dark:text-purple-200"
-                }`}
-                title={`${pg.label} (${activeMonthLabel})${pg.isFeatured ? " - Featured Group" : ""}`}
+                className={`border-r border-border/80 bg-purple-50/60 dark:bg-purple-950/30 text-purple-950 dark:text-purple-200 px-2.5 py-2 text-center transition-colors ${colPgWidth}`}
+                title={`${pg.label} (${activeMonthLabel})`}
               >
                 <div className="flex flex-col items-center justify-center gap-1">
-                  <div className="flex items-center justify-center gap-1 w-full">
-                    <span className="line-clamp-2 leading-tight text-center font-medium text-xs break-words">
-                      {pg.label}
-                    </span>
-                    {pg.isFeatured && (
-                      <span className="text-xs text-amber-500 font-bold shrink-0" title="Featured Product Group">
-                        ⭐
-                      </span>
-                    )}
-                  </div>
+                  <span className="line-clamp-2 leading-tight text-center font-medium text-xs break-words">
+                    {pg.label}
+                  </span>
                 </div>
               </th>
             ))}
-
-            {/* Featured Product Groups Total Column */}
-            <th
-              scope="col"
-              className={`border-r border-border bg-amber-50/70 dark:bg-amber-950/40 px-3 py-2 text-right ${colTotalWidth}`}
-              title="Combined total for all Featured Product Groups"
-            >
-              <div className="flex items-center justify-end gap-1">
-                <span className="text-amber-500 text-xs">⭐</span>
-                <span>Featured PG</span>
-              </div>
-            </th>
 
             {/* Annual Grand Total Column */}
             <th
@@ -305,7 +276,30 @@ export function RepPerformanceTable({
                 colSpan={1 + months.length + productGroups.length + 1}
                 className="py-12 text-center text-muted"
               >
-                No sales persons found.
+                {hasActiveSearch ? (
+                  <span>No tracked sales representatives match your search.</span>
+                ) : (
+                  <div className="flex flex-col items-center justify-center gap-3">
+                    <div className="space-y-1">
+                      <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                        No users configured for {financialYear ? `FY ${financialYear}` : "this Financial Year"}
+                      </p>
+                      <p className="text-xs text-muted">
+                        Add users in Sales Rep Projections to display their performance reports here.
+                      </p>
+                    </div>
+                    {onGoToAddUsers && (
+                      <button
+                        type="button"
+                        onClick={onGoToAddUsers}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-primary/90"
+                      >
+                        <UserPlus className="size-3.5" />
+                        <span>Add Users in Sales Rep Projections</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </td>
             </tr>
           ) : (
@@ -324,9 +318,16 @@ export function RepPerformanceTable({
                       className={`sticky left-0 z-20 border-r-2 border-border/90 border-l-4 border-l-indigo-600 bg-card dark:bg-card px-3 py-1.5 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.12)] ${colRepWidth}`}
                     >
                       <div className="flex flex-col">
-                        <span className="font-semibold text-slate-900 dark:text-slate-100 text-xs">
-                          {rep.repName}
-                        </span>
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="font-semibold text-slate-900 dark:text-slate-100 text-xs truncate" title={rep.repName}>
+                            {rep.repName}
+                          </span>
+                          {rep.department && (
+                            <span className="rounded bg-slate-100 dark:bg-slate-800 px-1.5 py-0.2 text-[9px] font-semibold uppercase text-slate-600 dark:text-slate-300 shrink-0">
+                              {rep.department.replace(/_/g, " ")}
+                            </span>
+                          )}
+                        </div>
                         <div className="flex items-center gap-1.5 text-[10px] text-indigo-700 dark:text-indigo-400 font-medium">
                           <span className="size-1.5 rounded-full bg-indigo-600" />
                           <span>Sales Person Total (Achieved)</span>
@@ -380,11 +381,7 @@ export function RepPerformanceTable({
                       return (
                         <td
                           key={pg.id}
-                          className={`border-r border-border/60 p-0 ${colPgWidth} ${
-                            pg.isFeatured
-                              ? "bg-amber-50/30 dark:bg-amber-950/20"
-                              : "bg-purple-50/15 dark:bg-purple-950/10"
-                          }`}
+                          className={`border-r border-border/60 p-0 bg-purple-50/15 dark:bg-purple-950/10 ${colPgWidth}`}
                         >
                           <SheetCell
                             metric={met}
@@ -406,21 +403,14 @@ export function RepPerformanceTable({
                       );
                     })}
 
-                    {/* Featured PG Total Achieved for Sales Rep */}
-                    <td className={`border-r border-border p-0 bg-amber-50/40 dark:bg-amber-950/30 ${colTotalWidth}`}>
-                      <SheetCell
-                        metric={rep.featuredProductGroupsTotal || { quantity: 0, value: 0 }}
-                        viewMode={viewMode}
-                        density={density}
-                      />
-                    </td>
-
                     {/* FY Total Achieved */}
                     <td className={`border-r border-border p-0 bg-slate-50/40 dark:bg-slate-900/40 ${colTotalWidth}`}>
                       <SheetCell
                         metric={{
                           quantity: rep.totalQuantity,
                           value: rep.totalValue,
+                          projectedQuantity: rep.projectedTotalQuantity,
+                          projectedValue: rep.projectedTotalValue,
                         }}
                         viewMode={viewMode}
                         density={density}
@@ -436,6 +426,8 @@ export function RepPerformanceTable({
                             metric: {
                               quantity: rep.totalQuantity,
                               value: rep.totalValue,
+                              projectedQuantity: rep.projectedTotalQuantity,
+                              projectedValue: rep.projectedTotalValue,
                             },
                           })
                         }
@@ -507,11 +499,7 @@ export function RepPerformanceTable({
                       return (
                         <td
                           key={pg.id}
-                          className={`border-r border-border/60 p-0 ${colPgWidth} ${
-                            pg.isFeatured
-                              ? "bg-amber-100/50 dark:bg-amber-950/40"
-                              : "bg-amber-50/25 dark:bg-amber-950/20"
-                          }`}
+                          className={`border-r border-border/60 p-0 bg-amber-50/25 dark:bg-amber-950/20 ${colPgWidth}`}
                         >
                           <SheetCell
                             metric={projMetric}
@@ -534,20 +522,6 @@ export function RepPerformanceTable({
                         </td>
                       );
                     })}
-
-                    {/* Featured PG Total Projected for Sales Rep */}
-                    <td className={`border-r border-border p-0 bg-amber-100/70 dark:bg-amber-950/60 ${colTotalWidth}`}>
-                      <SheetCell
-                        metric={{
-                          quantity: rep.featuredProductGroupsTotal?.projectedQuantity || 0,
-                          value: rep.featuredProductGroupsTotal?.projectedValue || 0,
-                        }}
-                        viewMode={viewMode}
-                        density={density}
-                        isTotal
-                        isProjectedRow
-                      />
-                    </td>
 
                     {/* FY Total Projected */}
                     <td className={`border-r border-border p-0 bg-amber-200/50 dark:bg-amber-900/40 ${colTotalWidth}`}>
@@ -619,9 +593,7 @@ export function RepPerformanceTable({
               {productGroups.map((pg) => (
                 <td
                   key={pg.id}
-                  className={`border-r border-slate-700 p-0 ${colPgWidth} ${
-                    pg.isFeatured ? "bg-amber-950/80" : "bg-purple-950/60"
-                  }`}
+                  className={`border-r border-slate-700 p-0 bg-purple-950/60 ${colPgWidth}`}
                 >
                   <SheetCell
                     metric={grandTotal.productGroups[pg.id]}
@@ -633,22 +605,13 @@ export function RepPerformanceTable({
                 </td>
               ))}
 
-              {/* Featured PG Grand Total */}
-              <td className={`border-r border-slate-700 p-0 bg-amber-900/60 ${colTotalWidth}`}>
-                <SheetCell
-                  metric={grandTotal.featuredPgTotal}
-                  viewMode={viewMode}
-                  density={density}
-                  isTotal
-                  isGrandTotalRow
-                />
-              </td>
-
-              <td className={`border-r border-slate-700 p-0 bg-emerald-900/80 text-emerald-300 ${colTotalWidth}`}>
+              <td className={`border-r border-slate-700 p-0 bg-slate-800/90 ${colTotalWidth}`}>
                 <SheetCell
                   metric={{
                     quantity: grandTotal.totalQuantity,
                     value: grandTotal.totalValue,
+                    projectedQuantity: grandTotal.totalProjectedQuantity,
+                    projectedValue: grandTotal.totalProjectedValue,
                   }}
                   viewMode={viewMode}
                   density={density}
@@ -692,11 +655,7 @@ export function RepPerformanceTable({
                 return (
                   <td
                     key={pg.id}
-                    className={`border-r border-border/80 p-0 ${colPgWidth} ${
-                      pg.isFeatured
-                        ? "bg-amber-100/50 dark:bg-amber-950/50"
-                        : "bg-purple-100/40 dark:bg-purple-950/40"
-                    }`}
+                    className={`border-r border-border/80 p-0 bg-purple-100/40 dark:bg-purple-950/40 ${colPgWidth}`}
                   >
                     <SheetCell
                       metric={{
@@ -711,20 +670,6 @@ export function RepPerformanceTable({
                   </td>
                 );
               })}
-
-              {/* Projected Featured PG Grand Total */}
-              <td className={`border-r border-border p-0 bg-amber-100/60 dark:bg-amber-950/60 ${colTotalWidth}`}>
-                <SheetCell
-                  metric={{
-                    quantity: grandTotal.featuredPgTotal?.projectedQuantity || 0,
-                    value: grandTotal.featuredPgTotal?.projectedValue || 0,
-                  }}
-                  viewMode={viewMode}
-                  density={density}
-                  isTotal
-                  isProjectedRow
-                />
-              </td>
 
               <td className={`border-r border-border p-0 bg-purple-200/50 dark:bg-purple-900/50 ${colTotalWidth}`}>
                 <SheetCell

@@ -1,10 +1,4 @@
-import type {
-  CellMetric,
-  MonthColumn,
-  ProductGroupColumn,
-  MetricViewMode,
-  GridDensity,
-} from "./projectionsAchievements.types";
+import type { CellMetric } from "./projectionsAchievements.types";
 
 export interface PartyMonthProjectionRow {
   monthKey: string;
@@ -19,14 +13,22 @@ export interface Party3DProjectionMatrix {
   partyId: string;
   partyName: string;
   city: string;
-  isFeatured?: boolean;
   months: PartyMonthProjectionRow[];
   annualTotal: {
     productGroups: Record<string, CellMetric>;
     totalQuantity: number;
     totalValue: number;
-    featuredProductGroupsTotal?: CellMetric;
   };
+}
+
+export interface EligibleProjectionParty {
+  id: string;
+  name: string;
+  city: string;
+  state: string;
+  partyType: string;
+  gstNo?: string;
+  isAdded: boolean;
 }
 
 export interface SelectedPlannerCellInfo {

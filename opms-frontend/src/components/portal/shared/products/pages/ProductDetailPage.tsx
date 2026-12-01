@@ -45,6 +45,10 @@ import { resolvePortalPresentation } from "@/components/portal/shared/shell/port
 import { ProductDetailModal } from "../modals/ProductDetailModal";
 import { ProductKitItemsMapping } from "../components/ProductKitItemsMapping";
 import { productRefLabel } from "@/components/portal/shared/lib/productRefLabel";
+import {
+  RichTextDisplay,
+  isNonEmptyRichText,
+} from "@/components/portal/shared/ui/editor/RichTextDisplay";
 
 export type ProductDetailPageProps = {
   id: string;
@@ -344,8 +348,17 @@ export default function ProductDetailPage({ id, portalHome }: ProductDetailPageP
               {/* Description */}
               <div className="space-y-1 md:col-span-2">
                 <label className={labelClass}>Description</label>
-                <div className="text-sm text-slate-700 dark:text-slate-350 bg-slate-50 dark:bg-slate-950/40 border border-slate-100 dark:border-white/5 rounded-xl p-4 mt-1 leading-relaxed">
-                  {p.description || "No catalog description available."}
+                <div className="bg-slate-50 dark:bg-slate-950/40 border border-slate-100 dark:border-white/5 rounded-xl p-4 mt-1">
+                  {isNonEmptyRichText(p.description) ? (
+                    <RichTextDisplay
+                      content={p.description}
+                      className="text-slate-700 dark:text-slate-200"
+                    />
+                  ) : (
+                    <p className="text-sm text-slate-500 dark:text-slate-400 italic">
+                      No catalog description available.
+                    </p>
+                  )}
                 </div>
               </div>
             </div>

@@ -2550,6 +2550,8 @@ function registerModels() {
       mongoose.models.PartyProjection || require('../models/PartyProjection').PartyProjection,
     RepProjection:
       mongoose.models.RepProjection || require('../models/RepProjection').RepProjection,
+    ProjectionConfig:
+      mongoose.models.ProjectionConfig || require('../models/ProjectionConfig').ProjectionConfig,
     CompanyInfo:
       mongoose.models.CompanyInfo ||
       mongoose.model(

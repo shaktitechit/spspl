@@ -8,8 +8,11 @@ const {
   parseFinancialYear,
   getMonthKeyFromDate,
 } = require('../shared/financialYear.util');
-const { getAvailableProductGroups } = require('../partyProjection/partyProjection.service');
-const { getActiveSalesReps } = require('../repProjections/repProjections.service');
+const {
+  getProjectionMode,
+  getTrackedProductGroups,
+} = require('../shared/projectionConfig.helper');
+const { getTrackedSalesReps } = require('../repProjections/repProjections.service');
 
 function createZeroMetric(projQty = 0, projVal = 0) {
   return {
@@ -21,50 +24,55 @@ function createZeroMetric(projQty = 0, projVal = 0) {
 }
 
 /**
- * Aggregates actual sales rep achievements vs projections for given financial year
+ * Aggregates actual sales rep achievements vs projections for given financial year.
+ * Only explicitly added users (active RepProjection docs) and explicitly added
+ * Product Groups (ProjectionConfig.product_group_ids for scope 'rep') are included.
  */
 async function getRepPerformanceReport(query = {}) {
-  const { Order, RepProjection, Product } = getModels();
+  const { Order, Product } = getModels();
   const { financialYear, startDate, endDate } = parseFinancialYear(
     query.financial_year || query.financialYear
   );
   const activeMonthKey = query.active_month || query.activeMonth || 'all';
-  const productGroups = await getAvailableProductGroups();
-  const salesReps = await getActiveSalesReps(query.search);
+  const [productGroups, projectionMode, salesReps] = await Promise.all([
+    getTrackedProductGroups(financialYear, 'rep'),
+    getProjectionMode(financialYear, 'rep'),
+    getTrackedSalesReps(financialYear, query.search),
+  ]);
   const repIds = salesReps.map((r) => r._id);
 
-  // Pre-load product mapping
-  const allProducts = await Product.find({ deletedAt: null })
-    .select('_id product_name product_group')
-    .lean();
   const productToGroupMap = new Map();
-  allProducts.forEach((p) => {
-    productToGroupMap.set(String(p._id), p.product_group);
-  });
+  let orders = [];
 
-  // Query actual orders within FY
-  const orders = await Order.find({
-    deletedAt: null,
-    status: { $nin: ['draft', 'cancelled'] },
-    order_date: { $gte: startDate, $lte: endDate },
-    $or: [
-      { assigned_sales_user: { $in: repIds } },
-      { created_by: { $in: repIds } },
-    ],
-  })
-    .select('order_no order_date assigned_sales_user created_by order_items grand_total')
-    .lean();
+  if (repIds.length > 0) {
+    const [allProducts, fetchedOrders] = await Promise.all([
+      Product.find({ deletedAt: null })
+        .select('_id product_name product_group')
+        .lean(),
+      Order.find({
+        deletedAt: null,
+        status: { $nin: ['draft', 'cancelled'] },
+        order_date: { $gte: startDate, $lte: endDate },
+        $or: [
+          { assigned_sales_user: { $in: repIds } },
+          { created_by: { $in: repIds } },
+        ],
+      })
+        .select('order_no order_date assigned_sales_user created_by order_items grand_total')
+        .lean(),
+    ]);
 
-  // Query projections for these sales reps in this FY
-  const projections = await RepProjection.find({
-    financial_year: financialYear,
-    sales_person: { $in: repIds },
-    deletedAt: null,
-  }).lean();
+    allProducts.forEach((p) => {
+      productToGroupMap.set(String(p._id), p.product_group);
+    });
+    orders = fetchedOrders;
+  }
 
   const projectionMap = new Map();
-  projections.forEach((p) => {
-    projectionMap.set(String(p.sales_person), p);
+  salesReps.forEach((r) => {
+    if (r.projectionDoc) {
+      projectionMap.set(String(r._id), r.projectionDoc);
+    }
   });
 
   // Aggregate orders by rep
@@ -146,101 +154,77 @@ async function getRepPerformanceReport(query = {}) {
     });
   });
 
-  // Attach projections to each rep row
+  // Attach projections (summed over tracked product groups only) to each rep row
   const rows = salesReps.map((r) => {
     const rId = String(r._id);
     const repData = repOrdersMap.get(rId);
     const projDoc = projectionMap.get(rId);
 
-    // Merge monthly projections
+    let repProjectedTotalQty = 0;
+    let repProjectedTotalVal = 0;
+
     FINANCIAL_MONTHS.forEach((m) => {
       const projMonth = projDoc?.months?.find((pm) => pm.month_key === m.key);
-      if (repData.monthly[m.key]) {
-        repData.monthly[m.key].projectedQuantity = projMonth?.total_quantity || 0;
-        repData.monthly[m.key].projectedValue = projMonth?.total_value || 0;
-      }
+      let monthProjQty = 0;
+      let monthProjVal = 0;
 
       productGroups.forEach((pg) => {
         const projPg = projMonth?.product_groups?.find(
           (p) => String(p.product_group_id) === String(pg.id)
         );
+        const pq = projPg?.quantity || 0;
+        const pv = projPg?.value || 0;
+
         if (repData.monthlyProductGroups[m.key]?.[pg.id]) {
-          repData.monthlyProductGroups[m.key][pg.id].projectedQuantity = projPg?.quantity || 0;
-          repData.monthlyProductGroups[m.key][pg.id].projectedValue = projPg?.value || 0;
+          repData.monthlyProductGroups[m.key][pg.id].projectedQuantity = pq;
+          repData.monthlyProductGroups[m.key][pg.id].projectedValue = pv;
         }
+        if (repData.productGroups[pg.id]) {
+          repData.productGroups[pg.id].projectedQuantity += pq;
+          repData.productGroups[pg.id].projectedValue += pv;
+        }
+        monthProjQty += pq;
+        monthProjVal += pv;
       });
-    });
 
-    // Merge annual product group projections
-    productGroups.forEach((pg) => {
-      const projAnnualPg = projDoc?.annual_total?.product_groups?.find(
-        (p) => String(p.product_group_id) === String(pg.id)
-      );
-      if (repData.productGroups[pg.id]) {
-        repData.productGroups[pg.id].projectedQuantity = projAnnualPg?.quantity || 0;
-        repData.productGroups[pg.id].projectedValue = projAnnualPg?.value || 0;
+      if (repData.monthly[m.key]) {
+        repData.monthly[m.key].projectedQuantity = monthProjQty;
+        repData.monthly[m.key].projectedValue = monthProjVal;
       }
-    });
 
-    const featuredPgs = productGroups.filter((pg) => pg.isFeatured);
-    let featuredQty = 0;
-    let featuredVal = 0;
-    let featuredProjQty = 0;
-    let featuredProjVal = 0;
-
-    featuredPgs.forEach((pg) => {
-      featuredQty += repData.productGroups[pg.id]?.quantity || 0;
-      featuredVal += repData.productGroups[pg.id]?.value || 0;
-      featuredProjQty += repData.productGroups[pg.id]?.projectedQuantity || 0;
-      featuredProjVal += repData.productGroups[pg.id]?.projectedValue || 0;
+      repProjectedTotalQty += monthProjQty;
+      repProjectedTotalVal += monthProjVal;
     });
 
     return {
       repId: rId,
       repName: r.name,
+      email: r.email || '',
+      department: r.department || '',
       monthly: repData.monthly,
       productGroups: repData.productGroups,
       monthlyProductGroups: repData.monthlyProductGroups,
       totalQuantity: repData.totalQuantity,
       totalValue: repData.totalValue,
-      projectedTotalQuantity: projDoc?.annual_total?.total_quantity || 0,
-      projectedTotalValue: projDoc?.annual_total?.total_value || 0,
-      featuredProductGroupsTotal: {
-        quantity: featuredQty,
-        value: featuredVal,
-        projectedQuantity: featuredProjQty,
-        projectedValue: featuredProjVal,
-      },
+      projectedTotalQuantity: repProjectedTotalQty,
+      projectedTotalValue: repProjectedTotalVal,
     };
   });
 
-  // Calculate Grand Totals and Featured Summaries
-  const featuredPgs = productGroups.filter((pg) => pg.isFeatured);
   let grandTotalQty = 0;
   let grandTotalVal = 0;
   let grandProjTotalQty = 0;
   let grandProjTotalVal = 0;
-
-  let featuredPgsTotalQty = 0;
-  let featuredPgsTotalVal = 0;
-  let featuredPgsTotalProjQty = 0;
-  let featuredPgsTotalProjVal = 0;
 
   rows.forEach((r) => {
     grandTotalQty += r.totalQuantity;
     grandTotalVal += r.totalValue;
     grandProjTotalQty += r.projectedTotalQuantity || 0;
     grandProjTotalVal += r.projectedTotalValue || 0;
-
-    featuredPgsTotalQty += r.featuredProductGroupsTotal?.quantity || 0;
-    featuredPgsTotalVal += r.featuredProductGroupsTotal?.value || 0;
-    featuredPgsTotalProjQty += r.featuredProductGroupsTotal?.projectedQuantity || 0;
-    featuredPgsTotalProjVal += r.featuredProductGroupsTotal?.projectedValue || 0;
   });
 
   const summary = {
     totalReps: rows.length,
-    featuredProductGroupsCount: featuredPgs.length,
     totalProductGroupsCount: productGroups.length,
     grandTotal: {
       quantity: grandTotalQty,
@@ -248,16 +232,11 @@ async function getRepPerformanceReport(query = {}) {
       projectedQuantity: grandProjTotalQty,
       projectedValue: grandProjTotalVal,
     },
-    featuredProductGroupsTotal: {
-      quantity: featuredPgsTotalQty,
-      value: featuredPgsTotalVal,
-      projectedQuantity: featuredPgsTotalProjQty,
-      projectedValue: featuredPgsTotalProjVal,
-    },
   };
 
   return {
     financialYear,
+    projectionMode,
     activeMonthKey,
     months: FINANCIAL_MONTHS,
     productGroups,

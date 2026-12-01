@@ -6,6 +6,7 @@ const mongoose = require('mongoose');
 const { getModels } = require('../../data/mongoRegistry');
 const { toPlain } = require('../../utils/mongoJson');
 const { ApiError } = require('../../utils/ApiError');
+const { sanitizeRichHtml } = require('../../utils/sanitizeRichHtml');
 const { softDeleteActiveById, restoreSoftDeletedById, listDeletedLean } = require('../../utils/mongoSoftDelete');
 const activityService = require('../activity/activity.service');
 const { isObjectId, findProductsLean } = require('./productRefs');
@@ -298,7 +299,7 @@ function sanitizePatch(patch) {
         out[k] = '';
         continue;
       }
-      out[k] = typeof v === 'string' ? v.trim() : String(v).trim();
+      out[k] = sanitizeRichHtml(v);
       continue;
     }
 
@@ -573,7 +574,7 @@ async function create(body, user) {
     is_featured: body.is_featured === true,
   };
 
-  const desc = body.description != null ? String(body.description).trim() : '';
+  const desc = body.description != null ? sanitizeRichHtml(body.description) : '';
   if (desc) payload.description = desc;
 
   const mrp = body.mrp;
@@ -731,8 +732,9 @@ async function bulkCreate(items, user) {
       is_featured: item.is_featured === true,
     };
 
-    if (item.description != null && String(item.description).trim()) {
-      payload.description = String(item.description).trim();
+    if (item.description != null) {
+      const cleanDesc = sanitizeRichHtml(item.description);
+      if (cleanDesc) payload.description = cleanDesc;
     }
     if (item.mrp != null && item.mrp !== '') payload.mrp = Number(item.mrp);
     if (item.warranty_months != null && item.warranty_months !== '') payload.warranty_months = Math.floor(Number(item.warranty_months));
@@ -893,7 +895,10 @@ async function syncFromGoogleSheet(row) {
   if (gstPercent !== undefined && Number.isFinite(gstPercent) && gstPercent >= 0 && gstPercent <= 100) payload.gst_percent = gstPercent;
   if (warrantyMonths !== undefined && Number.isFinite(warrantyMonths) && warrantyMonths >= 0) payload.warranty_months = warrantyMonths;
 
-  if (row.description || row.desc) payload.description = String(row.description || row.desc).trim();
+  if (row.description || row.desc) {
+    const cleanDesc = sanitizeRichHtml(row.description || row.desc);
+    if (cleanDesc) payload.description = cleanDesc;
+  }
 
   if (row.tags) {
     payload.tags = Array.isArray(row.tags)

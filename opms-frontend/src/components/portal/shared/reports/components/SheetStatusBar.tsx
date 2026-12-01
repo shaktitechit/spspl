@@ -2,12 +2,16 @@
 
 import React from "react";
 import { CheckCircle2, Table, Info } from "lucide-react";
-import type { SelectedCellInfo } from "../types/projectionsAchievements.types";
+import type {
+  ProjectionMode,
+  SelectedCellInfo,
+} from "../types/projectionsAchievements.types";
 import { formatINR } from "./SheetCell";
 
 interface SheetStatusBarProps {
   totalParties: number;
   totalSalesLines: number;
+  projectionMode: ProjectionMode;
   selectedCell: SelectedCellInfo | null;
   onClearSelection: () => void;
 }
@@ -15,6 +19,7 @@ interface SheetStatusBarProps {
 export function SheetStatusBar({
   totalParties,
   totalSalesLines,
+  projectionMode,
   selectedCell,
   onClearSelection,
 }: SheetStatusBarProps) {
@@ -49,17 +54,52 @@ export function SheetStatusBar({
           <span className="text-border">|</span>
 
           <div className="flex items-center gap-2 font-bold text-slate-800 dark:text-slate-200">
-            <span>Qty: {selectedCell.metric.quantity.toLocaleString("en-IN")}</span>
-            <span className="text-muted">•</span>
-            <span>Value: {formatINR(selectedCell.metric.value)}</span>
-            {selectedCell.metric.projectedValue ? (
+            {projectionMode === "value" ? (
               <>
-                <span className="text-muted">•</span>
-                <span className="text-muted text-[10px] font-normal">
-                  (Target: {formatINR(selectedCell.metric.projectedValue)})
+                <span
+                  className={
+                    selectedCell.metric.projectedValue && selectedCell.metric.projectedValue > 0
+                      ? selectedCell.metric.value >= selectedCell.metric.projectedValue
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : "text-rose-600 dark:text-rose-400"
+                      : undefined
+                  }
+                >
+                  Value: {formatINR(selectedCell.metric.value)}
                 </span>
+                {selectedCell.metric.projectedValue ? (
+                  <>
+                    <span className="text-muted">•</span>
+                    <span className="text-muted text-[10px] font-normal">
+                      (Target: {formatINR(selectedCell.metric.projectedValue)})
+                    </span>
+                  </>
+                ) : null}
               </>
-            ) : null}
+            ) : (
+              <>
+                <span
+                  className={
+                    selectedCell.metric.projectedQuantity &&
+                    selectedCell.metric.projectedQuantity > 0
+                      ? selectedCell.metric.quantity >= selectedCell.metric.projectedQuantity
+                        ? "text-emerald-600 dark:text-emerald-400"
+                        : "text-rose-600 dark:text-rose-400"
+                      : undefined
+                  }
+                >
+                  Qty: {selectedCell.metric.quantity.toLocaleString("en-IN")}
+                </span>
+                {selectedCell.metric.projectedQuantity ? (
+                  <>
+                    <span className="text-muted">•</span>
+                    <span className="text-muted text-[10px] font-normal">
+                      (Target: {selectedCell.metric.projectedQuantity.toLocaleString("en-IN")})
+                    </span>
+                  </>
+                ) : null}
+              </>
+            )}
           </div>
 
           <button

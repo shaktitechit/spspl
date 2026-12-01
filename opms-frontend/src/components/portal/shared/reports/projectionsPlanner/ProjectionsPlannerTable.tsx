@@ -1,9 +1,18 @@
 "use client";
 
 import React, { useMemo } from "react";
+import {
+  Edit3,
+  Check,
+  X,
+  Loader2,
+  Trash2,
+  Building2,
+  Plus,
+} from "lucide-react";
 import type {
   ProductGroupColumn,
-  MetricViewMode,
+  ProjectionMode,
   GridDensity,
   CellMetric,
 } from "../types/projectionsAchievements.types";
@@ -12,36 +21,134 @@ import type {
   SelectedPlannerCellInfo,
 } from "../types/projectionsPlanner.types";
 import { ProjectionsPlannerCell } from "./ProjectionsPlannerCell";
-import { formatINR } from "../components/SheetCell";
 
 interface ProjectionsPlannerTableProps {
   matrices: Party3DProjectionMatrix[];
   productGroups: readonly ProductGroupColumn[];
-  viewMode: MetricViewMode;
+  projectionMode: ProjectionMode;
   density: GridDensity;
-  isEditMode: boolean;
+  editingPartyId: string | null;
+  draftValues: Record<string, Record<string, number>>;
+  dirtyCellKeys: Set<string>;
+  isSavingBlock: boolean;
+  removingPartyId?: string | null;
+  removingPgId?: string | null;
+  financialYear?: string;
+  hasActiveFilters?: boolean;
   selectedCell: SelectedPlannerCellInfo | null;
   onSelectCell: (info: SelectedPlannerCellInfo) => void;
-  onUpdateMetric: (
-    partyId: string,
-    monthKey: string,
-    productGroupId: string,
-    newQty: number,
-    newValue: number,
-  ) => void;
+  onStartEditBlock: (partyMat: Party3DProjectionMatrix) => void;
+  onDraftCellChange: (monthKey: string, productGroupId: string, newAmount: number) => void;
+  onSaveBlock: () => void;
+  onCancelEditBlock: () => void;
+  onRemoveParty?: (partyMat: Party3DProjectionMatrix) => void;
+  onRemoveProductGroup?: (pg: ProductGroupColumn) => void;
+  onOpenAddParties?: () => void;
+  onOpenAddProductGroups?: () => void;
 }
 
 export function ProjectionsPlannerTable({
   matrices,
   productGroups,
-  viewMode,
+  projectionMode,
   density,
-  isEditMode,
+  editingPartyId,
+  draftValues,
+  dirtyCellKeys,
+  isSavingBlock,
+  removingPartyId = null,
+  removingPgId = null,
+  financialYear,
+  hasActiveFilters = false,
   selectedCell,
   onSelectCell,
-  onUpdateMetric,
+  onStartEditBlock,
+  onDraftCellChange,
+  onSaveBlock,
+  onCancelEditBlock,
+  onRemoveParty,
+  onRemoveProductGroup,
+  onOpenAddParties,
+  onOpenAddProductGroups,
 }: ProjectionsPlannerTableProps) {
   const isCompact = density === "compact";
+
+  // Overlay active block draft onto saved matrices for accurate live totals
+  const effectiveMatrices = useMemo(() => {
+    if (!editingPartyId) return matrices;
+
+    return matrices.map((mat) => {
+      if (mat.partyId !== editingPartyId) return mat;
+
+      const pgDeltas: Record<string, number> = {};
+      let annualDelta = 0;
+
+      const updatedMonths = mat.months.map((mRow) => {
+        const monthDraft = draftValues[mRow.monthKey];
+        if (!monthDraft) return mRow;
+
+        let monthDelta = 0;
+        const updatedPgs: Record<string, CellMetric> = { ...mRow.productGroups };
+
+        Object.entries(monthDraft).forEach(([pgId, draftAmount]) => {
+          const existing = mRow.productGroups[pgId] || { quantity: 0, value: 0 };
+          const savedAmount =
+            projectionMode === "value" ? existing.value : existing.quantity;
+          const delta = draftAmount - savedAmount;
+          monthDelta += delta;
+          pgDeltas[pgId] = (pgDeltas[pgId] || 0) + delta;
+
+          updatedPgs[pgId] =
+            projectionMode === "value"
+              ? { ...existing, value: draftAmount }
+              : { ...existing, quantity: draftAmount };
+        });
+
+        annualDelta += monthDelta;
+
+        return {
+          ...mRow,
+          productGroups: updatedPgs,
+          totalQuantity:
+            projectionMode === "quantity"
+              ? mRow.totalQuantity + monthDelta
+              : mRow.totalQuantity,
+          totalValue:
+            projectionMode === "value"
+              ? mRow.totalValue + monthDelta
+              : mRow.totalValue,
+        };
+      });
+
+      const updatedAnnualPgs: Record<string, CellMetric> = {
+        ...mat.annualTotal.productGroups,
+      };
+      Object.entries(pgDeltas).forEach(([pgId, delta]) => {
+        const existing = updatedAnnualPgs[pgId] || { quantity: 0, value: 0 };
+        updatedAnnualPgs[pgId] =
+          projectionMode === "value"
+            ? { ...existing, value: existing.value + delta }
+            : { ...existing, quantity: existing.quantity + delta };
+      });
+
+      return {
+        ...mat,
+        months: updatedMonths,
+        annualTotal: {
+          ...mat.annualTotal,
+          productGroups: updatedAnnualPgs,
+          totalQuantity:
+            projectionMode === "quantity"
+              ? mat.annualTotal.totalQuantity + annualDelta
+              : mat.annualTotal.totalQuantity,
+          totalValue:
+            projectionMode === "value"
+              ? mat.annualTotal.totalValue + annualDelta
+              : mat.annualTotal.totalValue,
+        },
+      };
+    });
+  }, [matrices, editingPartyId, draftValues, projectionMode]);
 
   // Compute Grand Totals across all parties for each Product Group and Month
   const grandTotal = useMemo(() => {
@@ -53,7 +160,7 @@ export function ProjectionsPlannerTable({
       pgGrand[pg.id] = { quantity: 0, value: 0 };
     });
 
-    matrices.forEach((mat) => {
+    effectiveMatrices.forEach((mat) => {
       productGroups.forEach((pg) => {
         const met = mat.annualTotal.productGroups[pg.id];
         if (met) {
@@ -70,22 +177,18 @@ export function ProjectionsPlannerTable({
       totalQuantity: totalQty,
       totalValue: totalVal,
     };
-  }, [matrices, productGroups]);
+  }, [effectiveMatrices, productGroups]);
 
-  // Width classes
-  const colPartyWidth = "w-[210px] min-w-[210px] max-w-[210px]";
+  // Width classes (aligned with SheetTable for full Product Group names)
+  const colPartyWidth = "w-[220px] min-w-[220px] max-w-[220px]";
   const colCityWidth = "w-[110px] min-w-[110px] max-w-[110px]";
   const colMonthWidth = "w-[120px] min-w-[120px] max-w-[120px]";
-  const colDataWidth = isEditMode
-    ? isCompact
-      ? "w-[150px] min-w-[150px]"
-      : "w-[165px] min-w-[165px]"
-    : isCompact
-      ? "w-[115px] min-w-[115px]"
-      : "w-[130px] min-w-[130px]";
+  const colPgWidth = isCompact
+    ? "w-[155px] min-w-[155px]"
+    : "w-[175px] min-w-[175px]";
   const colTotalWidth = isCompact
-    ? "w-[125px] min-w-[125px]"
-    : "w-[145px] min-w-[145px]";
+    ? "w-[130px] min-w-[130px]"
+    : "w-[150px] min-w-[150px]";
 
   const isCellSelected = (
     partyId: string,
@@ -110,17 +213,32 @@ export function ProjectionsPlannerTable({
               colSpan={3}
               className="sticky left-0 z-40 border-r border-border bg-slate-200/90 px-3 py-1.5 text-center dark:bg-slate-800/90"
             >
-              Account &amp; Month (3D Mapping Rows)
+              Account &amp; Month (Block-Wise Edit)
             </th>
             <th
-              colSpan={productGroups.length}
+              colSpan={Math.max(1, productGroups.length)}
               className="border-r border-border bg-purple-100/70 dark:bg-purple-950/40 px-3 py-1.5 text-center text-purple-800 dark:text-purple-200"
             >
               <div className="flex items-center justify-center gap-2">
-                <span>Product Groups Projection Columns (12 Month Lines / Boxes Per Group)</span>
-                {isEditMode && (
-                  <span className="rounded bg-emerald-500 px-1.5 py-0.2 text-[9px] font-bold text-white uppercase tracking-wider">
-                    Edit Mode Active
+                <span>
+                  Product Groups Projection Columns (
+                  {projectionMode === "value" ? "Value in ₹" : "Quantity"})
+                </span>
+                {onOpenAddProductGroups && (
+                  <button
+                    type="button"
+                    disabled={Boolean(editingPartyId) || isSavingBlock}
+                    onClick={onOpenAddProductGroups}
+                    className="inline-flex items-center gap-1 rounded bg-purple-600/15 hover:bg-purple-600 hover:text-white px-1.5 py-0.5 text-[10px] font-bold text-purple-800 dark:text-purple-200 transition disabled:opacity-50"
+                    title="Add product group columns horizontally"
+                  >
+                    <Plus className="size-3" />
+                    <span>Add PG</span>
+                  </button>
+                )}
+                {editingPartyId && (
+                  <span className="rounded bg-emerald-600 px-1.5 py-0.5 text-[9px] font-bold text-white uppercase tracking-wider">
+                    Editing 1 Block
                   </span>
                 )}
               </div>
@@ -146,7 +264,7 @@ export function ProjectionsPlannerTable({
             {/* Frozen Col 2: City */}
             <th
               scope="col"
-              className={`sticky left-[210px] z-40 border-r border-border bg-slate-100 dark:bg-slate-900 px-3 py-2 ${colCityWidth}`}
+              className={`sticky left-[220px] z-40 border-r border-border bg-slate-100 dark:bg-slate-900 px-3 py-2 ${colCityWidth}`}
             >
               2. City
             </th>
@@ -154,31 +272,67 @@ export function ProjectionsPlannerTable({
             {/* Frozen Col 3: Month */}
             <th
               scope="col"
-              className={`sticky left-[320px] z-40 border-r-2 border-border/90 bg-slate-100 dark:bg-slate-900 px-3 py-2 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.12)] ${colMonthWidth}`}
+              className={`sticky left-[330px] z-40 border-r-2 border-border/90 bg-slate-100 dark:bg-slate-900 px-3 py-2 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.12)] ${colMonthWidth}`}
             >
               3. Month (12 Lines)
             </th>
 
-            {/* Product Groups Columns */}
-            {productGroups.map((pg) => (
+            {/* Product Groups Columns - FULL NAME MULTI-LINE HEADER */}
+            {productGroups.length === 0 ? (
               <th
-                key={pg.id}
                 scope="col"
-                className={`border-r border-border/80 px-2 py-2 text-center bg-purple-50/40 dark:bg-purple-950/20 ${colDataWidth}`}
-                title={`${pg.label}${pg.isFeatured ? " - Featured Group" : ""}`}
+                className="border-r border-border/80 bg-purple-50/40 dark:bg-purple-950/20 px-3 py-2 text-center min-w-[220px]"
               >
-                <div className="flex items-center justify-center gap-1">
-                  <span className="truncate block font-semibold text-purple-950 dark:text-purple-200">
-                    {pg.shortLabel || pg.label}
-                  </span>
-                  {pg.isFeatured && (
-                    <span className="text-[10px] text-amber-500 font-bold shrink-0" title="Featured Product Group">
-                      ⭐
-                    </span>
+                <div className="flex items-center justify-center gap-2 text-xs text-muted font-medium">
+                  <span>No Product Groups added</span>
+                  {onOpenAddProductGroups && (
+                    <button
+                      type="button"
+                      onClick={onOpenAddProductGroups}
+                      className="inline-flex items-center gap-1 rounded bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary hover:bg-primary hover:text-white transition"
+                    >
+                      <Plus className="size-3" />
+                      <span>Add</span>
+                    </button>
                   )}
                 </div>
               </th>
-            ))}
+            ) : (
+              productGroups.map((pg) => (
+                <th
+                  key={pg.id}
+                  scope="col"
+                  className={`group border-r border-border/80 bg-purple-50/60 dark:bg-purple-950/30 text-purple-950 dark:text-purple-200 px-2.5 py-2 text-center transition-colors ${colPgWidth}`}
+                  title={pg.label}
+                >
+                  <div className="flex items-center justify-between gap-1 w-full">
+                    <span className="flex-1 whitespace-normal break-words leading-tight text-center font-medium text-xs">
+                      {pg.label}
+                    </span>
+                    {onRemoveProductGroup && (
+                      <button
+                        type="button"
+                        disabled={
+                          Boolean(editingPartyId) ||
+                          isSavingBlock ||
+                          Boolean(removingPgId)
+                        }
+                        onClick={() => onRemoveProductGroup(pg)}
+                        className="shrink-0 rounded p-0.5 text-muted opacity-60 transition hover:bg-rose-100 hover:text-rose-600 hover:opacity-100 dark:hover:bg-rose-950/60 dark:hover:text-rose-400 group-hover:opacity-100 disabled:opacity-30"
+                        title={`Remove "${pg.label}" column from Party Projections`}
+                        aria-label={`Remove ${pg.label}`}
+                      >
+                        {removingPgId === pg.id ? (
+                          <Loader2 className="size-3 animate-spin text-rose-500" />
+                        ) : (
+                          <X className="size-3" />
+                        )}
+                      </button>
+                    )}
+                  </div>
+                </th>
+              ))
+            )}
 
             {/* Monthly Total Across All Groups */}
             <th
@@ -192,26 +346,55 @@ export function ProjectionsPlannerTable({
 
         {/* Table Body: Each Party has 12 Months + 1 Party Subtotal Row = 13 Rows */}
         <tbody className="divide-y divide-border/60">
-          {matrices.length === 0 ? (
+          {effectiveMatrices.length === 0 ? (
             <tr>
               <td
-                colSpan={3 + productGroups.length + 1}
+                colSpan={3 + Math.max(1, productGroups.length) + 1}
                 className="py-12 text-center text-muted"
               >
-                No party projections found.
+                {hasActiveFilters ? (
+                  <span>No added parties match your filter.</span>
+                ) : (
+                  <div className="flex flex-col items-center justify-center gap-3">
+                    <div className="space-y-1">
+                      <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
+                        No parties added for{" "}
+                        {financialYear ? `FY ${financialYear}` : "this Financial Year"}{" "}
+                        yet
+                      </p>
+                      <p className="text-xs text-muted">
+                        Add parties here to set their monthly projections and show
+                        their reports in Party Performance.
+                      </p>
+                    </div>
+                    {onOpenAddParties && (
+                      <button
+                        type="button"
+                        onClick={onOpenAddParties}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3.5 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-primary/90"
+                      >
+                        <Building2 className="size-3.5" />
+                        <span>Add Parties</span>
+                      </button>
+                    )}
+                  </div>
+                )}
               </td>
             </tr>
           ) : (
-            matrices.map((partyMat, pIdx) => {
-              const totalLines = partyMat.months.length + 1; // 12 months + 1 Party Total
+            effectiveMatrices.map((partyMat, pIdx) => {
+              const totalLines = partyMat.months.length + 1;
+              const isBlockEditing = editingPartyId === partyMat.partyId;
               const isEven = pIdx % 2 === 0;
-              const partyBg = isEven
-                ? "bg-card hover:bg-slate-50/50 dark:hover:bg-slate-800/20"
-                : "bg-surface-muted/30 hover:bg-slate-50/50 dark:hover:bg-slate-800/20";
+              const partyBg = isBlockEditing
+                ? "bg-primary/5 dark:bg-primary/10"
+                : isEven
+                  ? "bg-card hover:bg-slate-50/50 dark:hover:bg-slate-800/20"
+                  : "bg-surface-muted/30 hover:bg-slate-50/50 dark:hover:bg-slate-800/20";
 
               return (
                 <React.Fragment key={partyMat.partyId}>
-                  {/* 12 Month Lines / Boxes for this Party */}
+                  {/* 12 Month Lines for this Party */}
                   {partyMat.months.map((mRow, mIdx) => {
                     const isFirst = mIdx === 0;
 
@@ -220,29 +403,111 @@ export function ProjectionsPlannerTable({
                         key={`${partyMat.partyId}-${mRow.monthKey}`}
                         className={`transition-colors ${partyBg}`}
                       >
-                        {/* Column 1: Party Name (RowSpan = 13) */}
+                        {/* Column 1: Party Name + Block Edit/Update Controls (RowSpan = 13) */}
                         {isFirst && (
                           <td
                             rowSpan={totalLines}
-                            className={`sticky left-0 z-20 border-r border-b-2 border-border bg-card dark:bg-card px-3 py-2 font-semibold text-slate-900 dark:text-slate-100 align-top ${colPartyWidth}`}
+                            className={`sticky left-0 z-20 border-r border-b-2 border-border px-3 py-2 font-semibold text-slate-900 dark:text-slate-100 align-top ${colPartyWidth} ${
+                              isBlockEditing
+                                ? "bg-emerald-50/90 dark:bg-emerald-950/40 border-l-4 border-l-emerald-600"
+                                : "bg-card dark:bg-card"
+                            }`}
                           >
-                            <div className="flex flex-col gap-0.5">
-                              <div className="flex items-start gap-1">
-                                <span className="line-clamp-2" title={partyMat.partyName}>
+                            <div className="sticky top-[78px] flex flex-col gap-2">
+                              <div className="flex flex-col gap-0.5">
+                                <span
+                                  className="line-clamp-2"
+                                  title={partyMat.partyName}
+                                >
                                   {partyMat.partyName}
                                 </span>
-                                {partyMat.isFeatured && (
-                                  <span
-                                    className="inline-flex items-center px-1 py-0.2 rounded text-[9px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300 border border-amber-300 dark:border-amber-700 shadow-2xs shrink-0"
-                                    title="Featured Party"
-                                  >
-                                    ⭐
-                                  </span>
-                                )}
+                                <span className="text-[10px] text-muted font-normal">
+                                  12 Months Projection Plan
+                                </span>
                               </div>
-                              <span className="text-[10px] text-muted font-normal">
-                                12 Months Projection Plan
-                              </span>
+
+                              {/* Block-wise Edit / Update / Cancel Controls */}
+                              {isBlockEditing ? (
+                                <div className="flex flex-col gap-1.5 pt-1 border-t border-emerald-200 dark:border-emerald-800">
+                                  <div className="flex items-center justify-between text-[10px]">
+                                    <span className="rounded bg-emerald-600/15 px-1.5 py-0.5 font-bold text-emerald-700 dark:text-emerald-300 uppercase">
+                                      Editing
+                                    </span>
+                                    {dirtyCellKeys.size > 0 && (
+                                      <span className="font-mono text-amber-700 dark:text-amber-400 font-semibold">
+                                        {dirtyCellKeys.size} modified
+                                      </span>
+                                    )}
+                                  </div>
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      disabled={isSavingBlock || dirtyCellKeys.size === 0}
+                                      onClick={onSaveBlock}
+                                      className="flex flex-1 items-center justify-center gap-1 rounded-md bg-emerald-600 px-2 py-1 text-[11px] font-semibold text-white shadow-2xs transition hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed"
+                                    >
+                                      {isSavingBlock ? (
+                                        <>
+                                          <Loader2 className="size-3 animate-spin" />
+                                          <span>Saving...</span>
+                                        </>
+                                      ) : (
+                                        <>
+                                          <Check className="size-3" />
+                                          <span>Update</span>
+                                        </>
+                                      )}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={isSavingBlock}
+                                      onClick={onCancelEditBlock}
+                                      className="flex items-center justify-center gap-1 rounded-md border border-border bg-card px-2 py-1 text-[11px] font-medium text-slate-700 dark:text-slate-300 transition hover:bg-surface-muted disabled:opacity-50"
+                                      title="Discard changes"
+                                    >
+                                      <X className="size-3" />
+                                      <span>Cancel</span>
+                                    </button>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="flex items-center gap-1.5 pt-1">
+                                  <button
+                                    type="button"
+                                    disabled={
+                                      isSavingBlock ||
+                                      Boolean(removingPartyId) ||
+                                      productGroups.length === 0
+                                    }
+                                    onClick={() => onStartEditBlock(partyMat)}
+                                    className="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary-muted/70 px-2 py-1 text-[11px] font-semibold text-primary transition hover:bg-primary hover:text-white disabled:opacity-50 disabled:cursor-not-allowed"
+                                    title={
+                                      productGroups.length === 0
+                                        ? "Add at least one Product Group column first"
+                                        : `Edit 12-month projections for ${partyMat.partyName}`
+                                    }
+                                  >
+                                    <Edit3 className="size-3" />
+                                    <span>Edit Block</span>
+                                  </button>
+                                  {onRemoveParty && (
+                                    <button
+                                      type="button"
+                                      disabled={isSavingBlock || Boolean(removingPartyId)}
+                                      onClick={() => onRemoveParty(partyMat)}
+                                      className="inline-flex items-center justify-center rounded-md border border-border bg-card p-1 text-muted transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 dark:hover:border-rose-800 dark:hover:bg-rose-950/40 dark:hover:text-rose-400 disabled:opacity-50"
+                                      title={`Remove ${partyMat.partyName} from ${financialYear ? `FY ${financialYear}` : "this FY"} projections & performance`}
+                                      aria-label={`Remove ${partyMat.partyName}`}
+                                    >
+                                      {removingPartyId === partyMat.partyId ? (
+                                        <Loader2 className="size-3.5 animate-spin text-rose-500" />
+                                      ) : (
+                                        <Trash2 className="size-3.5" />
+                                      )}
+                                    </button>
+                                  )}
+                                </div>
+                              )}
                             </div>
                           </td>
                         )}
@@ -251,17 +516,25 @@ export function ProjectionsPlannerTable({
                         {isFirst && (
                           <td
                             rowSpan={totalLines}
-                            className={`sticky left-[210px] z-20 border-r border-b-2 border-border bg-card dark:bg-card px-3 py-2 text-muted align-top text-xs ${colCityWidth}`}
+                            className={`sticky left-[220px] z-20 border-r border-b-2 border-border px-3 py-2 text-muted align-top text-xs ${colCityWidth} ${
+                              isBlockEditing
+                                ? "bg-emerald-50/70 dark:bg-emerald-950/30"
+                                : "bg-card dark:bg-card"
+                            }`}
                           >
-                            <span className="truncate block" title={partyMat.city}>
+                            <span className="truncate block sticky top-[78px]" title={partyMat.city}>
                               {partyMat.city}
                             </span>
                           </td>
                         )}
 
-                        {/* Column 3: Month Line (Apr, May, Jun, etc.) */}
+                        {/* Column 3: Month Line */}
                         <td
-                          className={`sticky left-[320px] z-20 border-r-2 border-border/90 bg-card dark:bg-card px-3 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.12)] ${colMonthWidth}`}
+                          className={`sticky left-[330px] z-20 border-r-2 border-border/90 px-3 py-1 text-xs font-medium text-slate-700 dark:text-slate-300 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.12)] ${colMonthWidth} ${
+                            isBlockEditing
+                              ? "bg-emerald-50/60 dark:bg-emerald-950/30"
+                              : "bg-card dark:bg-card"
+                          }`}
                         >
                           <div className="flex items-center justify-between">
                             <span className="font-semibold text-slate-800 dark:text-slate-200">
@@ -273,60 +546,73 @@ export function ProjectionsPlannerTable({
                           </div>
                         </td>
 
-                        {/* Product Group Projection Columns for this Month Line */}
-                        {productGroups.map((pg) => {
-                          const met = mRow.productGroups[pg.id] || { quantity: 0, value: 0 };
-                          const selected = isCellSelected(
-                            partyMat.partyId,
-                            mRow.monthKey,
-                            pg.id,
-                          );
+                        {/* Product Group Projection Columns */}
+                        {productGroups.length === 0 ? (
+                          <td className="border-r border-border/60 px-3 py-1 text-center text-muted text-[11px]">
+                            —
+                          </td>
+                        ) : (
+                          productGroups.map((pg) => {
+                            const met = mRow.productGroups[pg.id] || {
+                              quantity: 0,
+                              value: 0,
+                            };
+                            const selected = isCellSelected(
+                              partyMat.partyId,
+                              mRow.monthKey,
+                              pg.id,
+                            );
+                            const cellKey = `${mRow.monthKey}::${pg.id}`;
+                            const isDirty = isBlockEditing && dirtyCellKeys.has(cellKey);
+                            const draftAmt = isBlockEditing
+                              ? draftValues[mRow.monthKey]?.[pg.id]
+                              : undefined;
 
-                          return (
-                            <td
-                              key={pg.id}
-                              className="border-r border-border/60 p-0"
-                            >
-                              <ProjectionsPlannerCell
-                                metric={met}
-                                viewMode={viewMode}
-                                density={density}
-                                isEditMode={isEditMode}
-                                isSelected={selected}
-                                onUpdateMetric={(newQty, newVal) =>
-                                  onUpdateMetric(
-                                    partyMat.partyId,
-                                    mRow.monthKey,
-                                    pg.id,
-                                    newQty,
-                                    newVal,
-                                  )
-                                }
-                                onClick={() =>
-                                  onSelectCell({
-                                    partyName: partyMat.partyName,
-                                    city: partyMat.city,
-                                    monthLabel: mRow.monthLabel,
-                                    productGroupLabel: pg.label,
-                                    partyId: partyMat.partyId,
-                                    monthKey: mRow.monthKey,
-                                    productGroupId: pg.id,
-                                    metric: met,
-                                  })
-                                }
-                              />
-                            </td>
-                          );
-                        })}
+                            return (
+                              <td
+                                key={pg.id}
+                                className={`border-r border-border/60 p-0 ${colPgWidth}`}
+                              >
+                                <ProjectionsPlannerCell
+                                  metric={met}
+                                  projectionMode={projectionMode}
+                                  density={density}
+                                  isEditing={isBlockEditing}
+                                  isDirty={isDirty}
+                                  draftValue={draftAmt}
+                                  disabled={isSavingBlock}
+                                  isSelected={selected}
+                                  onDraftChange={(newAmt) =>
+                                    onDraftCellChange(mRow.monthKey, pg.id, newAmt)
+                                  }
+                                  onClick={() =>
+                                    onSelectCell({
+                                      partyName: partyMat.partyName,
+                                      city: partyMat.city,
+                                      monthLabel: mRow.monthLabel,
+                                      productGroupLabel: pg.label,
+                                      partyId: partyMat.partyId,
+                                      monthKey: mRow.monthKey,
+                                      productGroupId: pg.id,
+                                      metric: met,
+                                    })
+                                  }
+                                />
+                              </td>
+                            );
+                          })
+                        )}
 
                         {/* Month Total Across All Product Groups */}
-                        <td className={`border-r border-border p-0 bg-slate-50/40 dark:bg-slate-900/40 ${colTotalWidth}`}>
+                        <td
+                          className={`border-r border-border p-0 bg-slate-50/40 dark:bg-slate-900/40 ${colTotalWidth}`}
+                        >
                           <ProjectionsPlannerCell
                             metric={{
                               quantity: mRow.totalQuantity,
                               value: mRow.totalValue,
                             }}
-                            viewMode={viewMode}
+                            projectionMode={projectionMode}
                             density={density}
                             isTotal
                             isSelected={isCellSelected(
@@ -356,61 +642,75 @@ export function ProjectionsPlannerTable({
                   })}
 
                   {/* Party Annual Total Row */}
-                  <tr className="border-b-2 border-border/80 bg-slate-100/70 dark:bg-slate-800/40 font-semibold">
+                  <tr
+                    className={`border-b-2 border-border/80 font-semibold ${
+                      isBlockEditing
+                        ? "bg-emerald-100/60 dark:bg-emerald-950/40"
+                        : "bg-slate-100/70 dark:bg-slate-800/40"
+                    }`}
+                  >
                     <td
-                      className={`sticky left-[320px] z-20 border-r-2 border-border/90 bg-slate-100 dark:bg-slate-900 px-3 py-1 text-2xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.12)] ${colMonthWidth}`}
+                      className={`sticky left-[330px] z-20 border-r-2 border-border/90 bg-slate-100 dark:bg-slate-900 px-3 py-1 text-2xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.12)] ${colMonthWidth}`}
                     >
                       <span className="text-primary font-bold">Party Total</span>
                     </td>
 
                     {/* Product Groups Party Annual Total */}
-                    {productGroups.map((pg) => {
-                      const met = partyMat.annualTotal.productGroups[pg.id] || {
-                        quantity: 0,
-                        value: 0,
-                      };
-                      const selected = isCellSelected(
-                        partyMat.partyId,
-                        "annual",
-                        pg.id,
-                      );
+                    {productGroups.length === 0 ? (
+                      <td className="border-r border-border/60 px-3 py-1 text-center text-muted text-[11px] bg-purple-50/20 dark:bg-purple-950/20">
+                        —
+                      </td>
+                    ) : (
+                      productGroups.map((pg) => {
+                        const met = partyMat.annualTotal.productGroups[pg.id] || {
+                          quantity: 0,
+                          value: 0,
+                        };
+                        const selected = isCellSelected(
+                          partyMat.partyId,
+                          "annual",
+                          pg.id,
+                        );
 
-                      return (
-                        <td
-                          key={pg.id}
-                          className="border-r border-border/60 p-0 bg-purple-50/20 dark:bg-purple-950/20"
-                        >
-                          <ProjectionsPlannerCell
-                            metric={met}
-                            viewMode={viewMode}
-                            density={density}
-                            isTotal
-                            isSelected={selected}
-                            onClick={() =>
-                              onSelectCell({
-                                partyName: partyMat.partyName,
-                                city: partyMat.city,
-                                monthLabel: "Annual Total",
-                                productGroupLabel: pg.label,
-                                partyId: partyMat.partyId,
-                                monthKey: "annual",
-                                productGroupId: pg.id,
-                                metric: met,
-                              })
-                            }
-                          />
-                        </td>
-                      );
-                    })}
+                        return (
+                          <td
+                            key={pg.id}
+                            className={`border-r border-border/60 p-0 bg-purple-50/20 dark:bg-purple-950/20 ${colPgWidth}`}
+                          >
+                            <ProjectionsPlannerCell
+                              metric={met}
+                              projectionMode={projectionMode}
+                              density={density}
+                              isTotal
+                              isSelected={selected}
+                              onClick={() =>
+                                onSelectCell({
+                                  partyName: partyMat.partyName,
+                                  city: partyMat.city,
+                                  monthLabel: "Annual Total",
+                                  productGroupLabel: pg.label,
+                                  partyId: partyMat.partyId,
+                                  monthKey: "annual",
+                                  productGroupId: pg.id,
+                                  metric: met,
+                                })
+                              }
+                            />
+                          </td>
+                        );
+                      })
+                    )}
 
                     {/* Party Grand Annual Total */}
-                    <td className={`border-r border-border p-0 bg-primary-muted/30 ${colTotalWidth}`}>
+                    <td
+                      className={`border-r border-border p-0 bg-primary-muted/30 ${colTotalWidth}`}
+                    >
                       <ProjectionsPlannerCell
                         metric={{
                           quantity: partyMat.annualTotal.totalQuantity,
                           value: partyMat.annualTotal.totalValue,
                         }}
-                        viewMode={viewMode}
+                        projectionMode={projectionMode}
                         density={density}
                         isTotal
                         isSelected={isCellSelected(
@@ -443,7 +743,7 @@ export function ProjectionsPlannerTable({
         </tbody>
 
         {/* Sticky Grand Total Footer */}
-        {matrices.length > 0 && (
+        {effectiveMatrices.length > 0 && (
           <tfoot className="sticky bottom-0 z-30 select-none border-t-2 border-border bg-slate-200/95 dark:bg-slate-900/95 font-bold shadow-lg backdrop-blur-xs">
             <tr className="text-xs">
               <td
@@ -452,39 +752,47 @@ export function ProjectionsPlannerTable({
                 GRAND TOTAL
               </td>
               <td
-                className={`sticky left-[210px] z-40 border-r border-border bg-slate-200 dark:bg-slate-900 px-3 py-2 text-muted ${colCityWidth}`}
+                className={`sticky left-[220px] z-40 border-r border-border bg-slate-200 dark:bg-slate-900 px-3 py-2 text-muted ${colCityWidth}`}
               >
                 All Cities
               </td>
               <td
-                className={`sticky left-[320px] z-40 border-r-2 border-border/90 bg-slate-200 dark:bg-slate-900 px-3 py-2 text-primary shadow-[2px_0_4px_-2px_rgba(0,0,0,0.12)] ${colMonthWidth}`}
+                className={`sticky left-[330px] z-40 border-r-2 border-border/90 bg-slate-200 dark:bg-slate-900 px-3 py-2 text-primary shadow-[2px_0_4px_-2px_rgba(0,0,0,0.12)] ${colMonthWidth}`}
               >
                 All 12 Months
               </td>
 
               {/* Product Groups Grand Totals */}
-              {productGroups.map((pg) => (
-                <td
-                  key={pg.id}
-                  className={`border-r border-border/80 p-0 ${colDataWidth} bg-purple-100/30 dark:bg-purple-950/30`}
-                >
-                  <ProjectionsPlannerCell
-                    metric={grandTotal.productGroups[pg.id]}
-                    viewMode={viewMode}
-                    density={density}
-                    isTotal
-                  />
+              {productGroups.length === 0 ? (
+                <td className="border-r border-border/80 px-3 py-2 text-center text-muted text-[11px] bg-purple-100/30 dark:bg-purple-950/30">
+                  —
                 </td>
-              ))}
+              ) : (
+                productGroups.map((pg) => (
+                  <td
+                    key={pg.id}
+                    className={`border-r border-border/80 p-0 bg-purple-100/30 dark:bg-purple-950/30 ${colPgWidth}`}
+                  >
+                    <ProjectionsPlannerCell
+                      metric={grandTotal.productGroups[pg.id]}
+                      projectionMode={projectionMode}
+                      density={density}
+                      isTotal
+                    />
+                  </td>
+                ))
+              )}
 
               {/* Final Annual Grand Total */}
-              <td className={`border-r border-border p-0 bg-emerald-100/50 dark:bg-emerald-950/50 ${colTotalWidth}`}>
+              <td
+                className={`border-r border-border p-0 bg-emerald-100/50 dark:bg-emerald-950/50 ${colTotalWidth}`}
+              >
                 <ProjectionsPlannerCell
                   metric={{
                     quantity: grandTotal.totalQuantity,
                     value: grandTotal.totalValue,
                   }}
-                  viewMode={viewMode}
+                  projectionMode={projectionMode}
                   density={density}
                   isTotal
                 />

@@ -1,0 +1,285 @@
+/**
+ * @fileoverview Shared helper for reading/updating persisted projection config:
+ *   - projection_mode ('value' | 'quantity')
+ *   - product_group_ids (explicitly tracked horizontal Product Group columns)
+ * per (Financial Year × Scope: 'party' | 'rep').
+ * @module modules/reports/projectionsAndAchievements/shared/projectionConfig.helper
+ */
+const { getModels } = require('../../../../data/mongoRegistry');
+const { ApiError } = require('../../../../utils/ApiError');
+const { parseFinancialYear } = require('./financialYear.util');
+
+const VALID_SCOPES = ['party', 'rep'];
+const VALID_MODES = ['value', 'quantity'];
+const DEFAULT_PROJECTION_MODE = 'value';
+
+function assertScope(scope) {
+  if (!VALID_SCOPES.includes(scope)) {
+    throw new ApiError(400, `Invalid projection scope: ${scope}`);
+  }
+}
+
+/**
+ * Returns persisted projection mode ('value' | 'quantity') for given financial year & scope.
+ * Defaults to 'value' if no config exists yet.
+ */
+async function getProjectionMode(financialYearInput, scope) {
+  assertScope(scope);
+  const { financialYear } = parseFinancialYear(financialYearInput);
+  const { ProjectionConfig } = getModels();
+  if (!ProjectionConfig) {
+    return DEFAULT_PROJECTION_MODE;
+  }
+
+  const doc = await ProjectionConfig.findOne({
+    financial_year: financialYear,
+    scope,
+  })
+    .select('projection_mode')
+    .lean();
+
+  if (doc && VALID_MODES.includes(doc.projection_mode)) {
+    return doc.projection_mode;
+  }
+  return DEFAULT_PROJECTION_MODE;
+}
+
+/**
+ * Upserts persisted projection mode for given financial year & scope.
+ */
+async function setProjectionMode(financialYearInput, scope, projectionMode, userId) {
+  assertScope(scope);
+  if (!VALID_MODES.includes(projectionMode)) {
+    throw new ApiError(
+      400,
+      `Invalid projection mode "${projectionMode}". Must be "value" or "quantity".`
+    );
+  }
+
+  const { financialYear } = parseFinancialYear(financialYearInput);
+  const { ProjectionConfig } = getModels();
+
+  const updated = await ProjectionConfig.findOneAndUpdate(
+    { financial_year: financialYear, scope },
+    {
+      $set: {
+        projection_mode: projectionMode,
+        ...(userId ? { updated_by: userId } : {}),
+      },
+      $setOnInsert: {
+        financial_year: financialYear,
+        scope,
+        product_group_ids: [],
+      },
+    },
+    { upsert: true, new: true, runValidators: true }
+  ).lean();
+
+  return {
+    financialYear,
+    scope,
+    projectionMode: updated?.projection_mode || projectionMode,
+  };
+}
+
+/**
+ * Returns explicitly tracked Product Group columns (in added order) for a given FY & scope.
+ */
+async function getTrackedProductGroups(financialYearInput, scope) {
+  assertScope(scope);
+  const { financialYear } = parseFinancialYear(financialYearInput);
+  const { ProjectionConfig, ProductGroup } = getModels();
+  if (!ProjectionConfig || !ProductGroup) {
+    return [];
+  }
+
+  const config = await ProjectionConfig.findOne({
+    financial_year: financialYear,
+    scope,
+  })
+    .select('product_group_ids')
+    .lean();
+
+  const trackedIds = Array.isArray(config?.product_group_ids)
+    ? config.product_group_ids.map((id) => String(id).trim()).filter(Boolean)
+    : [];
+
+  if (trackedIds.length === 0) {
+    return [];
+  }
+
+  const activeGroups = await ProductGroup.find({
+    _id: { $in: trackedIds },
+    deletedAt: null,
+    is_active: true,
+  })
+    .select('_id name description')
+    .lean();
+
+  const byId = new Map(activeGroups.map((g) => [String(g._id), g]));
+
+  return trackedIds
+    .map((id) => {
+      const g = byId.get(id);
+      if (!g) return null;
+      return {
+        id: String(g._id),
+        label: g.name,
+        shortLabel: g.name.substring(0, 4).toUpperCase(),
+      };
+    })
+    .filter(Boolean);
+}
+
+/**
+ * Returns all active Product Groups annotated with whether each is already added for (FY × scope).
+ */
+async function getEligibleProductGroups(financialYearInput, scope, query = {}) {
+  assertScope(scope);
+  const { financialYear } = parseFinancialYear(financialYearInput);
+  const { ProjectionConfig, ProductGroup } = getModels();
+
+  const pgFilter = { deletedAt: null, is_active: true };
+  if (query.search && String(query.search).trim()) {
+    const s = String(query.search).trim();
+    pgFilter.$or = [
+      { name: new RegExp(s, 'i') },
+      { description: new RegExp(s, 'i') },
+    ];
+  }
+
+  const [groups, config] = await Promise.all([
+    ProductGroup.find(pgFilter).select('_id name description').sort({ name: 1 }).lean(),
+    ProjectionConfig.findOne({ financial_year: financialYear, scope })
+      .select('product_group_ids')
+      .lean(),
+  ]);
+
+  const addedIdSet = new Set(
+    Array.isArray(config?.product_group_ids)
+      ? config.product_group_ids.map((id) => String(id))
+      : []
+  );
+
+  return {
+    financialYear,
+    scope,
+    productGroups: groups.map((g) => ({
+      id: String(g._id),
+      name: g.name,
+      description: g.description || '',
+      isAdded: addedIdSet.has(String(g._id)),
+    })),
+  };
+}
+
+/**
+ * Appends one or more active Product Groups horizontally to (FY × scope).
+ */
+async function addTrackedProductGroups(financialYearInput, scope, rawIds, userId) {
+  assertScope(scope);
+  const { financialYear } = parseFinancialYear(financialYearInput);
+  const { ProjectionConfig, ProductGroup } = getModels();
+
+  const idList = Array.isArray(rawIds) ? rawIds : rawIds ? [rawIds] : [];
+  const uniqueIds = [...new Set(idList.map((id) => String(id).trim()).filter(Boolean))];
+
+  if (uniqueIds.length === 0) {
+    throw new ApiError(400, 'At least one productGroupId is required');
+  }
+
+  const activeGroups = await ProductGroup.find({
+    _id: { $in: uniqueIds },
+    deletedAt: null,
+    is_active: true,
+  })
+    .select('_id name')
+    .lean();
+
+  if (activeGroups.length === 0) {
+    throw new ApiError(404, 'No active product groups found for the provided IDs');
+  }
+
+  const validById = new Map(activeGroups.map((g) => [String(g._id), g]));
+  const orderedValidIds = uniqueIds.filter((id) => validById.has(id));
+
+  let config = await ProjectionConfig.findOne({ financial_year: financialYear, scope });
+  if (!config) {
+    config = new ProjectionConfig({
+      financial_year: financialYear,
+      scope,
+      projection_mode: DEFAULT_PROJECTION_MODE,
+      product_group_ids: [],
+    });
+  }
+
+  const existingSet = new Set((config.product_group_ids || []).map((id) => String(id)));
+  let addedCount = 0;
+  let skippedCount = 0;
+
+  for (const id of orderedValidIds) {
+    if (existingSet.has(id)) {
+      skippedCount += 1;
+    } else {
+      config.product_group_ids.push(id);
+      existingSet.add(id);
+      addedCount += 1;
+    }
+  }
+
+  if (userId) config.updated_by = userId;
+  await config.save();
+
+  return {
+    ok: true,
+    financialYear,
+    scope,
+    addedCount,
+    skippedCount,
+  };
+}
+
+/**
+ * Removes a Product Group column horizontally from (FY × scope).
+ * Non-destructive: preserves any saved target numbers inside PartyProjection / RepProjection docs.
+ */
+async function removeTrackedProductGroup(financialYearInput, scope, productGroupId, userId) {
+  assertScope(scope);
+  const { financialYear } = parseFinancialYear(financialYearInput);
+  const { ProjectionConfig } = getModels();
+
+  const pgIdStr = String(productGroupId || '').trim();
+  if (!pgIdStr) {
+    throw new ApiError(400, 'productGroupId is required');
+  }
+
+  const config = await ProjectionConfig.findOne({ financial_year: financialYear, scope });
+  if (!config || !(config.product_group_ids || []).map(String).includes(pgIdStr)) {
+    throw new ApiError(404, 'Product group is not in projections for this Financial Year');
+  }
+
+  config.product_group_ids = (config.product_group_ids || []).filter(
+    (id) => String(id) !== pgIdStr
+  );
+  if (userId) config.updated_by = userId;
+  await config.save();
+
+  return {
+    ok: true,
+    financialYear,
+    scope,
+    productGroupId: pgIdStr,
+  };
+}
+
+module.exports = {
+  VALID_SCOPES,
+  VALID_MODES,
+  DEFAULT_PROJECTION_MODE,
+  getProjectionMode,
+  setProjectionMode,
+  getTrackedProductGroups,
+  getEligibleProductGroups,
+  addTrackedProductGroups,
+  removeTrackedProductGroup,
+};

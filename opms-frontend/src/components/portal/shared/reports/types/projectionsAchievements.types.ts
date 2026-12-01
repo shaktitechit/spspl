@@ -1,3 +1,4 @@
+export type ProjectionMode = "value" | "quantity";
 export type MetricViewMode = "both" | "value" | "quantity" | "comparison";
 export type GridDensity = "compact" | "standard";
 
@@ -12,20 +13,18 @@ export interface SalesRepSalesData {
   salesPersonId: string;
   salesPersonName: string;
   monthly: Record<string, CellMetric>; // monthKey e.g. "apr", "may", ... -> CellMetric
-  productGroups: Record<string, CellMetric>; // groupId e.g. "critical-care" -> CellMetric (all-year)
+  productGroups: Record<string, CellMetric>; // groupId -> CellMetric (all-year)
   monthlyProductGroups?: Record<string, Record<string, CellMetric>>; // monthKey -> pgId -> CellMetric
   totalQuantity: number;
   totalValue: number;
   projectedTotalQuantity?: number;
   projectedTotalValue?: number;
-  featuredProductGroupsTotal?: CellMetric;
 }
 
 export interface PartyReportRow {
   partyId: string;
   partyName: string;
   city: string;
-  isFeatured?: boolean;
   salesPersons: SalesRepSalesData[];
   // Aggregate totals for the party across all its sales reps
   partyTotal: {
@@ -36,7 +35,6 @@ export interface PartyReportRow {
     totalValue: number;
     projectedTotalQuantity?: number;
     projectedTotalValue?: number;
-    featuredProductGroupsTotal?: CellMetric;
   };
 }
 
@@ -44,20 +42,20 @@ export interface ProductGroupColumn {
   id: string;
   label: string;
   shortLabel?: string;
-  isFeatured?: boolean;
+}
+
+export interface EligibleProjectionProductGroup {
+  id: string;
+  name: string;
+  description: string;
+  isAdded: boolean;
 }
 
 export interface ReportSummary {
   totalParties?: number;
-  featuredPartiesCount?: number;
-  nonFeaturedPartiesCount?: number;
-  featuredProductGroupsCount?: number;
   totalProductGroupsCount?: number;
   totalReps?: number;
   grandTotal: CellMetric;
-  featuredPartiesTotal?: CellMetric;
-  nonFeaturedPartiesTotal?: CellMetric;
-  featuredProductGroupsTotal?: CellMetric;
 }
 
 export interface MonthColumn {
