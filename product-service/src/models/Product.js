@@ -83,18 +83,6 @@ const productSchema = new mongoose.Schema(
     },
 
     /**
-     * Optional subgroup
-     * Example:
-     * Tubular Battery
-     * Lithium Battery
-     */
-    product_subgroup: {
-      type: mongoose.Schema.Types.ObjectId,
-      ref: "ProductSubgroup",
-      index: true,
-    },
-
-    /**
      * Brand name
      */
     brand: {
@@ -210,7 +198,7 @@ const productSchema = new mongoose.Schema(
       index: true,
     },
 
-    /** null = inherit subgroup → group; explicit boolean overrides. */
+    /** null = inherit group; explicit boolean overrides. */
     show_in_unbilled_order_list: {
       type: Boolean,
       default: null,
@@ -256,11 +244,6 @@ productSchema.index({
 /* -------------------------------------------------------
  * FILTER INDEXES
  * ----------------------------------------------------- */
-
-productSchema.index({
-  product_group: 1,
-  product_subgroup: 1,
-});
 
 productSchema.index({
   brand: 1,

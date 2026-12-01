@@ -38,6 +38,13 @@ async function bootstrapProductIndexes() {
       continue;
     }
 
+    // Drop legacy subgroup indexes after ProductSubgroup module removal
+    if (keys.includes('product_subgroup')) {
+      await Product.collection.dropIndex(idx.name);
+      console.log(`[product-service] Dropped legacy subgroup index: ${idx.name}`);
+      continue;
+    }
+
     // Replace outdated text index so hsn_code is included in text search
     const isTextIndex = Object.values(key).includes('text') || Boolean(idx.weights);
     if (isTextIndex && (!idx.weights || !Object.prototype.hasOwnProperty.call(idx.weights, 'hsn_code'))) {

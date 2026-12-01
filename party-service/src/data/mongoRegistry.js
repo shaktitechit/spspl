@@ -213,11 +213,6 @@ function registerModels() {
         ref: "ProductGroup",
         index: true,
       },
-      product_subgroup: {
-        type: mongoose.Schema.Types.ObjectId,
-        ref: "ProductSubgroup",
-        index: true,
-      },
       brand: {
         type: mongoose.Schema.Types.ObjectId,
         ref: "ProductBrand",
@@ -319,11 +314,6 @@ function registerModels() {
     brand: "text",
     manufacturer: "text",
     product_group: "text",
-  });
-
-  productSchema.index({
-    product_group: 1,
-    product_subgroup: 1,
   });
 
   productSchema.index({
@@ -577,25 +567,6 @@ function registerModels() {
   );
   partyCitySchema.plugin(softDeletePlugin);
   mongoose.model("PartyCity", partyCitySchema);
-
-  // --- Schemas from ProductSubgroup.js ---
-  const productSubgroupSchema = new mongoose.Schema(
-    {
-      company_id: { type: mongoose.Schema.Types.ObjectId, ref: "CompanyInfo", index: true },
-      name: { type: String, required: true, trim: true, index: true },
-      group: { type: mongoose.Schema.Types.ObjectId, ref: "ProductGroup", required: true, index: true },
-      description: { type: String, trim: true },
-      is_active: { type: Boolean, default: true, index: true },
-      is_featured: { type: Boolean, default: false, index: true },
-      deletedAt: { type: Date, default: null, index: true },
-      created_by: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
-      updated_by: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
-    },
-    { timestamps: true }
-  );
-  productSubgroupSchema.index({ name: 1, group: 1 }, { unique: true });
-  productSubgroupSchema.plugin(softDeletePlugin);
-  mongoose.model("ProductSubgroup", productSubgroupSchema);
 
   // --- Schemas from ProductBrand.js ---
   const productBrandSchema = new mongoose.Schema(
@@ -1117,7 +1088,6 @@ function registerModels() {
       brand: String,
       manufacturer: String,
       product_group: String,
-      product_subgroup: String,
       unit: String,
       hsn_code: String,
       gst_percent: {
@@ -2073,7 +2043,6 @@ function registerModels() {
           "return",
           "order_due_sheet",
           "product_group",
-          "product_subgroup",
           "product_brand",
           "product_manufacturer",
           "product_kit_item",
@@ -2985,7 +2954,6 @@ function registerModels() {
     PartyState: mongoose.models.PartyState || mongoose.model('PartyState', partyStateSchema),
     PartyDistrict: mongoose.models.PartyDistrict || mongoose.model('PartyDistrict', partyDistrictSchema),
     PartyCity: mongoose.models.PartyCity || mongoose.model('PartyCity', partyCitySchema),
-    ProductSubgroup: mongoose.models.ProductSubgroup || mongoose.model('ProductSubgroup', productSubgroupSchema),
     ProductBrand: mongoose.models.ProductBrand || mongoose.model('ProductBrand', productBrandSchema),
     ProductManufacturer:
       mongoose.models.ProductManufacturer || mongoose.models.ProductManufecturer || mongoose.model('ProductManufacturer', productManufacturerSchema),

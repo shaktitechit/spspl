@@ -25,7 +25,6 @@ import "./slices/orderDueSheetApi";
 import "./slices/unbilledOrderApi";
 import "./slices/productsApi";
 import "./slices/productGroupsApi";
-import "./slices/productSubgroupsApi";
 import "./slices/productBrandsApi";
 import "./slices/productManufacturersApi";
 import "./slices/productUnitsApi";

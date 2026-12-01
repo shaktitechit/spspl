@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import {
   mutationRejectedMessage,
@@ -22,7 +22,6 @@ import {
 } from "@/components/portal/shared/ui/editor/richText";
 import { Plus } from "lucide-react";
 import ProductGroupDetailModal from "./ProductGroupDetailModal";
-import ProductSubgroupDetailModal from "./ProductSubgroupDetailModal";
 import ProductBrandDetailModal from "./ProductBrandDetailModal";
 import ProductManufacturerDetailModal from "./ProductManufacturerDetailModal";
 import ProductUnitDetailModal from "./ProductUnitDetailModal";
@@ -71,7 +70,6 @@ type ProductState = {
   generic_name: string;
   hsn_code: string;
   product_group: string;
-  product_subgroup: string;
   brand: string;
   manufacturer: string;
   unit: string;
@@ -95,7 +93,6 @@ const defaultProductState = (): ProductState => ({
   generic_name: "",
   hsn_code: "",
   product_group: "",
-  product_subgroup: "",
   brand: "",
   manufacturer: "",
   unit: "Pcs",
@@ -131,7 +128,6 @@ function productToFormState(
     // HSN code can be shared across multiple products, so keep it on duplicate
     hsn_code: stringField(p.hsn_code),
     product_group: productRefLabel(p.product_group),
-    product_subgroup: productRefLabel(p.product_subgroup),
     brand: productRefLabel(p.brand),
     manufacturer: productRefLabel(p.manufacturer),
     unit: productRefLabel(p.unit) || "Pcs",
@@ -182,35 +178,10 @@ export function ProductDetailModal({
   const [form, setForm] = useState<ProductState>(defaultProductState());
   const [activeTab, setActiveTab] = useState<"basic" | "commercial">("basic");
   const [quickGroupOpen, setQuickGroupOpen] = useState(false);
-  const [quickSubgroupOpen, setQuickSubgroupOpen] = useState(false);
   const [quickBrandOpen, setQuickBrandOpen] = useState(false);
   const [quickManufacturerOpen, setQuickManufacturerOpen] = useState(false);
   const [quickUnitOpen, setQuickUnitOpen] = useState(false);
   const [editorOverlayOpen, setEditorOverlayOpen] = useState(false);
-
-  const selectedGroupId = useMemo(() => {
-    const name = form.product_group.trim().toLowerCase();
-    if (!name || !metaOptions?.groups?.length) return "";
-    const match = metaOptions.groups.find(
-      (g) => g.name.trim().toLowerCase() === name,
-    );
-    return match?._id ?? "";
-  }, [form.product_group, metaOptions?.groups]);
-
-  const subgroupOptions = useMemo(() => {
-    const list = metaOptions?.subgroups ?? [];
-    if (!selectedGroupId) return list;
-    return list.filter((sg) => {
-      const g = sg.group;
-      const gid =
-        typeof g === "string"
-          ? g
-          : g && typeof g === "object" && "_id" in (g as object)
-            ? String((g as { _id: unknown })._id)
-            : String(g ?? "");
-      return gid === selectedGroupId;
-    });
-  }, [metaOptions?.subgroups, selectedGroupId]);
 
   // Sync details to form state (edit or duplicate-create)
   useEffect(() => {
@@ -285,12 +256,6 @@ export function ProductDetailModal({
       .filter(Boolean);
 
     const groupName = form.product_group.trim();
-    const subgroupName = form.product_subgroup.trim();
-    if (subgroupName && !groupName) {
-      toast.error("Select or enter a commercial group before setting a subgroup");
-      setActiveTab("basic");
-      return;
-    }
 
     const cleanDescription = normalizeRichHtml(sanitizeRichHtml(form.description));
 
@@ -300,7 +265,6 @@ export function ProductDetailModal({
       generic_name: form.generic_name.trim() || undefined,
       hsn_code: form.hsn_code.trim() || undefined,
       product_group: groupName || undefined,
-      product_subgroup: subgroupName || undefined,
       brand: form.brand.trim() || undefined,
       manufacturer: form.manufacturer.trim() || undefined,
       unit: form.unit,
@@ -345,7 +309,6 @@ export function ProductDetailModal({
         const patch: Record<string, any> = {};
 
         const oldGroup = productRefLabel(pObj.product_group);
-        const oldSubgroup = productRefLabel(pObj.product_subgroup);
         const oldBrand = productRefLabel(pObj.brand);
         const oldManufacturer = productRefLabel(pObj.manufacturer);
 
@@ -358,13 +321,7 @@ export function ProductDetailModal({
         if (!valsEqual(form.generic_name.trim(), pObj.generic_name)) patch.generic_name = form.generic_name.trim() || null;
         if (!valsEqual(form.hsn_code.trim(), pObj.hsn_code)) patch.hsn_code = form.hsn_code.trim() || null;
 
-        const groupChanged = !valsEqual(groupName, oldGroup);
-        const subgroupChanged = !valsEqual(subgroupName, oldSubgroup);
-        if (groupChanged || subgroupChanged) {
-          // Always send both so new names can be created and linked under the right group.
-          patch.product_group = groupName || null;
-          patch.product_subgroup = subgroupName || null;
-        }
+        if (!valsEqual(groupName, oldGroup)) patch.product_group = groupName || null;
 
         if (!valsEqual(form.brand.trim(), oldBrand)) patch.brand = form.brand.trim() || null;
         if (!valsEqual(form.manufacturer.trim(), oldManufacturer)) patch.manufacturer = form.manufacturer.trim() || null;
@@ -608,43 +565,6 @@ export function ProductDetailModal({
                 </datalist>
                 <p className="text-2xs text-slate-500 dark:text-slate-400">
                   Pick an existing group, click &ldquo;Add Group&rdquo;, or type a new name to create it on save.
-                </p>
-              </div>
-
-              <div className="space-y-1">
-                <div className="flex items-center justify-between">
-                  <label className={labelClass}>Subgroup</label>
-                  {!isSaving && (
-                    <button
-                      type="button"
-                      onClick={() => setQuickSubgroupOpen(true)}
-                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 transition-colors cursor-pointer"
-                      title="Quick add a new subgroup"
-                    >
-                      <Plus className="size-3" />
-                      <span>Add Subgroup</span>
-                    </button>
-                  )}
-                </div>
-                <input
-                  type="text"
-                  list="subgroup-options"
-                  className={inputClass}
-                  placeholder="e.g. Analgesics"
-                  value={form.product_subgroup}
-                  onChange={(e) => setForm((f) => ({ ...f, product_subgroup: e.target.value }))}
-                  disabled={isSaving}
-                />
-                <datalist id="subgroup-options">
-                  {subgroupOptions.map((sg, i) => (
-                    <option key={`subgroup:${String(sg._id ?? sg.name)}:${i}`} value={sg.name} />
-                  ))}
-                  {form.product_subgroup && !subgroupOptions.some((sg) => sg.name === form.product_subgroup) && (
-                    <option value={form.product_subgroup} />
-                  )}
-                </datalist>
-                <p className="text-2xs text-slate-500 dark:text-slate-400">
-                  Pick an existing subgroup, click &ldquo;Add Subgroup&rdquo;, or type a new name to create it under this group.
                 </p>
               </div>
 
@@ -969,29 +889,6 @@ export function ProductDetailModal({
         onSuccess={(createdGroup) => {
           if (createdGroup?.name) {
             setForm((f) => ({ ...f, product_group: createdGroup.name }));
-          }
-        }}
-      />
-    )}
-
-    {quickSubgroupOpen && (
-      <ProductSubgroupDetailModal
-        create={true}
-        initialName=""
-        defaultGroupId={selectedGroupId || undefined}
-        defaultGroupName={form.product_group || undefined}
-        onClose={() => setQuickSubgroupOpen(false)}
-        onSuccess={(createdSubgroup) => {
-          if (createdSubgroup?.name) {
-            const grp =
-              createdSubgroup.group && typeof createdSubgroup.group === "object"
-                ? createdSubgroup.group.name
-                : form.product_group;
-            setForm((f) => ({
-              ...f,
-              product_subgroup: createdSubgroup.name,
-              ...(grp && !f.product_group ? { product_group: grp } : {}),
-            }));
           }
         }}
       />

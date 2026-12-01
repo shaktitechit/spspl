@@ -41,7 +41,6 @@ function refDisplayName(val) {
 
 const PRODUCT_REF_FIELDS = Object.freeze([
   { key: 'product_group', modelKey: 'ProductGroup' },
-  { key: 'product_subgroup', modelKey: 'ProductSubgroup' },
   { key: 'brand', modelKey: 'ProductBrand' },
   { key: 'manufacturer', modelKey: 'ProductManufacturer' },
   { key: 'unit', modelKey: 'ProductUnit' },

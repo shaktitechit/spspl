@@ -93,7 +93,6 @@ app.use('/api/departments', proxyToAuthService);
 
 app.use('/api/products', proxyToProductService);
 app.use('/api/product-groups', proxyToProductService);
-app.use('/api/product-subgroups', proxyToProductService);
 app.use('/api/product-brands', proxyToProductService);
 app.use('/api/product-manufacturers', proxyToProductService);
 app.use('/api/product-units', proxyToProductService);

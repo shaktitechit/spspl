@@ -15,18 +15,6 @@ export type ProductGroupRecord = {
   updatedAt?: string;
 };
 
-export type ProductSubgroupRecord = {
-  _id: string;
-  name: string;
-  group: string | { _id: string; name: string };
-  description?: string;
-  is_active: boolean;
-  is_featured?: boolean;
-  show_in_unbilled_order_list?: boolean;
-  createdAt?: string;
-  updatedAt?: string;
-};
-
 export type ProductBrandRecord = {
   _id: string;
   name: string;
@@ -67,7 +55,6 @@ export type ProductWriteBody = {
   sku?: string | null;
   hsn_code?: string | null;
   product_group?: string | null;
-  product_subgroup?: string | null;
   brand?: string | null;
   manufacturer?: string | null;
   unit?: string;
@@ -127,7 +114,6 @@ export const productsApi = medicaApi.injectEndpoints({
     }),
     getProductMetaOptions: build.query<{
       groups: { _id: string; name: string }[];
-      subgroups: { _id: string; name: string; group: string }[];
       brands: { _id: string; name: string }[];
       manufacturers: { _id: string; name: string }[];
       units?: { _id: string; name: string; is_default?: boolean }[];
@@ -142,7 +128,6 @@ export const productsApi = medicaApi.injectEndpoints({
       invalidatesTags: [
         "Products",
         "ProductGroups",
-        "ProductSubgroups",
         "ProductBrands",
         "ProductManufacturers",
       ],
@@ -161,7 +146,6 @@ export const productsApi = medicaApi.injectEndpoints({
         "Products",
         { type: "Products", id: arg.id },
         "ProductGroups",
-        "ProductSubgroups",
         "ProductBrands",
         "ProductManufacturers",
       ],
@@ -196,7 +180,6 @@ export const productsApi = medicaApi.injectEndpoints({
       invalidatesTags: [
         "Products",
         "ProductGroups",
-        "ProductSubgroups",
         "ProductBrands",
         "ProductManufacturers",
       ],
@@ -252,51 +235,6 @@ export const productsApi = medicaApi.injectEndpoints({
         "ProductGroups",
         { type: "ProductGroups", id: arg.id },
         { type: "ProductGroups", id: "LIST" },
-        "Products",
-      ],
-    }),
-    listProductSubgroups: build.query<
-      { data: ProductSubgroupRecord[]; total: number; page: number; limit: number; pages: number },
-      Record<string, string | number | undefined> | void
-    >({
-      query: (params) => ({
-        url: `${PRODUCT_SERVICE_URL}/api/product-subgroups`,
-        params: params ?? {},
-      }),
-      transformResponse: (raw: ApiEnvelope<any>) => unwrapEnvelope(raw),
-      providesTags: [{ type: "ProductSubgroups", id: "LIST" }],
-    }),
-    getProductSubgroup: build.query<ProductSubgroupRecord, string>({
-      query: (id) => `${PRODUCT_SERVICE_URL}/api/product-subgroups/${id}`,
-      transformResponse: (raw: ApiEnvelope<ProductSubgroupRecord>) =>
-        unwrapEnvelope(raw) as ProductSubgroupRecord,
-      providesTags: (_r, _e, id) => [{ type: "ProductSubgroups", id }],
-    }),
-    createProductSubgroup: build.mutation<ProductSubgroupRecord, Partial<ProductSubgroupRecord>>({
-      query: (body) => ({
-        url: `${PRODUCT_SERVICE_URL}/api/product-subgroups`,
-        method: "POST",
-        body,
-      }),
-      transformResponse: (raw: ApiEnvelope<ProductSubgroupRecord>) =>
-        unwrapEnvelope(raw) as ProductSubgroupRecord,
-      invalidatesTags: [{ type: "ProductSubgroups", id: "LIST" }, "Products"],
-    }),
-    patchProductSubgroup: build.mutation<
-      ProductSubgroupRecord,
-      { id: string; patch: Partial<ProductSubgroupRecord> }
-    >({
-      query: ({ id, patch }) => ({
-        url: `${PRODUCT_SERVICE_URL}/api/product-subgroups/${id}`,
-        method: "PATCH",
-        body: patch,
-      }),
-      transformResponse: (raw: ApiEnvelope<ProductSubgroupRecord>) =>
-        unwrapEnvelope(raw) as ProductSubgroupRecord,
-      invalidatesTags: (_r, _e, arg) => [
-        "ProductSubgroups",
-        { type: "ProductSubgroups", id: arg.id },
-        { type: "ProductSubgroups", id: "LIST" },
         "Products",
       ],
     }),
@@ -460,10 +398,6 @@ export const {
   useGetProductGroupQuery,
   useCreateProductGroupMutation,
   usePatchProductGroupMutation,
-  useListProductSubgroupsQuery,
-  useGetProductSubgroupQuery,
-  useCreateProductSubgroupMutation,
-  usePatchProductSubgroupMutation,
   useListProductBrandsQuery,
   useGetProductBrandQuery,
   useCreateProductBrandMutation,

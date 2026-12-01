@@ -499,7 +499,6 @@ export type ConvertQuotationPayload = {
     brand?: string;
     manufacturer?: string;
     product_group?: string;
-    product_subgroup?: string;
     unit?: string;
     quantity?: number;
     ordered_quantity?: number;

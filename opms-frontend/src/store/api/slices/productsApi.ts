@@ -12,7 +12,6 @@ export type ProductWriteBody = {
   sku?: string | null;
   hsn_code?: string | null;
   product_group?: string | null;
-  product_subgroup?: string | null;
   brand?: string | null;
   manufacturer?: string | null;
   unit?: string;
@@ -25,7 +24,7 @@ export type ProductWriteBody = {
   tags?: string[];
   is_active?: boolean;
   is_featured?: boolean;
-  /** null = inherit group/subgroup default */
+  /** null = inherit group default */
   show_in_unbilled_order_list?: boolean | null;
   /** Net weight per sale unit (kg) for transport planning */
   unit_weight_kg?: number | null;
@@ -83,7 +82,6 @@ export const productsApi = medicaApi.injectEndpoints({
     }),
     getProductMetaOptions: build.query<{
       groups: { _id: string; name: string }[];
-      subgroups: { _id: string; name: string; group: string }[];
       brands: { _id: string; name: string }[];
       manufacturers: { _id: string; name: string }[];
       units: { _id: string; name: string; is_default?: boolean }[];
@@ -98,7 +96,6 @@ export const productsApi = medicaApi.injectEndpoints({
       invalidatesTags: [
         "Products",
         "ProductGroups",
-        "ProductSubgroups",
         "ProductBrands",
         "ProductManufacturers",
       ],
@@ -117,7 +114,6 @@ export const productsApi = medicaApi.injectEndpoints({
         "Products",
         { type: "Products", id: arg.id },
         "ProductGroups",
-        "ProductSubgroups",
         "ProductBrands",
         "ProductManufacturers",
       ],
@@ -152,7 +148,6 @@ export const productsApi = medicaApi.injectEndpoints({
       invalidatesTags: [
         "Products",
         "ProductGroups",
-        "ProductSubgroups",
         "ProductBrands",
         "ProductManufacturers",
       ],

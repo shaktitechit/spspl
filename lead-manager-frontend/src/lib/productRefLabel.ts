@@ -1,4 +1,4 @@
-/** Product group / brand / manufacturer / subgroup may be a name string or `{ _id, name }`. */
+/** Product group / brand / manufacturer / unit may be a name string or `{ _id, name }`. */
 
 const OBJECT_ID_RE = /^[0-9a-fA-F]{24}$/;
 

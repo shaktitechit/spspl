@@ -90,7 +90,6 @@ type LineRow = {
   brand?: string;
   manufacturer?: string;
   product_group?: string;
-  product_subgroup?: string;
   unit?: string;
   quantity: number;
   free_qty: number;
@@ -1019,9 +1018,6 @@ export function ConvertQuotationModal({
           product_group: matchedProd
             ? getLabel(matchedProd.product_group)
             : undefined,
-          product_subgroup: matchedProd
-            ? getLabel(matchedProd.product_subgroup)
-            : undefined,
           unit:
             (matchedProd ? getLabel(matchedProd.unit) : "") ||
             it.unit ||
@@ -1157,7 +1153,6 @@ export function ConvertQuotationModal({
       brand: getLabel(p.brand),
       manufacturer: getLabel(p.manufacturer),
       product_group: getLabel(p.product_group),
-      product_subgroup: getLabel(p.product_subgroup),
       unit: getLabel(p.unit),
       unit_price: resolvedPrice,
       gst_percent: Number(p.gst_percent ?? 18),
@@ -1330,7 +1325,6 @@ export function ConvertQuotationModal({
         brand: p ? getLabel(p.brand) : undefined,
         manufacturer: p ? getLabel(p.manufacturer) : undefined,
         product_group: p ? getLabel(p.product_group) : undefined,
-        product_subgroup: p ? getLabel(p.product_subgroup) : undefined,
         unit: item.unit || (p ? getLabel(p.unit) : "pcs"),
         quantity: Math.max(1, Number(item.quantity) || 1),
         free_qty: Math.max(0, Number(item.free_qty) || 0),
@@ -1503,7 +1497,6 @@ export function ConvertQuotationModal({
               brand: l.brand,
               manufacturer: l.manufacturer,
               product_group: l.product_group,
-              product_subgroup: l.product_subgroup,
               unit: l.unit || String(p?.unit ?? "pcs"),
               quantity: l.quantity,
               ordered_quantity: l.quantity,
@@ -2669,7 +2662,6 @@ export function ConvertQuotationModal({
               brand: getLabel(createdProduct.brand),
               manufacturer: getLabel(createdProduct.manufacturer),
               product_group: getLabel(createdProduct.product_group),
-              product_subgroup: getLabel(createdProduct.product_subgroup),
               unit: getLabel(createdProduct.unit) || "pcs",
               quantity: 1,
               free_qty: 0,

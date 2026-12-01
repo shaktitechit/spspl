@@ -289,12 +289,6 @@ export default function ProductDetailPage({ id, portalHome }: ProductDetailPageP
                 <div className={valueClass}>{productRefLabel(p.product_group) || "—"}</div>
               </div>
 
-              {/* Subgroup */}
-              <div className="space-y-1">
-                <label className={labelClass}>Subgroup</label>
-                <div className={valueClass}>{productRefLabel(p.product_subgroup) || "—"}</div>
-              </div>
-
               {/* Brand */}
               <div className="space-y-1">
                 <label className={labelClass}>Brand</label>

@@ -618,7 +618,6 @@ function normalizeItems(items) {
       brand: line.brand || '',
       manufacturer: line.manufacturer || '',
       product_group: line.product_group || '',
-      product_subgroup: line.product_subgroup || '',
       unit: line.unit || '',
       hsn_code: line.hsn_code || '',
       gst_percent: Number(line.gst_percent ?? 0),

@@ -86,7 +86,6 @@ type LineRow = {
   brand: string;
   manufacturer: string;
   product_group: string;
-  product_subgroup: string;
   unit: string;
   quantity: number;
   free_qty: number;
@@ -110,7 +109,6 @@ function newLine(): LineRow {
     brand: "",
     manufacturer: "",
     product_group: "",
-    product_subgroup: "",
     unit: "",
     quantity: 1,
     free_qty: 0,
@@ -702,7 +700,6 @@ export default function CreateOrderPage() {
               brand: "",
               manufacturer: "",
               product_group: "",
-              product_subgroup: "",
               unit: "",
               unit_price: 0,
               gst_percent: 18,
@@ -723,7 +720,6 @@ export default function CreateOrderPage() {
             brand: String(p.brand ?? ""),
             manufacturer: String(p.manufacturer ?? ""),
             product_group: String(p.product_group ?? ""),
-            product_subgroup: String(p.product_subgroup ?? ""),
             unit: String(p.unit ?? ""),
             unit_price: defaultPrice,
             gst_percent: Number(p.gst_percent ?? p.default_gst_rate ?? p.gst_rate ?? 18),
@@ -761,7 +757,6 @@ export default function CreateOrderPage() {
           brand: item.brand || (p ? String(p.brand || "") : ""),
           manufacturer: item.manufacturer || (p ? String(p.manufacturer || "") : ""),
           product_group: item.product_group || (p ? String(p.product_group || "") : ""),
-          product_subgroup: item.product_subgroup || (p ? String(p.product_subgroup || "") : ""),
           unit: item.unit || (p ? String(p.unit || "") : ""),
           quantity: item.quantity > 0 ? item.quantity : 1,
           free_qty: item.free_qty || 0,
@@ -827,7 +822,6 @@ export default function CreateOrderPage() {
           brand: l.brand || "",
           manufacturer: l.manufacturer || "",
           product_group: l.product_group || "",
-          product_subgroup: l.product_subgroup || "",
           unit: l.unit || "",
           ordered_quantity: Number(l.quantity),
           free_quantity: Number(l.free_qty || 0),

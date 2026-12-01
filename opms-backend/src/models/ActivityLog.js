@@ -28,7 +28,6 @@ const activityLogSchema = new mongoose.Schema(
         "return",
         "order_due_sheet",
         "product_group",
-        "product_subgroup",
         "product_brand",
         "product_manufacturer",
         "product_kit_item",

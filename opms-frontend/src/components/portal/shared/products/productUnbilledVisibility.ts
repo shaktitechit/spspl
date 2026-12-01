@@ -4,7 +4,6 @@ export type UnbilledVisibilityCatalog = {
     {
       show_in_unbilled_order_list?: boolean | null;
       product_group?: string | { _id?: string; name?: string };
-      product_subgroup?: string | { _id?: string; name?: string };
       product_name?: string;
       sku?: string;
     }
@@ -12,10 +11,6 @@ export type UnbilledVisibilityCatalog = {
   productBySku: Map<string, string>;
   productByName: Map<string, string>;
   groups: Map<string, { show_in_unbilled_order_list?: boolean; name?: string }>;
-  subgroups: Map<
-    string,
-    { show_in_unbilled_order_list?: boolean; name?: string; group?: string | { _id?: string } }
-  >;
 };
 
 export type UnbilledLineProductRef = {
@@ -67,49 +62,12 @@ function resolveGroupId(groupRef: unknown, catalog: UnbilledVisibilityCatalog): 
   return "";
 }
 
-function resolveSubgroupId(
-  subgroupRef: unknown,
-  groupId: string,
-  catalog: UnbilledVisibilityCatalog,
-): string {
-  let subgroupId = refId(subgroupRef);
-  if (subgroupId && isObjectIdString(subgroupId)) return subgroupId;
-  const name = legacyRefName(subgroupRef);
-  if (!name) return "";
-  const n = name.toLowerCase();
-  for (const [id, subgroup] of catalog.subgroups.entries()) {
-    if (String(subgroup.name || "").trim().toLowerCase() !== n) continue;
-    if (groupId && refId(subgroup.group) !== groupId) continue;
-    return id;
-  }
-  return "";
-}
-
-function resolveGroupSubgroupFromProduct(
-  product: {
-    product_group?: string | { _id?: string; name?: string };
-    product_subgroup?: string | { _id?: string; name?: string };
-  },
-  catalog: UnbilledVisibilityCatalog,
-): { subgroupId: string; groupId: string } {
-  let groupId = resolveGroupId(product.product_group, catalog);
-  const subgroupId = resolveSubgroupId(product.product_subgroup, groupId, catalog);
-  if (!groupId && subgroupId) {
-    const subgroup = catalog.subgroups.get(subgroupId);
-    if (subgroup) groupId = resolveGroupId(subgroup.group, catalog);
-  }
-  return { subgroupId, groupId };
-}
-
 export function catalogNeedsVisibilityFilter(
   catalog?: UnbilledVisibilityCatalog | null,
 ): boolean {
   if (!catalog) return false;
   for (const group of catalog.groups.values()) {
     if (isExcludedFlag(group.show_in_unbilled_order_list)) return true;
-  }
-  for (const subgroup of catalog.subgroups.values()) {
-    if (isExcludedFlag(subgroup.show_in_unbilled_order_list)) return true;
   }
   for (const product of catalog.products.values()) {
     if (isExcludedFlag(product.show_in_unbilled_order_list)) return true;
@@ -148,7 +106,7 @@ export function resolveProductIdFromLine(
 }
 
 /**
- * From resolved product master: group → subgroup → inline product flag.
+ * From resolved product master: group → inline product flag.
  */
 export function effectiveShowInUnbilledList(
   productId: string,
@@ -162,16 +120,11 @@ export function effectiveShowInUnbilledList(
   const product = catalog.products.get(pid);
   if (!product) return true;
 
-  const { subgroupId, groupId } = resolveGroupSubgroupFromProduct(product, catalog);
+  const groupId = resolveGroupId(product.product_group, catalog);
 
   if (groupId) {
     const group = catalog.groups.get(groupId);
     if (group && isExcludedFlag(group.show_in_unbilled_order_list)) return false;
-  }
-
-  if (subgroupId) {
-    const subgroup = catalog.subgroups.get(subgroupId);
-    if (subgroup && isExcludedFlag(subgroup.show_in_unbilled_order_list)) return false;
   }
 
   if (product.show_in_unbilled_order_list != null) {
@@ -194,14 +147,12 @@ export function lineShowInUnbilledList(
 export function buildUnbilledVisibilityCatalog(input: {
   products?: unknown[];
   groups?: unknown[];
-  subgroups?: unknown[];
 }): UnbilledVisibilityCatalog {
   const products = new Map<
     string,
     {
       show_in_unbilled_order_list?: boolean | null;
       product_group?: string | { _id?: string; name?: string };
-      product_subgroup?: string | { _id?: string; name?: string };
       product_name?: string;
       sku?: string;
     }
@@ -209,10 +160,6 @@ export function buildUnbilledVisibilityCatalog(input: {
   const productBySku = new Map<string, string>();
   const productByName = new Map<string, string>();
   const groups = new Map<string, { show_in_unbilled_order_list?: boolean; name?: string }>();
-  const subgroups = new Map<
-    string,
-    { show_in_unbilled_order_list?: boolean; name?: string; group?: string | { _id?: string } }
-  >();
 
   for (const raw of input.groups ?? []) {
     if (!raw || typeof raw !== "object") continue;
@@ -222,18 +169,6 @@ export function buildUnbilledVisibilityCatalog(input: {
     groups.set(id, {
       show_in_unbilled_order_list: row.show_in_unbilled_order_list as boolean | undefined,
       name: row.name != null ? String(row.name) : undefined,
-    });
-  }
-
-  for (const raw of input.subgroups ?? []) {
-    if (!raw || typeof raw !== "object") continue;
-    const row = raw as Record<string, unknown>;
-    const id = refId(row._id ?? row.id);
-    if (!id) continue;
-    subgroups.set(id, {
-      show_in_unbilled_order_list: row.show_in_unbilled_order_list as boolean | undefined,
-      name: row.name != null ? String(row.name) : undefined,
-      group: row.group as string | { _id?: string },
     });
   }
 
@@ -247,7 +182,6 @@ export function buildUnbilledVisibilityCatalog(input: {
     products.set(id, {
       show_in_unbilled_order_list: row.show_in_unbilled_order_list as boolean | null | undefined,
       product_group: row.product_group as string | { _id?: string; name?: string },
-      product_subgroup: row.product_subgroup as string | { _id?: string; name?: string },
       product_name,
       sku,
     });
@@ -257,7 +191,7 @@ export function buildUnbilledVisibilityCatalog(input: {
     if (nameKey && !productByName.has(nameKey)) productByName.set(nameKey, id);
   }
 
-  return { products, productBySku, productByName, groups, subgroups };
+  return { products, productBySku, productByName, groups };
 }
 
 export function productRowShowInUnbilledList(

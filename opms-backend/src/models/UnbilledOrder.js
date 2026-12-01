@@ -42,7 +42,6 @@ const unbilledOrderItemSchema = new mongoose.Schema(
     },
 
     product_group: { type: String, trim: true, default: "" },
-    product_subgroup: { type: String, trim: true, default: "" },
     product_group_id: { type: String, trim: true, default: "" },
 
     /** Account/finance-cleared approved qty on the order line. */

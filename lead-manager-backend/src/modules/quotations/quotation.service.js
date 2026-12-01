@@ -2941,7 +2941,6 @@ async function convert(id, body = {}, user) {
         brand: prodItem.brand || pDoc?.brand || undefined,
         manufacturer: prodItem.manufacturer || pDoc?.manufacturer || undefined,
         product_group: prodItem.product_group || pDoc?.product_group || undefined,
-        product_subgroup: prodItem.product_subgroup || pDoc?.product_subgroup || undefined,
         unit: pDoc?.unit || prodItem.unit || 'pcs',
         ordered_quantity: qty,
         approved_quantity: qty,

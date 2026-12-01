@@ -24,7 +24,6 @@ export type LineDraft = {
   brand: string;
   manufacturer: string;
   product_group: string;
-  product_subgroup: string;
   unit: string;
   hsn_code: string;
   gst_percent: number;
@@ -208,7 +207,6 @@ export function lineFromRaw(line: any, idx: number, orderId: string): LineDraft 
     brand: String(line?.brand || ""),
     manufacturer: String(line?.manufacturer || ""),
     product_group: String(line?.product_group || ""),
-    product_subgroup: String(line?.product_subgroup || ""),
     unit: String(line?.unit || "pcs"),
     hsn_code: String(line?.hsn_code || ""),
     gst_percent: Number(line?.gst_percent ?? 0),
@@ -249,7 +247,6 @@ export function emptyLine(): LineDraft {
     brand: "",
     manufacturer: "",
     product_group: "",
-    product_subgroup: "",
     unit: "pcs",
     hsn_code: "",
     gst_percent: 0,
@@ -290,7 +287,6 @@ export function linesToPayload(lines: LineDraft[]) {
       brand: line.brand,
       manufacturer: line.manufacturer,
       product_group: line.product_group,
-      product_subgroup: line.product_subgroup,
       unit: line.unit,
       hsn_code: line.hsn_code,
       gst_percent: line.gst_percent,

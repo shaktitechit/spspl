@@ -3,7 +3,6 @@
 import { useMemo } from "react";
 import {
   useListProductGroupsQuery,
-  useListProductSubgroupsQuery,
   useListProductsQuery,
 } from "@/store/api";
 import {
@@ -19,16 +18,12 @@ function pickRows(data: unknown): unknown[] {
   return [];
 }
 
-/** Catalog maps for Unbilled Order product visibility (groups, subgroups, products). */
+/** Catalog maps for Unbilled Order product visibility (groups, products). */
 export function useUnbilledVisibilityCatalog(enabled = true): {
   catalog: UnbilledVisibilityCatalog;
   isLoading: boolean;
 } {
   const { data: groupsData, isLoading: lg } = useListProductGroupsQuery(
-    { limit: 5000 },
-    { skip: !enabled },
-  );
-  const { data: subgroupsData, isLoading: ls } = useListProductSubgroupsQuery(
     { limit: 5000 },
     { skip: !enabled },
   );
@@ -46,13 +41,12 @@ export function useUnbilledVisibilityCatalog(enabled = true): {
     }
     return buildUnbilledVisibilityCatalog({
       groups: pickRows(groupsData),
-      subgroups: pickRows(subgroupsData),
       products,
     });
-  }, [groupsData, subgroupsData, productsData]);
+  }, [groupsData, productsData]);
 
   return {
     catalog,
-    isLoading: enabled && (lg || ls || lp),
+    isLoading: enabled && (lg || lp),
   };
 }

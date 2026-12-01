@@ -109,7 +109,6 @@ type LineRow = {
   brand: string;
   manufacturer: string;
   product_group: string;
-  product_subgroup: string;
   unit: string;
   quantity: number;
   free_qty: number;
@@ -133,7 +132,6 @@ function newLine(): LineRow {
     brand: "",
     manufacturer: "",
     product_group: "",
-    product_subgroup: "",
     unit: "",
     quantity: 1,
     free_qty: 0,
@@ -1139,7 +1137,6 @@ export default function CoordinatorCreateOrderPage({
               brand: "",
               manufacturer: "",
               product_group: "",
-              product_subgroup: "",
               unit: "",
               unit_price: 0,
               gst_percent: 18,
@@ -1155,7 +1152,6 @@ export default function CoordinatorCreateOrderPage({
             brand: String(p.brand ?? ""),
             manufacturer: String(p.manufacturer ?? ""),
             product_group: String(p.product_group ?? ""),
-            product_subgroup: String(p.product_subgroup ?? ""),
             unit: String(p.unit ?? ""),
             unit_price: unitPrice,
             discount_percent: 0,
@@ -1300,7 +1296,6 @@ export default function CoordinatorCreateOrderPage({
           brand: String(newProd.brand ?? ""),
           manufacturer: String(newProd.manufacturer ?? ""),
           product_group: String(newProd.product_group ?? ""),
-          product_subgroup: String(newProd.product_subgroup ?? ""),
           unit: String(newProd.unit ?? "Pcs"),
           quantity: 1,
           free_qty: 0,
@@ -1338,7 +1333,6 @@ export default function CoordinatorCreateOrderPage({
           brand: prod ? String(prod.brand || "") : "",
           manufacturer: prod ? String(prod.manufacturer || "") : "",
           product_group: prod ? String(prod.product_group || "") : "",
-          product_subgroup: prod ? String(prod.product_subgroup || "") : "",
           unit: prod ? String(prod.unit || "") : "",
           quantity: item.quantity > 0 ? item.quantity : 1,
           free_qty: item.free_qty || 0,
@@ -1448,7 +1442,6 @@ export default function CoordinatorCreateOrderPage({
           brand: l.brand,
           manufacturer: l.manufacturer,
           product_group: l.product_group,
-          product_subgroup: l.product_subgroup,
           unit: l.unit,
           quantity: Number(l.quantity),
           free_quantity: Number(l.free_qty || 0),

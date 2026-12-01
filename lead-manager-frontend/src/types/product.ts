@@ -9,7 +9,6 @@ export interface ProductRecord {
   sku?: string | null;
   hsn_code?: string | null;
   product_group?: string | null;
-  product_subgroup?: string | null;
   brand?: string | null;
   manufacturer?: string | null;
   unit?: string;
@@ -27,7 +26,6 @@ export interface ProductRecord {
 export interface ProductListParams {
   search?: string;
   group?: string;
-  subgroup?: string;
   brand?: string;
   manufacturer?: string;
   status?: string;

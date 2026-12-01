@@ -240,7 +240,6 @@ export function preserveKitBucketItems(
         brand: String(item.brand ?? ""),
         manufacturer: String(item.manufacturer ?? ""),
         product_group: String(item.product_group ?? ""),
-        product_subgroup: String(item.product_subgroup ?? ""),
         unit: String(item.unit ?? ""),
         quantity: Number(item.ordered_quantity ?? item.quantity ?? 0),
         ordered_quantity: Number(item.ordered_quantity ?? item.quantity ?? 0),

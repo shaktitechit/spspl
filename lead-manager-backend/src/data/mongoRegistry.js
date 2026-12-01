@@ -773,7 +773,6 @@ function registerModels() {
       brand: String,
       manufacturer: String,
       product_group: String,
-      product_subgroup: String,
       unit: String,
       hsn_code: String,
       gst_percent: { type: Number, default: 18 },

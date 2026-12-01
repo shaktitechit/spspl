@@ -145,7 +145,6 @@ export const medicaApi = createApi({
 
     "Products",
     "ProductGroups",
-    "ProductSubgroups",
     "ProductBrands",
     "ProductManufacturers",
     "ProductUnits",

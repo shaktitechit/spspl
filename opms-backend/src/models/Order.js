@@ -81,7 +81,6 @@ const orderItemSchema = new mongoose.Schema(
     brand: String,
     manufacturer: String,
     product_group: String,
-    product_subgroup: String,
     unit: String,
     hsn_code: String,
 

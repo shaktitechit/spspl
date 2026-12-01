@@ -113,7 +113,6 @@ type LineRow = {
   brand: string;
   manufacturer: string;
   product_group: string;
-  product_subgroup: string;
   unit: string;
   quantity: number;
   free_qty: number;
@@ -137,7 +136,6 @@ function newLine(): LineRow {
     brand: "",
     manufacturer: "",
     product_group: "",
-    product_subgroup: "",
     unit: "",
     quantity: 1,
     free_qty: 0,
@@ -1168,7 +1166,6 @@ export default function AdminCreateOrderPage({
           brand: String(p.brand ?? ""),
           manufacturer: String(p.manufacturer ?? ""),
           product_group: String(p.product_group ?? ""),
-          product_subgroup: String(p.product_subgroup ?? ""),
           unit: String(p.unit ?? ""),
           quantity: Math.max(1, Number(pref.quantity) || 1),
           unit_price: Number(p.unit_price ?? p.sr_rate ?? p.selling_price ?? 0) || 0,
@@ -1424,7 +1421,6 @@ export default function AdminCreateOrderPage({
               brand: "",
               manufacturer: "",
               product_group: "",
-              product_subgroup: "",
               unit: "",
               unit_price: 0,
               gst_percent: 18,
@@ -1441,7 +1437,6 @@ export default function AdminCreateOrderPage({
             brand: String(p.brand ?? ""),
             manufacturer: String(p.manufacturer ?? ""),
             product_group: String(p.product_group ?? ""),
-            product_subgroup: String(p.product_subgroup ?? ""),
             unit: String(p.unit ?? ""),
             unit_price: price,
             gst_percent: Number(p.gst_percent ?? p.default_gst_rate ?? p.gst_rate ?? 18),
@@ -1472,7 +1467,6 @@ export default function AdminCreateOrderPage({
           brand: String(newProd.brand ?? ""),
           manufacturer: String(newProd.manufacturer ?? ""),
           product_group: String(newProd.product_group ?? ""),
-          product_subgroup: String(newProd.product_subgroup ?? ""),
           unit: String(newProd.unit ?? "Pcs"),
           quantity: 1,
           free_qty: 0,
@@ -1530,7 +1524,6 @@ export default function AdminCreateOrderPage({
           brand: prod ? String(prod.brand || "") : (item.brand || ""),
           manufacturer: prod ? String(prod.manufacturer || "") : (item.manufacturer || ""),
           product_group: prod ? String(prod.product_group || "") : (item.product_group || ""),
-          product_subgroup: prod ? String(prod.product_subgroup || "") : (item.product_subgroup || ""),
           unit: prod ? String(prod.unit || "") : (item.unit || ""),
           quantity: item.quantity > 0 ? item.quantity : 1,
           free_qty: item.free_qty || 0,
@@ -1582,7 +1575,6 @@ export default function AdminCreateOrderPage({
           brand: l.brand || "",
           manufacturer: l.manufacturer || "",
           product_group: l.product_group || "",
-          product_subgroup: l.product_subgroup || "",
           unit: l.unit || "",
           ordered_quantity: Number(l.quantity),
           free_quantity: Number(l.free_qty || 0),

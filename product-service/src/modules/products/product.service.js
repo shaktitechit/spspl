@@ -23,7 +23,6 @@ const PATCHABLE_KEYS = Object.freeze([
   'sku',
   'hsn_code',
   'product_group',
-  'product_subgroup',
   'brand',
   'manufacturer',
   'unit',
@@ -113,10 +112,10 @@ async function findOrCreateNamedRef(Model, name, { extraFilter = {}, createField
 
 /**
  * Resolve name/ObjectId inputs to Product* ObjectIds.
- * Unknown names for group / brand / manufacturer / subgroup are created and linked.
+ * Unknown names for group / brand / manufacturer are created and linked.
  * @param {object} payload
  * @param {object|null} user
- * @param {object|null} [existing] current product doc (for subgroup → group fallback)
+ * @param {object|null} [existing] current product doc
  */
 async function resolveProductRefs(payload, user, existing = null) {
   console.log('[DEBUG] resolveProductRefs payload before:', JSON.stringify(payload));
@@ -167,7 +166,7 @@ async function resolveUnitInPayload(payload, user, existing = null) {
 async function _resolveProductRefs(payload, user, existing = null) {
   await resolveUnitInPayload(payload, user, existing);
 
-  const { ProductGroup, ProductSubgroup, ProductBrand, ProductManufacturer } = getModels();
+  const { ProductGroup, ProductBrand, ProductManufacturer } = getModels();
 
   const fields = [
     { key: 'product_group', model: ProductGroup },
@@ -200,51 +199,6 @@ async function _resolveProductRefs(payload, user, existing = null) {
     const doc = await findOrCreateNamedRef(field.model, normalized, { user });
     payload[field.key] = doc._id;
   }
-
-  if (!Object.prototype.hasOwnProperty.call(payload, 'product_subgroup') && existing) {
-    const existingVal = existing._doc ? existing._doc.product_subgroup : (existing.get ? existing.get('product_subgroup') : existing.product_subgroup);
-    if (existingVal !== undefined && existingVal !== null && typeof existingVal === 'string' && !isObjectId(existingVal)) {
-      payload.product_subgroup = existingVal;
-    }
-  }
-
-  if (!Object.prototype.hasOwnProperty.call(payload, 'product_subgroup')) return;
-
-  const normalizedSub = normalizeRefInput(payload.product_subgroup);
-  if (normalizedSub == null) {
-    payload.product_subgroup = null;
-    return;
-  }
-
-  // Prefer group from this patch (including explicit null); else keep the product's existing group.
-  let groupRef = null;
-  if (Object.prototype.hasOwnProperty.call(payload, 'product_group')) {
-    groupRef = payload.product_group;
-  } else if (existing?.product_group != null) {
-    groupRef = existing.product_group;
-  }
-
-  if (isObjectId(normalizedSub)) {
-    const existingSub = await ProductSubgroup.findOne({ _id: normalizedSub, deletedAt: null });
-    if (!existingSub) throw new ApiError(400, 'Unknown product subgroup');
-    // Keep subgroup aligned to the product's group when a group is known.
-    if (groupRef && String(existingSub.group) !== String(groupRef)) {
-      throw new ApiError(400, 'Product subgroup does not belong to the selected group');
-    }
-    payload.product_subgroup = existingSub._id;
-    return;
-  }
-
-  if (!groupRef) {
-    throw new ApiError(400, 'Product group is required when setting a subgroup');
-  }
-
-  const subgroup = await findOrCreateNamedRef(ProductSubgroup, normalizedSub, {
-    extraFilter: { group: groupRef },
-    createFields: { group: groupRef },
-    user,
-  });
-  payload.product_subgroup = subgroup._id;
 }
 
 /** Allowlisted PATCH aligned with mongoRegistry Product schema. */
@@ -266,7 +220,6 @@ function sanitizePatch(patch) {
     if (
       k === 'generic_name' ||
       k === 'product_group' ||
-      k === 'product_subgroup' ||
       k === 'brand' ||
       k === 'manufacturer' ||
       k === 'unit'
@@ -563,7 +516,6 @@ async function create(body, user) {
     sku: skuTrim || undefined,
     hsn_code: hsnTrim || undefined,
     product_group: body.product_group,
-    product_subgroup: body.product_subgroup,
     brand: body.brand,
     manufacturer: body.manufacturer,
     unit: body.unit,
@@ -721,7 +673,6 @@ async function bulkCreate(items, user) {
       sku: skuTrim || undefined,
       hsn_code: hsnTrim || undefined,
       product_group: item.product_group,
-      product_subgroup: item.product_subgroup,
       brand: brandName || undefined,
       manufacturer: mfrName || undefined,
       unit: unitVal,
@@ -875,9 +826,6 @@ async function syncFromGoogleSheet(row) {
   if (row.product_group !== undefined || row.group !== undefined) {
     payload.product_group = String(row.product_group ?? row.group ?? '').trim();
   }
-  if (row.product_subgroup !== undefined || row.subgroup !== undefined) {
-    payload.product_subgroup = String(row.product_subgroup ?? row.subgroup ?? '').trim();
-  }
   if (row.brand !== undefined) payload.brand = String(row.brand ?? '').trim();
   if (row.manufacturer !== undefined) payload.manufacturer = String(row.manufacturer ?? '').trim();
 
@@ -936,13 +884,12 @@ async function syncFromGoogleSheet(row) {
 }
 
 async function getMetaOptions() {
-  const { ProductGroup, ProductSubgroup, ProductBrand, ProductManufacturer, ProductUnit } = getModels();
+  const { ProductGroup, ProductBrand, ProductManufacturer, ProductUnit } = getModels();
   const { ensureProductUnitsSeeded } = require('../productUnits/productUnit.service');
   await ensureProductUnitsSeeded();
 
-  const [groups, subgroups, brands, manufacturers, units] = await Promise.all([
+  const [groups, brands, manufacturers, units] = await Promise.all([
     ProductGroup.find({ deletedAt: null }).sort({ name: 1 }).lean(),
-    ProductSubgroup.find({ deletedAt: null }).sort({ name: 1 }).lean(),
     ProductBrand.find({ deletedAt: null }).sort({ name: 1 }).lean(),
     ProductManufacturer.find({ deletedAt: null }).sort({ name: 1 }).lean(),
     ProductUnit.find({ deletedAt: null, is_active: { $ne: false } }).sort({ name: 1 }).lean(),
@@ -950,7 +897,6 @@ async function getMetaOptions() {
 
   return {
     groups: groups.map(toPlain),
-    subgroups: subgroups.map(toPlain),
     brands: brands.map(toPlain),
     manufacturers: manufacturers.map(toPlain),
     units: units.map(toPlain),

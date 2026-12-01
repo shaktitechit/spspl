@@ -38,12 +38,10 @@ import { OrderListPaginationBar } from "@/components/portal/shared/orders/list/O
 import { ListEntitySearchPanel } from "@/components/portal/shared/orders/list/ListEntitySearchPanel";
 import { OrderListBottomTabStrip } from "@/components/portal/shared/orders/list/OrderListBottomTabStrip";
 import ListProductGroupsPage from "./ListProductGroupsPage";
-import ListProductSubgroupsPage from "./ListProductSubgroupsPage";
 import ListProductBrandsPage from "./ListProductBrandsPage";
 import ListProductManufacturersPage from "./ListProductManufacturersPage";
 import ListProductUnitsPage from "./ListProductUnitsPage";
 import GroupProductsPage from "./GroupProductsPage";
-import SubgroupProductsPage from "./SubgroupProductsPage";
 import BrandProductsPage from "./BrandProductsPage";
 import ManufacturerProductsPage from "./ManufacturerProductsPage";
 import { productRefLabel } from "@/components/portal/shared/lib/productRefLabel";
@@ -76,7 +74,6 @@ type ProductRow = {
   aliases?: string[];
   hsn_code?: string;
   product_group?: string;
-  product_subgroup?: string;
   brand?: string;
   manufacturer?: string;
   unit?: string;
@@ -411,9 +408,6 @@ export default function ListProductsPage({
   if (view === "groups") {
     return <ListProductGroupsPage portalHome={portalHome} />;
   }
-  if (view === "subgroups") {
-    return <ListProductSubgroupsPage portalHome={portalHome} />;
-  }
   if (view === "brands") {
     return <ListProductBrandsPage portalHome={portalHome} />;
   }
@@ -425,9 +419,6 @@ export default function ListProductsPage({
   }
   if (view === "group-products") {
     return <GroupProductsPage portalHome={portalHome} />;
-  }
-  if (view === "subgroup-products") {
-    return <SubgroupProductsPage portalHome={portalHome} />;
   }
   if (view === "brand-products") {
     return <BrandProductsPage portalHome={portalHome} />;
@@ -633,9 +624,7 @@ export default function ListProductsPage({
                     const id = rowKey(p);
                     const label = rowLabel(p, id);
                     const name = p.product_name || "—";
-                    const groupPart = productRefLabel(p.product_group);
-                    const subgroupPart = productRefLabel(p.product_subgroup);
-                    const groupText = [groupPart, subgroupPart].filter(Boolean).join(" / ") || "—";
+                    const groupText = productRefLabel(p.product_group) || "—";
 
                     const brandPart = productRefLabel(p.brand);
                     const mfrPart = productRefLabel(p.manufacturer);

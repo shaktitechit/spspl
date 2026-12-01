@@ -67,7 +67,6 @@ export const baseApi = createApi({
     "Product",
     "Products",
     "ProductGroups",
-    "ProductSubgroups",
     "ProductBrands",
     "ProductManufacturers",
     "ProductUnits",

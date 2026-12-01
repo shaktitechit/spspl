@@ -50,7 +50,6 @@ export type PreviousPartyOrderItem = {
   brand: string;
   manufacturer: string;
   product_group: string;
-  product_subgroup: string;
   unit: string;
   quantity: number;
   free_qty: number;
@@ -91,7 +90,6 @@ function mapOrderItem(
     brand: String(item.brand ?? ""),
     manufacturer: String(item.manufacturer ?? ""),
     product_group: String(item.product_group ?? ""),
-    product_subgroup: String(item.product_subgroup ?? ""),
     unit: String(item.unit ?? ""),
     quantity: Number(item.ordered_quantity ?? item.quantity ?? 1) || 1,
     free_qty: Number(item.free_quantity ?? item.free_qty ?? 0) || 0,

@@ -99,7 +99,6 @@ function newLine(): LineRow {
     brand: "",
     manufacturer: "",
     product_group: "",
-    product_subgroup: "",
     unit: "",
     quantity: 1,
     unit_price: 0,
@@ -126,7 +125,6 @@ type LineRow = {
   brand: string;
   manufacturer: string;
   product_group: string;
-  product_subgroup: string;
   unit: string;
   quantity: number;
   unit_price: number;
@@ -194,7 +192,6 @@ function linesFromDetail(raw: unknown): LineRow[] {
       brand: String(l.brand ?? ""),
       manufacturer: String(l.manufacturer ?? ""),
       product_group: String(l.product_group ?? ""),
-      product_subgroup: String(l.product_subgroup ?? ""),
       unit: String(l.unit ?? ""),
       quantity: Number(l.ordered_quantity ?? l.quantity ?? 1),
       unit_price: Number(l.unit_price ?? 0),
@@ -225,7 +222,6 @@ function buildPatchItems(lines: LineRow[]): Record<string, unknown>[] {
         brand: l.brand || "",
         manufacturer: l.manufacturer || "",
         product_group: l.product_group || "",
-        product_subgroup: l.product_subgroup || "",
         unit: l.unit || "",
         quantity: Number(l.quantity),
         ordered_quantity: Number(l.quantity),
@@ -256,7 +252,6 @@ function preserveKitBucketItems(
         brand: String(item.brand ?? ""),
         manufacturer: String(item.manufacturer ?? ""),
         product_group: String(item.product_group ?? ""),
-        product_subgroup: String(item.product_subgroup ?? ""),
         unit: String(item.unit ?? ""),
         quantity: Number(item.ordered_quantity ?? item.quantity ?? 0),
         ordered_quantity: Number(item.ordered_quantity ?? item.quantity ?? 0),
@@ -458,7 +453,6 @@ export function OrderDetailModal({
               brand: "",
               manufacturer: "",
               product_group: "",
-              product_subgroup: "",
               unit: "",
               unit_price: 0,
               gst_percent: 18,
@@ -473,7 +467,6 @@ export function OrderDetailModal({
             brand: String(p.brand ?? ""),
             manufacturer: String(p.manufacturer ?? ""),
             product_group: String(p.product_group ?? ""),
-            product_subgroup: String(p.product_subgroup ?? ""),
             unit: String(p.unit ?? ""),
             unit_price: price,
             gst_percent: Number(p.gst_percent ?? p.default_gst_rate ?? p.gst_rate ?? 18),

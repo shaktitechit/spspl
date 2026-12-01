@@ -1630,7 +1630,6 @@ const spec = {
           brand: { type: 'string' },
           manufacturer: { type: 'string' },
           product_group: { type: 'string' },
-          product_subgroup: { type: 'string' },
           unit: { type: 'string' },
           gst_percent: { type: 'number', default: 0 },
           quantity: { type: 'number' },

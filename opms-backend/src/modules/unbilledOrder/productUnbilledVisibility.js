@@ -1,6 +1,6 @@
 /**
- * Unbilled line visibility: resolve product from line → subgroup → group, then
- * apply flags in order group → subgroup → product (inline).
+ * Unbilled line visibility: resolve product from line → group, then
+ * apply flags in order group → product (inline).
  */
 const mongoose = require('mongoose');
 
@@ -44,58 +44,21 @@ function resolveGroupId(groupRef, groupById) {
   return '';
 }
 
-function resolveSubgroupId(subgroupRef, groupId, subgroupById) {
-  let subgroupId = refId(subgroupRef);
-  if (subgroupId && isObjectIdString(subgroupId)) return subgroupId;
-  const name = legacyRefName(subgroupRef);
-  if (!name) return '';
-  const n = name.toLowerCase();
-  for (const [id, subgroup] of subgroupById.entries()) {
-    if (String(subgroup.name || '').trim().toLowerCase() !== n) continue;
-    if (groupId && refId(subgroup.group) !== groupId) continue;
-    return id;
-  }
-  return '';
-}
-
 /**
- * From product master: subgroup id (if any), then group id (product group or subgroup.parent).
+ * Visibility from catalog only: group → inline product flag.
  */
-function resolveGroupSubgroupFromProduct(product, subgroupById, groupById) {
-  if (!product) return { subgroupId: '', groupId: '' };
-  let groupId = resolveGroupId(product.product_group, groupById);
-  const subgroupId = resolveSubgroupId(product.product_subgroup, groupId, subgroupById);
-  if (!groupId && subgroupId) {
-    const subgroup = subgroupById.get(subgroupId);
-    if (subgroup) groupId = resolveGroupId(subgroup.group, groupById);
-  }
-  return { subgroupId, groupId };
-}
-
-/**
- * Visibility from catalog only: group → subgroup → inline product flag.
- */
-function effectiveFromMaps(productId, productById, subgroupById, groupById) {
+function effectiveFromMaps(productId, productById, groupById) {
   const pid = refId(productId);
   if (!pid) return true;
 
   const product = productById.get(pid);
   if (!product) return true;
 
-  const { subgroupId, groupId } = resolveGroupSubgroupFromProduct(
-    product,
-    subgroupById,
-    groupById,
-  );
+  const groupId = resolveGroupId(product.product_group, groupById);
 
   if (groupId) {
     const group = groupById.get(groupId);
     if (group && isExcludedFlag(group.show_in_unbilled_order_list)) return false;
-  }
-
-  if (subgroupId) {
-    const subgroup = subgroupById.get(subgroupId);
-    if (subgroup && isExcludedFlag(subgroup.show_in_unbilled_order_list)) return false;
   }
 
   if (product.show_in_unbilled_order_list != null) {
@@ -216,28 +179,19 @@ function resolveProductIdFromLine(item, orderLine, maps) {
 }
 
 async function loadUnbilledVisibilityMaps(productIds, models = null, lineKeys = []) {
-  const { Product, ProductSubgroup, ProductGroup } = models || require('../../data/mongoRegistry').getModels();
+  const { Product, ProductGroup } = models || require('../../data/mongoRegistry').getModels();
   const unique = [...new Set((productIds || []).map((id) => refId(id)).filter(Boolean))];
 
   const productById = new Map();
   const productBySku = new Map();
   const productByName = new Map();
-  const subgroupById = new Map();
   const groupById = new Map();
 
-  const [allGroups, allSubgroups] = await Promise.all([
-    ProductGroup.find({ deletedAt: null })
-      .select('_id name show_in_unbilled_order_list')
-      .lean(),
-    ProductSubgroup.find({ deletedAt: null })
-      .select('_id name group show_in_unbilled_order_list')
-      .lean(),
-  ]);
+  const allGroups = await ProductGroup.find({ deletedAt: null })
+    .select('_id name show_in_unbilled_order_list')
+    .lean();
   for (const row of allGroups) {
     groupById.set(String(row._id), row);
-  }
-  for (const row of allSubgroups) {
-    subgroupById.set(String(row._id), row);
   }
 
   const skuQuery = new Set();
@@ -257,29 +211,15 @@ async function loadUnbilledVisibilityMaps(productIds, models = null, lineKeys = 
       deletedAt: null,
       $or: orClauses,
     })
-      .select('_id product_group product_subgroup show_in_unbilled_order_list product_name sku')
+      .select('_id product_group show_in_unbilled_order_list product_name sku')
       .lean();
 
-    const subgroupIds = new Set();
     const groupIds = new Set();
 
     for (const row of products) {
       indexProductRow(row, productById, productBySku, productByName);
-      const sg = refId(row.product_subgroup);
       const gr = refId(row.product_group);
-      if (sg && isObjectIdString(sg)) subgroupIds.add(sg);
       if (gr && isObjectIdString(gr)) groupIds.add(gr);
-    }
-
-    if (subgroupIds.size) {
-      const subgroups = await ProductSubgroup.find({ _id: { $in: [...subgroupIds] }, deletedAt: null })
-        .select('_id group show_in_unbilled_order_list name')
-        .lean();
-      for (const row of subgroups) {
-        subgroupById.set(String(row._id), row);
-        const gr = refId(row.group);
-        if (gr && isObjectIdString(gr)) groupIds.add(gr);
-      }
     }
 
     if (groupIds.size) {
@@ -294,15 +234,12 @@ async function loadUnbilledVisibilityMaps(productIds, models = null, lineKeys = 
     }
   }
 
-  return { productById, productBySku, productByName, subgroupById, groupById };
+  return { productById, productBySku, productByName, groupById };
 }
 
-function catalogHasHiddenEntries(groupById, subgroupById, productById) {
+function catalogHasHiddenEntries(groupById, productById) {
   for (const group of groupById.values()) {
     if (isExcludedFlag(group.show_in_unbilled_order_list)) return true;
-  }
-  for (const subgroup of subgroupById.values()) {
-    if (isExcludedFlag(subgroup.show_in_unbilled_order_list)) return true;
   }
   for (const product of productById.values()) {
     if (isExcludedFlag(product.show_in_unbilled_order_list)) return true;
@@ -312,15 +249,14 @@ function catalogHasHiddenEntries(groupById, subgroupById, productById) {
 
 function productVisibleForUnbilled(productId, maps) {
   if (!maps) return true;
-  const { productById, subgroupById, groupById } = maps;
-  if (!catalogHasHiddenEntries(groupById, subgroupById, productById)) return true;
-  return effectiveFromMaps(productId, productById, subgroupById, groupById);
+  const { productById, groupById } = maps;
+  if (!catalogHasHiddenEntries(groupById, productById)) return true;
+  return effectiveFromMaps(productId, productById, groupById);
 }
 
-/** Copy group/subgroup snapshot fields from order line + product master. */
+/** Copy group snapshot fields from order line + product master. */
 function snapshotFieldsForUnbilledLine(orderLine, productDoc) {
   const fromProductGroup = productDoc?.product_group;
-  const fromProductSubgroup = productDoc?.product_subgroup;
   let product_group_id = '';
   if (fromProductGroup && isObjectIdString(refId(fromProductGroup))) {
     product_group_id = refId(fromProductGroup);
@@ -329,11 +265,7 @@ function snapshotFieldsForUnbilledLine(orderLine, productDoc) {
     (orderLine?.product_group && String(orderLine.product_group).trim())
     || legacyRefName(fromProductGroup)
     || '';
-  const product_subgroup =
-    (orderLine?.product_subgroup && String(orderLine.product_subgroup).trim())
-    || legacyRefName(fromProductSubgroup)
-    || '';
-  return { product_group, product_subgroup, product_group_id };
+  return { product_group, product_group_id };
 }
 
 function num(value) {
@@ -344,8 +276,8 @@ function num(value) {
 /** Drop excluded lines and recompute rollups on a lean UnbilledOrder row. */
 function applyVisibilityToUnbilledRow(row, maps) {
   if (!row || !maps) return row;
-  const { subgroupById, groupById, productById } = maps;
-  if (!catalogHasHiddenEntries(groupById, subgroupById, productById)) return row;
+  const { groupById, productById } = maps;
+  if (!catalogHasHiddenEntries(groupById, productById)) return row;
   const items = Array.isArray(row.unbilled_items) ? row.unbilled_items : [];
   const kept = [];
   const orderLineMap = orderLineByItemId(

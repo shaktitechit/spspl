@@ -64,7 +64,6 @@ type ProductRow = {
   generic_name?: string;
   hsn_code?: string;
   product_group?: ProductRef;
-  product_subgroup?: ProductRef;
   brand?: ProductRef;
   manufacturer?: ProductRef;
   unit?: ProductRef;
@@ -100,20 +99,19 @@ const COLUMNS: { key: keyof ProductRow; label: string; headerLetter: string; rea
   { key: "brand", label: "Brand", headerLetter: "E", type: "text" },
   { key: "manufacturer", label: "Manufacturer", headerLetter: "F", type: "text" },
   { key: "product_group", label: "Product Group", headerLetter: "G", type: "text" },
-  { key: "product_subgroup", label: "Product Subgroup", headerLetter: "H", type: "text" },
-  { key: "base_price", label: "Base Price*", headerLetter: "I", type: "number" },
-  { key: "minimum_sale_rate", label: "Min Sale Rate*", headerLetter: "J", type: "number" },
-  { key: "mrp", label: "MRP", headerLetter: "K", type: "number" },
-  { key: "gst_percent", label: "GST %", headerLetter: "L", type: "number" },
-  { key: "unit", label: "Unit", headerLetter: "M", type: "text" },
-  { key: "warranty_months", label: "Warranty Months", headerLetter: "N", type: "number" },
-  { key: "unit_weight_kg", label: "Unit Weight (kg)", headerLetter: "O", type: "number" },
-  { key: "units_per_box", label: "Units Per Box", headerLetter: "P", type: "number" },
-  { key: "aliases", label: "Aliases", headerLetter: "Q", type: "text" },
-  { key: "tags", label: "Tags", headerLetter: "R", type: "text" },
-  { key: "description", label: "Description", headerLetter: "S", type: "text" },
-  { key: "is_active", label: "Active", headerLetter: "T", type: "boolean" },
-  { key: "is_featured", label: "Featured", headerLetter: "U", type: "boolean" },
+  { key: "base_price", label: "Base Price*", headerLetter: "H", type: "number" },
+  { key: "minimum_sale_rate", label: "Min Sale Rate*", headerLetter: "I", type: "number" },
+  { key: "mrp", label: "MRP", headerLetter: "J", type: "number" },
+  { key: "gst_percent", label: "GST %", headerLetter: "K", type: "number" },
+  { key: "unit", label: "Unit", headerLetter: "L", type: "text" },
+  { key: "warranty_months", label: "Warranty Months", headerLetter: "M", type: "number" },
+  { key: "unit_weight_kg", label: "Unit Weight (kg)", headerLetter: "N", type: "number" },
+  { key: "units_per_box", label: "Units Per Box", headerLetter: "O", type: "number" },
+  { key: "aliases", label: "Aliases", headerLetter: "P", type: "text" },
+  { key: "tags", label: "Tags", headerLetter: "Q", type: "text" },
+  { key: "description", label: "Description", headerLetter: "R", type: "text" },
+  { key: "is_active", label: "Active", headerLetter: "S", type: "boolean" },
+  { key: "is_featured", label: "Featured", headerLetter: "T", type: "boolean" },
 ];
 
 function pickList(raw: unknown): unknown[] {
@@ -190,7 +188,6 @@ export function GoogleSheetProductsModal({
   const [filterBrand, setFilterBrand] = useState<string>("all");
   const [filterManufacturer, setFilterManufacturer] = useState<string>("all");
   const [filterProductGroup, setFilterProductGroup] = useState<string>("all");
-  const [filterProductSubgroup, setFilterProductSubgroup] = useState<string>("all");
   const [filterTag, setFilterTag] = useState<string>("all");
 
   const uniqueGstRates = useMemo(() => {
@@ -230,15 +227,6 @@ export function GoogleSheetProductsModal({
     return Array.from(values).sort();
   }, [localRows]);
 
-  const uniqueProductSubgroups = useMemo(() => {
-    const values = new Set<string>();
-    localRows.forEach(r => {
-      const psg = refName(r.product_subgroup).trim();
-      if (psg) values.add(psg);
-    });
-    return Array.from(values).sort();
-  }, [localRows]);
-
   const uniqueTags = useMemo(() => {
     const values = new Set<string>();
     localRows.forEach(r => {
@@ -268,7 +256,6 @@ export function GoogleSheetProductsModal({
       filterBrand !== "all" ||
       filterManufacturer !== "all" ||
       filterProductGroup !== "all" ||
-      filterProductSubgroup !== "all" ||
       filterTag !== "all"
     );
   }, [
@@ -282,7 +269,6 @@ export function GoogleSheetProductsModal({
     filterBrand,
     filterManufacturer,
     filterProductGroup,
-    filterProductSubgroup,
     filterTag
   ]);
 
@@ -297,7 +283,6 @@ export function GoogleSheetProductsModal({
     setFilterBrand("all");
     setFilterManufacturer("all");
     setFilterProductGroup("all");
-    setFilterProductSubgroup("all");
     setFilterTag("all");
   };
 
@@ -311,7 +296,6 @@ export function GoogleSheetProductsModal({
     brand: 120,
     manufacturer: 150,
     product_group: 120,
-    product_subgroup: 120,
     base_price: 100,
     minimum_sale_rate: 120,
     mrp: 100,
@@ -382,10 +366,6 @@ export function GoogleSheetProductsModal({
     () => dedupeMetaOptionsByName(metaOptions?.groups),
     [metaOptions?.groups],
   );
-  const metaSubgroups = useMemo(
-    () => dedupeMetaOptionsByName(metaOptions?.subgroups),
-    [metaOptions?.subgroups],
-  );
   const metaBrands = useMemo(
     () => dedupeMetaOptionsByName(metaOptions?.brands),
     [metaOptions?.brands],
@@ -452,7 +432,6 @@ export function GoogleSheetProductsModal({
           key === "brand" ||
           key === "manufacturer" ||
           key === "product_group" ||
-          key === "product_subgroup" ||
           key === "unit"
             ? refName(val)
             : key === "description" && typeof val === "string" && isRichHtml(val)
@@ -553,7 +532,6 @@ export function GoogleSheetProductsModal({
       colKey === "brand" ||
       colKey === "manufacturer" ||
       colKey === "product_group" ||
-      colKey === "product_subgroup" ||
       colKey === "unit"
         ? refName(orig)
         : orig;
@@ -626,7 +604,6 @@ export function GoogleSheetProductsModal({
           refName(r.brand).toLowerCase().includes(query) ||
           refName(r.manufacturer).toLowerCase().includes(query) ||
           refName(r.product_group).toLowerCase().includes(query) ||
-          refName(r.product_subgroup).toLowerCase().includes(query) ||
           refName(r.unit).toLowerCase().includes(query) ||
           richHtmlToPlainText(r.description).toLowerCase().includes(query) ||
           (Array.isArray(r.aliases) ? r.aliases.join(", ") : String(r.aliases || "")).toLowerCase().includes(query) ||
@@ -693,12 +670,7 @@ export function GoogleSheetProductsModal({
       rows = rows.filter(r => refName(r.product_group).trim() === filterProductGroup);
     }
 
-    // 10. Product Subgroup Filter
-    if (filterProductSubgroup !== "all") {
-      rows = rows.filter(r => refName(r.product_subgroup).trim() === filterProductSubgroup);
-    }
-
-    // 11. Tag Filter
+    // 10. Tag Filter
     if (filterTag !== "all") {
       rows = rows.filter(r => {
         if (Array.isArray(r.tags)) {
@@ -712,7 +684,7 @@ export function GoogleSheetProductsModal({
 
     // Apply sorting
     if (sortConfig) {
-      const refKeys = new Set(["brand", "manufacturer", "product_group", "product_subgroup", "unit"]);
+      const refKeys = new Set(["brand", "manufacturer", "product_group", "unit"]);
       rows.sort((a, b) => {
         const rawA = a[sortConfig.key];
         const rawB = b[sortConfig.key];
@@ -745,7 +717,6 @@ export function GoogleSheetProductsModal({
     filterBrand,
     filterManufacturer,
     filterProductGroup,
-    filterProductSubgroup,
     filterTag,
     sortConfig
   ]);
@@ -881,8 +852,7 @@ function onEdit(e) {
         const stringified =
           col.key === "brand" ||
           col.key === "manufacturer" ||
-          col.key === "product_group" ||
-          col.key === "product_subgroup"
+          col.key === "product_group"
             ? refName(val)
             : col.key === "description"
               ? richHtmlToPlainText(typeof val === "string" ? val : "")
@@ -1194,21 +1164,6 @@ function onEdit(e) {
                         </select>
                       </div>
 
-                      {/* Product Subgroup select */}
-                      <div>
-                        <label className="block font-medium text-slate-550 dark:text-slate-400 mb-1">Product Subgroup</label>
-                        <select
-                          value={filterProductSubgroup}
-                          onChange={e => setFilterProductSubgroup(e.target.value)}
-                          className="w-full rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-850 px-2.5 py-1.5 text-slate-800 dark:text-slate-100 outline-none focus:border-emerald-500"
-                        >
-                          <option value="all">All subgroups</option>
-                          {uniqueProductSubgroups.map((psg, i) => (
-                            <option key={`filter-subgroup:${psg}:${i}`} value={psg}>{psg}</option>
-                          ))}
-                        </select>
-                      </div>
-
                       {/* Tag select */}
                       <div>
                         <label className="block font-medium text-slate-550 dark:text-slate-400 mb-1">Tag</label>
@@ -1484,7 +1439,6 @@ function onEdit(e) {
                           col.key === "brand" ||
                           col.key === "manufacturer" ||
                           col.key === "product_group" ||
-                          col.key === "product_subgroup" ||
                           col.key === "unit"
                             ? refName(rawCellVal)
                             : rawCellVal;
@@ -1551,7 +1505,7 @@ function onEdit(e) {
                                       className="h-4 w-4 rounded border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-emerald-600 focus:ring-emerald-500 focus:ring-offset-0 focus:ring-offset-transparent cursor-pointer"
                                     />
                                   </div>
-                                ) : ["product_group", "product_subgroup", "brand", "manufacturer", "unit"].includes(col.key) ? (
+                                ) : ["product_group", "brand", "manufacturer", "unit"].includes(col.key) ? (
                                   <select
                                     value={String(cellVal || "")}
                                     onChange={e => {
@@ -1567,11 +1521,6 @@ function onEdit(e) {
                                     {col.key === "product_group" && metaGroups.map((g, gi) => (
                                       <option key={metaOptionKey("group", g, gi)} value={g.name} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100">
                                         {g.name}
-                                      </option>
-                                    ))}
-                                    {col.key === "product_subgroup" && metaSubgroups.map((sg, sgi) => (
-                                      <option key={metaOptionKey("subgroup", sg, sgi)} value={sg.name} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-100">
-                                        {sg.name}
                                       </option>
                                     ))}
                                     {col.key === "brand" && metaBrands.map((b, bi) => (
@@ -1681,7 +1630,6 @@ function onEdit(e) {
                                     type={col.type === "number" ? "number" : "text"}
                                     list={
                                       col.key === "product_group" ? "grid-group-options" :
-                                      col.key === "product_subgroup" ? "grid-subgroup-options" :
                                       col.key === "brand" ? "grid-brand-options" :
                                       col.key === "manufacturer" ? "grid-manufacturer-options" :
                                       col.key === "unit" ? "grid-unit-options" : undefined
@@ -1894,7 +1842,6 @@ function onEdit(e) {
                     <div className="bg-slate-100 dark:bg-slate-850 border border-slate-200 dark:border-slate-850 p-1.5 rounded text-center text-slate-700 dark:text-slate-300">Brand</div>
                     <div className="bg-slate-100 dark:bg-slate-850 border border-slate-200 dark:border-slate-850 p-1.5 rounded text-center text-slate-700 dark:text-slate-300">Manufacturer</div>
                     <div className="bg-slate-100 dark:bg-slate-850 border border-slate-200 dark:border-slate-850 p-1.5 rounded text-center text-slate-700 dark:text-slate-300">Product Group</div>
-                    <div className="bg-slate-100 dark:bg-slate-850 border border-slate-200 dark:border-slate-850 p-1.5 rounded text-center text-slate-700 dark:text-slate-300">Product Subgroup</div>
                     <div className="bg-slate-100 dark:bg-slate-850 border border-slate-200 dark:border-slate-850 p-1.5 rounded text-center text-slate-700 dark:text-slate-300">Base Price*</div>
                     <div className="bg-slate-100 dark:bg-slate-850 border border-slate-200 dark:border-slate-850 p-1.5 rounded text-center text-slate-700 dark:text-slate-300">Min Sale Rate*</div>
                     <div className="bg-slate-100 dark:bg-slate-850 border border-slate-200 dark:border-slate-850 p-1.5 rounded text-center text-slate-700 dark:text-slate-300">MRP</div>

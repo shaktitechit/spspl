@@ -34,7 +34,7 @@ export type UnbilledOrderOptions = {
   submittedDispatchQtyByOrderLineId?: Map<string, number>;
   /** Same transport/dispatch sets as ListOrdersPage tabs. */
   categoryOptions?: OrderWorkflowCategoryOptions;
-  /** Product group/subgroup/product flags for Unbilled list eligibility. */
+  /** Product group/product flags for Unbilled list eligibility. */
   visibilityCatalog?: UnbilledVisibilityCatalog | null;
 };
 

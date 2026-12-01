@@ -134,7 +134,6 @@ type LineRow = {
   brand: string;
   manufacturer: string;
   product_group: string;
-  product_subgroup: string;
   unit: string;
   quantity: number;
   free_qty: number;
@@ -162,7 +161,6 @@ function newLine(): LineRow {
     brand: "",
     manufacturer: "",
     product_group: "",
-    product_subgroup: "",
     unit: "",
     quantity: 1,
     free_qty: 0,
@@ -536,7 +534,6 @@ export function SuperAdminCreateOrderForm({ isOpen, onClose, onOrderCreated, ord
             brand: String(item.brand || ""),
             manufacturer: String(item.manufacturer || ""),
             product_group: String(item.product_group || ""),
-            product_subgroup: String(item.product_subgroup || ""),
             unit: String(item.unit || "pcs"),
             quantity: Number(item.ordered_quantity ?? item.quantity ?? 1),
             free_qty: Number(item.free_quantity ?? item.free_qty ?? 0),
@@ -659,7 +656,7 @@ export function SuperAdminCreateOrderForm({ isOpen, onClose, onOrderCreated, ord
     setLines((prev) =>
       prev.map((row) => {
         if (row.key !== key) return row;
-        if (!p) return { ...row, productId: "", product_name: "", sku: "", brand: "", manufacturer: "", product_group: "", product_subgroup: "", unit: "", unit_price: 0, gst_percent: 18 };
+        if (!p) return { ...row, productId: "", product_name: "", sku: "", brand: "", manufacturer: "", product_group: "", unit: "", unit_price: 0, gst_percent: 18 };
         const pid = String(p._id ?? p.id ?? "");
         const price = resolvePriceForLine(pid, row.applied_rate_type, p);
         return {
@@ -670,7 +667,6 @@ export function SuperAdminCreateOrderForm({ isOpen, onClose, onOrderCreated, ord
           brand: String(p.brand ?? ""),
           manufacturer: String(p.manufacturer ?? ""),
           product_group: String(p.product_group ?? ""),
-          product_subgroup: String(p.product_subgroup ?? ""),
           unit: String(p.unit ?? ""),
           unit_price: price,
           gst_percent: Number(p.gst_percent ?? 18),
@@ -765,7 +761,6 @@ export function SuperAdminCreateOrderForm({ isOpen, onClose, onOrderCreated, ord
       brand: l.brand || "",
       manufacturer: l.manufacturer || "",
       product_group: l.product_group || "",
-      product_subgroup: l.product_subgroup || "",
       unit: l.unit || "",
       ordered_quantity: Number(l.quantity),
       free_quantity: Number(l.free_qty || 0),
@@ -813,7 +808,6 @@ export function SuperAdminCreateOrderForm({ isOpen, onClose, onOrderCreated, ord
         brand: "",
         manufacturer: "",
         product_group: "",
-        product_subgroup: "",
         unit: "",
         ordered_quantity: b.ordered_quantity,
         free_quantity: b.free_quantity,
@@ -1719,7 +1713,6 @@ export function SuperAdminCreateOrderForm({ isOpen, onClose, onOrderCreated, ord
             brand: item.brand,
             manufacturer: item.manufacturer,
             product_group: item.product_group,
-            product_subgroup: item.product_subgroup,
             unit: item.unit,
             quantity: item.quantity,
             free_qty: item.free_qty,
