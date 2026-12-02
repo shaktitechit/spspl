@@ -14,6 +14,7 @@ import {
   ChevronRight,
   FileText,
   FolderArchive,
+  KeyRound,
   LayoutGrid,
   Network,
   TrendingUp,
@@ -83,6 +84,7 @@ export function Sidebar({
   const isTermsActive = pathname.startsWith("/dashboard/quotations/terms");
   const isCatalogsActive = pathname.startsWith("/dashboard/quotations/catalogs");
   const isTeamManagerActive = pathname.startsWith("/dashboard/team-manager");
+  const isApiKeysActive = pathname.startsWith("/dashboard/api-keys");
 
   const showLeadReports = isAdmin || isManager || isCoordinator || isExecutive;
   const leadReportsLabel = isAdmin
@@ -189,6 +191,13 @@ export function Sidebar({
           icon: Network,
           isActive: isTeamManagerActive,
           show: canAccessCommercialMasters,
+        },
+        {
+          label: "API Key Management",
+          href: "/dashboard/api-keys",
+          icon: KeyRound,
+          isActive: isApiKeysActive,
+          show: isAdmin,
         },
       ],
     },

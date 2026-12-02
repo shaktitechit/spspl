@@ -166,6 +166,25 @@ const leadSchema = new mongoose.Schema(
       raw_payload: { type: mongoose.Schema.Types.Mixed },
     },
 
+    external_meta: {
+      source_code: { type: String, trim: true, lowercase: true },
+      api_key_id: { type: mongoose.Schema.Types.ObjectId, ref: "ApiClientKey" },
+      external_id: { type: String, trim: true },
+      idempotency_key: { type: String, trim: true },
+      channel: { type: String, trim: true },
+      campaign: { type: String, trim: true },
+      utm: {
+        source: { type: String, trim: true },
+        medium: { type: String, trim: true },
+        campaign: { type: String, trim: true },
+        term: { type: String, trim: true },
+        content: { type: String, trim: true },
+      },
+      custom_fields: { type: mongoose.Schema.Types.Mixed },
+      received_at: { type: Date },
+      raw_payload: { type: mongoose.Schema.Types.Mixed },
+    },
+
     created_by: { type: mongoose.Schema.Types.ObjectId, ref: "User", index: true },
     updated_by: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     deletedAt: { type: Date, default: null, index: true },
@@ -179,5 +198,25 @@ leadSchema.index({ company_name: 1, deletedAt: 1 });
 leadSchema.index({ status: 1, assigned_to: 1, deletedAt: 1 });
 leadSchema.index({ next_follow_up_at: 1, assigned_to: 1, deletedAt: 1 });
 leadSchema.index({ 'indiamart_meta.unique_query_id': 1 }, { sparse: true });
+leadSchema.index(
+  { 'external_meta.source_code': 1, 'external_meta.external_id': 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      deletedAt: null,
+      'external_meta.external_id': { $type: 'string', $gt: '' },
+    },
+  }
+);
+leadSchema.index(
+  { 'external_meta.api_key_id': 1, 'external_meta.idempotency_key': 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      deletedAt: null,
+      'external_meta.idempotency_key': { $type: 'string', $gt: '' },
+    },
+  }
+);
 
 export default mongoose.models.Lead || mongoose.model("Lead", leadSchema);

@@ -88,6 +88,8 @@ export const baseApi = createApi({
     "Notifications",
     "LeadTeam",
     "PortalSettings",
+    "ExternalApiKey",
+    "ExternalApiLog",
   ],
   endpoints: () => ({}),
 });

@@ -21,12 +21,17 @@ const teamRoutes = require('./modules/team/team.routes');
 const leadUserRosterRoutes = require('./modules/users/user.routes');
 const indiamartWebhookRoutes = require('./modules/webhooks/indiamart/indiamart.routes');
 const indiamartPullRoutes = require('./modules/integrations/indiamart/indiamartPull.routes');
+const externalApiRoutes = require('./modules/external_api/externalApi.routes');
+const externalApiAdminRoutes = require('./modules/external_api/externalApiAdmin.routes');
 const { proxyToAuthService } = require('./utils/proxyToAuthService');
 const { proxyToMessageService } = require('./utils/proxyToMessageService');
 const { proxyToNotificationService } = require('./utils/proxyToNotificationService');
 const { proxyToOpmsBackend } = require('./utils/proxyToOpmsBackend');
 
 const app = express();
+
+// Trust first reverse proxy (Nginx) so req.ip reflects real client IP for rate-limiting & IP allowlists
+app.set('trust proxy', 1);
 
 app.use(cors(corsOptions));
 app.use(express.json({ limit: JSON_BODY_LIMIT || '50mb' }));
@@ -39,6 +44,12 @@ app.use(authMiddleware);
 app.get(['/health', '/api/health'], (req, res) => {
   res.json({ status: 'ok', service: 'lead-manager-backend', timestamp: new Date().toISOString() });
 });
+
+/* --- External Lead Ingestion API v1 (API Key Auth + Rate Limiting + Zod Validation) --- */
+app.use('/api/v1/external', externalApiRoutes);
+
+/* --- Admin-Only External API Key Management & Ingestion Logs --- */
+app.use('/api/external-api', externalApiAdminRoutes);
 
 /* --- IndiaMART Push Webhook Route --- */
 app.use('/api/webhooks/indiamart', indiamartWebhookRoutes);
