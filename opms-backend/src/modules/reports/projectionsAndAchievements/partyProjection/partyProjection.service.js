@@ -10,8 +10,9 @@ const {
   parseFinancialYear,
 } = require('../shared/financialYear.util');
 const {
+  getProjectionConfig,
+  updateProjectionConfig,
   getProjectionMode,
-  setProjectionMode,
   getTrackedProductGroups,
   getEligibleProductGroups,
   addTrackedProductGroups,
@@ -357,11 +358,12 @@ async function removeProductGroupFromPartyProjections(productGroupId, query = {}
  */
 async function getPartyProjectionsMatrix(query = {}) {
   const { financialYear } = parseFinancialYear(query.financial_year || query.financialYear);
-  const [productGroups, projectionMode, trackedParties] = await Promise.all([
+  const [productGroups, config, trackedParties] = await Promise.all([
     getTrackedProductGroups(financialYear, 'party'),
-    getProjectionMode(financialYear, 'party'),
+    getProjectionConfig(financialYear, 'party'),
     getTrackedParties(financialYear, { city: query.city, search: query.search }),
   ]);
+  const { projectionMode, dataType, gstMode } = config;
 
   const trackedPgIdSet = new Set(productGroups.map((pg) => pg.id));
 
@@ -451,6 +453,8 @@ async function getPartyProjectionsMatrix(query = {}) {
   return {
     financialYear,
     projectionMode,
+    dataType,
+    gstMode,
     productGroups,
     matrices,
     summary,
@@ -458,12 +462,12 @@ async function getPartyProjectionsMatrix(query = {}) {
 }
 
 /**
- * Updates persisted Value vs Quantity projection mode for Party Projections (and Party Performance)
+ * Updates persisted projection config (projectionMode, dataType, gstMode)
+ * for Party Projections (and synced Party Performance)
  */
 async function updatePartyProjectionConfig(payload, userId) {
   const fyInput = payload.financial_year || payload.financialYear;
-  const mode = payload.projectionMode || payload.projection_mode;
-  return setProjectionMode(fyInput, 'party', mode, userId);
+  return updateProjectionConfig(fyInput, 'party', payload, userId);
 }
 
 /**

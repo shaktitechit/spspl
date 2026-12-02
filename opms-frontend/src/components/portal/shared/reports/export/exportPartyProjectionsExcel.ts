@@ -2,6 +2,8 @@ import type ExcelJS from "exceljs";
 import type {
   ProductGroupColumn,
   ProjectionMode,
+  ProjectionDataType,
+  ProjectionGstMode,
 } from "../types/projectionsAchievements.types";
 import type { Party3DProjectionMatrix } from "../types/projectionsPlanner.types";
 import {
@@ -24,6 +26,8 @@ export interface ExportPartyProjectionsParams {
   productGroups: readonly ProductGroupColumn[];
   financialYear: string;
   projectionMode: ProjectionMode;
+  dataType?: ProjectionDataType;
+  gstMode?: ProjectionGstMode;
   selectedCity?: string;
 }
 
@@ -32,6 +36,8 @@ export async function buildPartyProjectionsWorkbook({
   productGroups,
   financialYear,
   projectionMode,
+  dataType = "approved",
+  gstMode = "with_gst",
   selectedCity,
 }: ExportPartyProjectionsParams): Promise<ExcelJS.Workbook> {
   const workbook = await createWorkbook();
@@ -58,8 +64,12 @@ export async function buildPartyProjectionsWorkbook({
   ws.getColumn(monthTotalCol).width = 16;
 
   // Rows 1 & 2: Title Banner
+  const dataTypeLabel = dataType === "billed" ? "Billed" : "Approved";
+  const gstLabel = gstMode === "without_gst" ? "Without GST" : "With GST";
   const filterParts = [
     `Target Basis: ${modeLabel}`,
+    `Data Type: ${dataTypeLabel}`,
+    isValue ? `GST: ${gstLabel}` : null,
     selectedCity && selectedCity !== "all" ? `City: ${selectedCity}` : null,
     `Parties: ${matrices.length}`,
     `Exported: ${formatExportTimestamp()}`,
@@ -404,8 +414,13 @@ export async function exportPartyProjectionsExcel(
 ): Promise<void> {
   const workbook = await buildPartyProjectionsWorkbook(params);
   const unitLabel = params.projectionMode === "value" ? "Value" : "Qty";
+  const dataTypeTag = params.dataType === "billed" ? "Billed" : "Approved";
+  const gstTag =
+    params.projectionMode === "value"
+      ? `_${params.gstMode === "without_gst" ? "ExclGST" : "InclGST"}`
+      : "";
   await downloadWorkbook(
     workbook,
-    `Party_Projections_${params.financialYear}_${unitLabel}.xlsx`,
+    `Party_Projections_${params.financialYear}_${unitLabel}_${dataTypeTag}${gstTag}.xlsx`,
   );
 }

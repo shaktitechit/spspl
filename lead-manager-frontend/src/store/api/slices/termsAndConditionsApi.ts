@@ -62,12 +62,34 @@ export const termsAndConditionsApi = medicaApi.injectEndpoints({
         url: "/terms-and-conditions",
         params: params || undefined,
       }),
-      providesTags: ["TermsAndConditions"],
+      providesTags: (result) =>
+        result?.terms_and_conditions
+          ? [
+              ...result.terms_and_conditions.map((item) => ({
+                type: "TermsAndConditions" as const,
+                id: item._id,
+              })),
+              { type: "TermsAndConditions" as const, id: "LIST" },
+              "TermsAndConditions",
+            ]
+          : [{ type: "TermsAndConditions" as const, id: "LIST" }, "TermsAndConditions"],
     }),
 
     getTermsAndConditionsById: build.query<TermsAndConditionsRecord, string>({
       query: (id) => `/terms-and-conditions/${id}`,
-      transformResponse: (res: ApiEnvelope<TermsAndConditionsRecord>) => unwrapEnvelope(res),
+      transformResponse: (res: ApiEnvelope<TermsAndConditionsRecord> | TermsAndConditionsRecord) => {
+        const unwrapped = unwrapEnvelope<any>(res);
+        if (
+          unwrapped &&
+          typeof unwrapped === "object" &&
+          "terms_and_conditions" in unwrapped &&
+          unwrapped.terms_and_conditions &&
+          !Array.isArray(unwrapped.terms_and_conditions)
+        ) {
+          return unwrapped.terms_and_conditions as TermsAndConditionsRecord;
+        }
+        return unwrapped as TermsAndConditionsRecord;
+      },
       providesTags: (_result, _err, id) => [{ type: "TermsAndConditions", id }],
     }),
 

@@ -1,6 +1,8 @@
 /**
  * @fileoverview Shared helper for reading/updating persisted projection config:
  *   - projection_mode ('value' | 'quantity')
+ *   - data_type ('approved' | 'billed')
+ *   - gst_mode ('with_gst' | 'without_gst')
  *   - product_group_ids (explicitly tracked horizontal Product Group columns)
  * per (Financial Year × Scope: 'party' | 'rep').
  * @module modules/reports/projectionsAndAchievements/shared/projectionConfig.helper
@@ -13,6 +15,12 @@ const VALID_SCOPES = ['party', 'rep'];
 const VALID_MODES = ['value', 'quantity'];
 const DEFAULT_PROJECTION_MODE = 'value';
 
+const VALID_DATA_TYPES = ['approved', 'billed'];
+const DEFAULT_DATA_TYPE = 'approved';
+
+const VALID_GST_MODES = ['with_gst', 'without_gst'];
+const DEFAULT_GST_MODE = 'with_gst';
+
 function assertScope(scope) {
   if (!VALID_SCOPES.includes(scope)) {
     throw new ApiError(400, `Invalid projection scope: ${scope}`);
@@ -20,57 +28,128 @@ function assertScope(scope) {
 }
 
 /**
- * Returns persisted projection mode ('value' | 'quantity') for given financial year & scope.
- * Defaults to 'value' if no config exists yet.
+ * Returns persisted projection config ({ projectionMode, dataType, gstMode })
+ * for given financial year & scope. Falls back to defaults if no config exists yet.
  */
-async function getProjectionMode(financialYearInput, scope) {
+async function getProjectionConfig(financialYearInput, scope) {
   assertScope(scope);
   const { financialYear } = parseFinancialYear(financialYearInput);
   const { ProjectionConfig } = getModels();
   if (!ProjectionConfig) {
-    return DEFAULT_PROJECTION_MODE;
+    return {
+      projectionMode: DEFAULT_PROJECTION_MODE,
+      dataType: DEFAULT_DATA_TYPE,
+      gstMode: DEFAULT_GST_MODE,
+    };
   }
 
   const doc = await ProjectionConfig.findOne({
     financial_year: financialYear,
     scope,
   })
-    .select('projection_mode')
+    .select('projection_mode data_type gst_mode')
     .lean();
 
-  if (doc && VALID_MODES.includes(doc.projection_mode)) {
-    return doc.projection_mode;
-  }
-  return DEFAULT_PROJECTION_MODE;
+  return {
+    projectionMode:
+      doc && VALID_MODES.includes(doc.projection_mode)
+        ? doc.projection_mode
+        : DEFAULT_PROJECTION_MODE,
+    dataType:
+      doc && VALID_DATA_TYPES.includes(doc.data_type)
+        ? doc.data_type
+        : DEFAULT_DATA_TYPE,
+    gstMode:
+      doc && VALID_GST_MODES.includes(doc.gst_mode)
+        ? doc.gst_mode
+        : DEFAULT_GST_MODE,
+  };
 }
 
 /**
- * Upserts persisted projection mode for given financial year & scope.
+ * Returns persisted projection mode ('value' | 'quantity') for given financial year & scope.
+ * Defaults to 'value' if no config exists yet.
  */
-async function setProjectionMode(financialYearInput, scope, projectionMode, userId) {
+async function getProjectionMode(financialYearInput, scope) {
+  const cfg = await getProjectionConfig(financialYearInput, scope);
+  return cfg.projectionMode;
+}
+
+/**
+ * Upserts any subset of persisted projection config fields (projectionMode, dataType, gstMode)
+ * for given financial year & scope, preserving untouched fields.
+ */
+async function updateProjectionConfig(financialYearInput, scope, patch = {}, userId) {
   assertScope(scope);
-  if (!VALID_MODES.includes(projectionMode)) {
+
+  const rawMode = patch.projectionMode ?? patch.projection_mode;
+  const rawDataType = patch.dataType ?? patch.data_type;
+  const rawGstMode = patch.gstMode ?? patch.gst_mode;
+
+  const setPatch = {};
+  const setOnInsert = {
+    financial_year: null, // populated after parseFinancialYear
+    scope,
+    product_group_ids: [],
+  };
+
+  if (rawMode !== undefined) {
+    if (!VALID_MODES.includes(rawMode)) {
+      throw new ApiError(
+        400,
+        `Invalid projection mode "${rawMode}". Must be "value" or "quantity".`
+      );
+    }
+    setPatch.projection_mode = rawMode;
+  } else {
+    setOnInsert.projection_mode = DEFAULT_PROJECTION_MODE;
+  }
+
+  if (rawDataType !== undefined) {
+    if (!VALID_DATA_TYPES.includes(rawDataType)) {
+      throw new ApiError(
+        400,
+        `Invalid data type "${rawDataType}". Must be "approved" or "billed".`
+      );
+    }
+    setPatch.data_type = rawDataType;
+  } else {
+    setOnInsert.data_type = DEFAULT_DATA_TYPE;
+  }
+
+  if (rawGstMode !== undefined) {
+    if (!VALID_GST_MODES.includes(rawGstMode)) {
+      throw new ApiError(
+        400,
+        `Invalid GST mode "${rawGstMode}". Must be "with_gst" or "without_gst".`
+      );
+    }
+    setPatch.gst_mode = rawGstMode;
+  } else {
+    setOnInsert.gst_mode = DEFAULT_GST_MODE;
+  }
+
+  if (Object.keys(setPatch).length === 0) {
     throw new ApiError(
       400,
-      `Invalid projection mode "${projectionMode}". Must be "value" or "quantity".`
+      'At least one of projectionMode, dataType, or gstMode must be provided.'
     );
   }
 
+  if (userId) {
+    setPatch.updated_by = userId;
+  }
+
   const { financialYear } = parseFinancialYear(financialYearInput);
+  setOnInsert.financial_year = financialYear;
+
   const { ProjectionConfig } = getModels();
 
   const updated = await ProjectionConfig.findOneAndUpdate(
     { financial_year: financialYear, scope },
     {
-      $set: {
-        projection_mode: projectionMode,
-        ...(userId ? { updated_by: userId } : {}),
-      },
-      $setOnInsert: {
-        financial_year: financialYear,
-        scope,
-        product_group_ids: [],
-      },
+      $set: setPatch,
+      $setOnInsert: setOnInsert,
     },
     { upsert: true, new: true, runValidators: true }
   ).lean();
@@ -78,8 +157,26 @@ async function setProjectionMode(financialYearInput, scope, projectionMode, user
   return {
     financialYear,
     scope,
-    projectionMode: updated?.projection_mode || projectionMode,
+    projectionMode:
+      updated && VALID_MODES.includes(updated.projection_mode)
+        ? updated.projection_mode
+        : rawMode || DEFAULT_PROJECTION_MODE,
+    dataType:
+      updated && VALID_DATA_TYPES.includes(updated.data_type)
+        ? updated.data_type
+        : rawDataType || DEFAULT_DATA_TYPE,
+    gstMode:
+      updated && VALID_GST_MODES.includes(updated.gst_mode)
+        ? updated.gst_mode
+        : rawGstMode || DEFAULT_GST_MODE,
   };
+}
+
+/**
+ * Upserts persisted projection mode for given financial year & scope.
+ */
+async function setProjectionMode(financialYearInput, scope, projectionMode, userId) {
+  return updateProjectionConfig(financialYearInput, scope, { projectionMode }, userId);
 }
 
 /**
@@ -276,6 +373,12 @@ module.exports = {
   VALID_SCOPES,
   VALID_MODES,
   DEFAULT_PROJECTION_MODE,
+  VALID_DATA_TYPES,
+  DEFAULT_DATA_TYPE,
+  VALID_GST_MODES,
+  DEFAULT_GST_MODE,
+  getProjectionConfig,
+  updateProjectionConfig,
   getProjectionMode,
   setProjectionMode,
   getTrackedProductGroups,

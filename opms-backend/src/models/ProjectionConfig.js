@@ -1,5 +1,6 @@
 /**
- * @fileoverview Projection Config model — persists Value vs Quantity mode per (Financial Year × Scope)
+ * @fileoverview Projection Config model — persists Value vs Quantity mode, Data Type (Approved vs Billed),
+ * GST basis (With GST vs Without GST), and tracked Product Groups per (Financial Year × Scope).
  * @module models/ProjectionConfig
  */
 const mongoose = require('mongoose');
@@ -18,6 +19,18 @@ const projectionConfigSchema = new mongoose.Schema(
       type: String,
       enum: ['value', 'quantity'],
       default: 'value',
+      required: true,
+    },
+    data_type: {
+      type: String,
+      enum: ['approved', 'billed'],
+      default: 'approved',
+      required: true,
+    },
+    gst_mode: {
+      type: String,
+      enum: ['with_gst', 'without_gst'],
+      default: 'with_gst',
       required: true,
     },
     product_group_ids: {

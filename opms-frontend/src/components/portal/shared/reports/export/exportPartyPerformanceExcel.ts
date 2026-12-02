@@ -4,6 +4,8 @@ import type {
   PartyReportRow,
   ProductGroupColumn,
   ProjectionMode,
+  ProjectionDataType,
+  ProjectionGstMode,
 } from "../types/projectionsAchievements.types";
 import {
   formatSelectedMonthsSummary,
@@ -31,6 +33,8 @@ export interface ExportPartyPerformanceParams {
   productGroups: readonly ProductGroupColumn[];
   financialYear: string;
   projectionMode: ProjectionMode;
+  dataType?: ProjectionDataType;
+  gstMode?: ProjectionGstMode;
   selectedMonths: readonly string[];
   selectedCity?: string;
   selectedRep?: string;
@@ -42,6 +46,8 @@ export async function buildPartyPerformanceWorkbook({
   productGroups,
   financialYear,
   projectionMode,
+  dataType = "approved",
+  gstMode = "with_gst",
   selectedMonths,
   selectedCity,
   selectedRep,
@@ -85,8 +91,12 @@ export async function buildPartyPerformanceWorkbook({
   ws.getColumn(fyTotalCol).width = 16;
 
   // Rows 1 & 2: Title Banner
+  const dataTypeLabel = dataType === "billed" ? "Billed" : "Approved";
+  const gstLabel = gstMode === "without_gst" ? "Without GST" : "With GST";
   const filterParts = [
     `Metric: ${modeLabel}`,
+    `Data Type: ${dataTypeLabel}`,
+    isValue ? `GST: ${gstLabel}` : null,
     `PG Breakdown: ${monthsSummary.label}`,
     selectedCity && selectedCity !== "all" ? `City: ${selectedCity}` : null,
     selectedRep && selectedRep !== "all" ? `Sales Rep: ${selectedRep}` : null,
@@ -684,12 +694,17 @@ export async function exportPartyPerformanceExcel(
 ): Promise<void> {
   const workbook = await buildPartyPerformanceWorkbook(params);
   const unitLabel = params.projectionMode === "value" ? "Value" : "Qty";
+  const dataTypeTag = params.dataType === "billed" ? "Billed" : "Approved";
+  const gstTag =
+    params.projectionMode === "value"
+      ? `_${params.gstMode === "without_gst" ? "ExclGST" : "InclGST"}`
+      : "";
   const { filenamePart } = formatSelectedMonthsSummary(
     params.months,
     params.selectedMonths,
   );
   await downloadWorkbook(
     workbook,
-    `Party_Performance_${params.financialYear}_${unitLabel}_PG_${filenamePart}.xlsx`,
+    `Party_Performance_${params.financialYear}_${unitLabel}_${dataTypeTag}${gstTag}_PG_${filenamePart}.xlsx`,
   );
 }

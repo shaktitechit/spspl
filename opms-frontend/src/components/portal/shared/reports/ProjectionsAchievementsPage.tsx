@@ -26,6 +26,8 @@ import {
 } from "@/store/api";
 import type {
   ProjectionMode,
+  ProjectionDataType,
+  ProjectionGstMode,
   GridDensity,
   SelectedCellInfo,
   ProductGroupColumn,
@@ -163,6 +165,10 @@ export default function ProjectionsAchievementsPage({
 
   const partyPerfMode: ProjectionMode =
     partyPerfApiData?.projectionMode ?? "value";
+  const partyPerfDataType: ProjectionDataType =
+    partyPerfApiData?.dataType ?? "approved";
+  const partyPerfGstMode: ProjectionGstMode =
+    partyPerfApiData?.gstMode ?? "with_gst";
 
   const allRows = useMemo(() => {
     return partyPerfApiData?.rows || [];
@@ -281,6 +287,10 @@ export default function ProjectionsAchievementsPage({
 
   const partyPlannerMode: ProjectionMode =
     partyPlannerApiData?.projectionMode ?? "value";
+  const partyPlannerDataType: ProjectionDataType =
+    partyPlannerApiData?.dataType ?? "approved";
+  const partyPlannerGstMode: ProjectionGstMode =
+    partyPlannerApiData?.gstMode ?? "with_gst";
 
   const plannerData = useMemo(() => {
     return partyPlannerApiData?.matrices || [];
@@ -527,6 +537,28 @@ export default function ProjectionsAchievementsPage({
     ],
   );
 
+  const handlePartyDataTypeChange = useCallback(
+    async (newDataType: ProjectionDataType) => {
+      if (newDataType === partyPlannerDataType) return;
+      await updatePartyConfig({
+        financialYear: plannerYear,
+        dataType: newDataType,
+      });
+    },
+    [partyPlannerDataType, plannerYear, updatePartyConfig],
+  );
+
+  const handlePartyGstModeChange = useCallback(
+    async (newGstMode: ProjectionGstMode) => {
+      if (newGstMode === partyPlannerGstMode) return;
+      await updatePartyConfig({
+        financialYear: plannerYear,
+        gstMode: newGstMode,
+      });
+    },
+    [partyPlannerGstMode, plannerYear, updatePartyConfig],
+  );
+
   const handlePlannerYearChange = useCallback(
     (newYear: string) => {
       if (newYear === plannerYear) return;
@@ -616,6 +648,10 @@ export default function ProjectionsAchievementsPage({
     );
 
   const repPerfMode: ProjectionMode = repPerfApiData?.projectionMode ?? "value";
+  const repPerfDataType: ProjectionDataType =
+    repPerfApiData?.dataType ?? "approved";
+  const repPerfGstMode: ProjectionGstMode =
+    repPerfApiData?.gstMode ?? "with_gst";
 
   const repPerformanceRows = useMemo(() => {
     return repPerfApiData?.rows || [];
@@ -684,6 +720,10 @@ export default function ProjectionsAchievementsPage({
 
   const repPlannerMode: ProjectionMode =
     repPlannerApiData?.projectionMode ?? "value";
+  const repPlannerDataType: ProjectionDataType =
+    repPlannerApiData?.dataType ?? "approved";
+  const repPlannerGstMode: ProjectionGstMode =
+    repPlannerApiData?.gstMode ?? "with_gst";
 
   const repPlannerData = useMemo(() => {
     return repPlannerApiData?.matrices || [];
@@ -919,6 +959,28 @@ export default function ProjectionsAchievementsPage({
     ],
   );
 
+  const handleRepDataTypeChange = useCallback(
+    async (newDataType: ProjectionDataType) => {
+      if (newDataType === repPlannerDataType) return;
+      await updateRepConfig({
+        financialYear: repPlannerYear,
+        dataType: newDataType,
+      });
+    },
+    [repPlannerDataType, repPlannerYear, updateRepConfig],
+  );
+
+  const handleRepGstModeChange = useCallback(
+    async (newGstMode: ProjectionGstMode) => {
+      if (newGstMode === repPlannerGstMode) return;
+      await updateRepConfig({
+        financialYear: repPlannerYear,
+        gstMode: newGstMode,
+      });
+    },
+    [repPlannerGstMode, repPlannerYear, updateRepConfig],
+  );
+
   const handleRepPlannerYearChange = useCallback(
     (newYear: string) => {
       if (newYear === repPlannerYear) return;
@@ -1068,6 +1130,8 @@ export default function ProjectionsAchievementsPage({
         productGroups: sheet1Pgs,
         financialYear: selectedYear,
         projectionMode: partyPerfMode,
+        dataType: partyPerfDataType,
+        gstMode: partyPerfGstMode,
         selectedMonths,
         selectedCity,
         selectedRep,
@@ -1082,6 +1146,8 @@ export default function ProjectionsAchievementsPage({
     sheet1Pgs,
     selectedYear,
     partyPerfMode,
+    partyPerfDataType,
+    partyPerfGstMode,
     selectedMonths,
     selectedCity,
     selectedRep,
@@ -1095,6 +1161,8 @@ export default function ProjectionsAchievementsPage({
         productGroups: sheet2Pgs,
         financialYear: plannerYear,
         projectionMode: partyPlannerMode,
+        dataType: partyPlannerDataType,
+        gstMode: partyPlannerGstMode,
         selectedCity: plannerCity,
       });
     } catch {
@@ -1107,6 +1175,8 @@ export default function ProjectionsAchievementsPage({
     sheet2Pgs,
     plannerYear,
     partyPlannerMode,
+    partyPlannerDataType,
+    partyPlannerGstMode,
     plannerCity,
   ]);
 
@@ -1119,6 +1189,8 @@ export default function ProjectionsAchievementsPage({
         productGroups: sheet3Pgs,
         financialYear: repPerfYear,
         projectionMode: repPerfMode,
+        dataType: repPerfDataType,
+        gstMode: repPerfGstMode,
         selectedMonths: repPerfSelectedMonths,
       });
     } catch {
@@ -1131,6 +1203,8 @@ export default function ProjectionsAchievementsPage({
     sheet3Pgs,
     repPerfYear,
     repPerfMode,
+    repPerfDataType,
+    repPerfGstMode,
     repPerfSelectedMonths,
   ]);
 
@@ -1142,6 +1216,8 @@ export default function ProjectionsAchievementsPage({
         productGroups: sheet4Pgs,
         financialYear: repPlannerYear,
         projectionMode: repPlannerMode,
+        dataType: repPlannerDataType,
+        gstMode: repPlannerGstMode,
       });
     } catch {
       toast.error("Failed to export Sales Rep Projections to Excel.");
@@ -1153,6 +1229,8 @@ export default function ProjectionsAchievementsPage({
     sheet4Pgs,
     repPlannerYear,
     repPlannerMode,
+    repPlannerDataType,
+    repPlannerGstMode,
   ]);
 
   // Quick summary stats for top KPI cards (mode-aware)
@@ -1401,6 +1479,8 @@ export default function ProjectionsAchievementsPage({
             onSetSelectedMonths={setSelectedMonths}
             months={FINANCIAL_MONTHS}
             projectionMode={partyPerfMode}
+            dataType={partyPerfDataType}
+            gstMode={partyPerfGstMode}
             onGoToProjections={() => {
               setPlannerYear(selectedYear);
               handleTabChange("party-planner");
@@ -1464,6 +1544,10 @@ export default function ProjectionsAchievementsPage({
             onYearChange={handlePlannerYearChange}
             projectionMode={partyPlannerMode}
             onProjectionModeChange={handlePartyModeChange}
+            dataType={partyPlannerDataType}
+            onDataTypeChange={handlePartyDataTypeChange}
+            gstMode={partyPlannerGstMode}
+            onGstModeChange={handlePartyGstModeChange}
             isUpdatingMode={isUpdatingPartyMode}
             density={plannerDensity}
             onDensityChange={setPlannerDensity}
@@ -1528,6 +1612,8 @@ export default function ProjectionsAchievementsPage({
             onSetSelectedMonths={setRepPerfSelectedMonths}
             months={FINANCIAL_MONTHS}
             projectionMode={repPerfMode}
+            dataType={repPerfDataType}
+            gstMode={repPerfGstMode}
             onGoToProjections={() => {
               setRepPlannerYear(repPerfYear);
               handleTabChange("rep-planner");
@@ -1583,6 +1669,10 @@ export default function ProjectionsAchievementsPage({
             onYearChange={handleRepPlannerYearChange}
             projectionMode={repPlannerMode}
             onProjectionModeChange={handleRepModeChange}
+            dataType={repPlannerDataType}
+            onDataTypeChange={handleRepDataTypeChange}
+            gstMode={repPlannerGstMode}
+            onGstModeChange={handleRepGstModeChange}
             isUpdatingMode={isUpdatingRepMode}
             density={repPlannerDensity}
             onDensityChange={setRepPlannerDensity}

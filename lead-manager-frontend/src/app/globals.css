@@ -151,3 +151,34 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: color-mix(in srgb, var(--muted) 50%, transparent);
 }
+
+/* Keep legacy pasted black/dark inline text readable on dark rich-text surfaces without mutating stored HTML */
+.dark .rich-text-editor-surface [style*="color: rgb(0, 0, 0)"],
+.dark .rich-text-editor-surface [style*="color:rgb(0,0,0)"],
+.dark .rich-text-editor-surface [style*="color: #000"],
+.dark .rich-text-editor-surface [style*="color:#000"],
+.dark .rich-text-editor-surface [style*="color: black"],
+.dark .rich-text-editor-surface [style*="color:black"],
+.dark .rich-text-content [style*="color: rgb(0, 0, 0)"],
+.dark .rich-text-content [style*="color:rgb(0,0,0)"],
+.dark .rich-text-content [style*="color: #000"],
+.dark .rich-text-content [style*="color:#000"],
+.dark .rich-text-content [style*="color: black"],
+.dark .rich-text-content [style*="color:black"] {
+  color: #f1f5f9 !important;
+}
+
+.dark .rich-text-editor-surface [style*="background-color: rgb(255, 255, 255)"],
+.dark .rich-text-editor-surface [style*="background-color:rgb(255,255,255)"],
+.dark .rich-text-editor-surface [style*="background-color: #fff"],
+.dark .rich-text-editor-surface [style*="background-color:#fff"],
+.dark .rich-text-editor-surface [style*="background-color: white"],
+.dark .rich-text-editor-surface [style*="background-color:white"],
+.dark .rich-text-content [style*="background-color: rgb(255, 255, 255)"],
+.dark .rich-text-content [style*="background-color:rgb(255,255,255)"],
+.dark .rich-text-content [style*="background-color: #fff"],
+.dark .rich-text-content [style*="background-color:#fff"],
+.dark .rich-text-content [style*="background-color: white"],
+.dark .rich-text-content [style*="background-color:white"] {
+  background-color: transparent !important;
+}

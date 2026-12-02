@@ -1,18 +1,15 @@
-"use client";
-
-import { use } from "react";
 import { TermsFormPage } from "@/components/quotations/shared/TermsFormPage";
 
-export default function EditTermsRoutePage({
+export default async function EditTermsRoutePage({
   params,
 }: {
   params: Promise<{ id: string }>;
 }) {
-  const resolvedParams = use(params);
+  const { id } = await params;
   return (
     <TermsFormPage
       mode="edit"
-      termsId={resolvedParams.id}
+      termsId={id}
       portalHome="/dashboard"
     />
   );

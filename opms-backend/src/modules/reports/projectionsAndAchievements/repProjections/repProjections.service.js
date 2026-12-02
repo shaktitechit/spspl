@@ -10,8 +10,9 @@ const {
   parseFinancialYear,
 } = require('../shared/financialYear.util');
 const {
+  getProjectionConfig,
+  updateProjectionConfig,
   getProjectionMode,
-  setProjectionMode,
   getTrackedProductGroups,
   getEligibleProductGroups,
   addTrackedProductGroups,
@@ -329,11 +330,12 @@ async function removeProductGroupFromRepProjections(productGroupId, query = {}, 
  */
 async function getRepProjectionsMatrix(query = {}) {
   const { financialYear } = parseFinancialYear(query.financial_year || query.financialYear);
-  const [productGroups, projectionMode, trackedReps] = await Promise.all([
+  const [productGroups, config, trackedReps] = await Promise.all([
     getTrackedProductGroups(financialYear, 'rep'),
-    getProjectionMode(financialYear, 'rep'),
+    getProjectionConfig(financialYear, 'rep'),
     getTrackedSalesReps(financialYear, query.search),
   ]);
+  const { projectionMode, dataType, gstMode } = config;
 
   const trackedPgIdSet = new Set(productGroups.map((pg) => pg.id));
 
@@ -426,6 +428,8 @@ async function getRepProjectionsMatrix(query = {}) {
   return {
     financialYear,
     projectionMode,
+    dataType,
+    gstMode,
     productGroups,
     matrices,
     summary,
@@ -433,12 +437,12 @@ async function getRepProjectionsMatrix(query = {}) {
 }
 
 /**
- * Updates persisted Value vs Quantity projection mode for Sales Rep Projections (and Rep Performance)
+ * Updates persisted projection config (projectionMode, dataType, gstMode)
+ * for Sales Rep Projections (and synced Sales Rep Performance)
  */
 async function updateRepProjectionConfig(payload, userId) {
   const fyInput = payload.financial_year || payload.financialYear;
-  const mode = payload.projectionMode || payload.projection_mode;
-  return setProjectionMode(fyInput, 'rep', mode, userId);
+  return updateProjectionConfig(fyInput, 'rep', payload, userId);
 }
 
 /**

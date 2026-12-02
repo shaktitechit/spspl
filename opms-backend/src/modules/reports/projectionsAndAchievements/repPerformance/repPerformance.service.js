@@ -9,9 +9,17 @@ const {
   getMonthKeyFromDate,
 } = require('../shared/financialYear.util');
 const {
-  getProjectionMode,
+  getProjectionConfig,
   getTrackedProductGroups,
 } = require('../shared/projectionConfig.helper');
+const {
+  ORDER_ACHIEVEMENT_SELECT,
+  buildOrderDateFilter,
+  shouldIncludeOrderForReport,
+  resolveOrderEventDate,
+  isDateWithinRange,
+  computeOrderLineAchievement,
+} = require('../shared/orderAchievement.util');
 const { getTrackedSalesReps } = require('../repProjections/repProjections.service');
 
 function createZeroMetric(projQty = 0, projVal = 0) {
@@ -34,36 +42,45 @@ async function getRepPerformanceReport(query = {}) {
     query.financial_year || query.financialYear
   );
   const activeMonthKey = query.active_month || query.activeMonth || 'all';
-  const [productGroups, projectionMode, salesReps] = await Promise.all([
+  const [productGroups, config, salesReps] = await Promise.all([
     getTrackedProductGroups(financialYear, 'rep'),
-    getProjectionMode(financialYear, 'rep'),
+    getProjectionConfig(financialYear, 'rep'),
     getTrackedSalesReps(financialYear, query.search),
   ]);
+  const { projectionMode, dataType, gstMode } = config;
   const repIds = salesReps.map((r) => r._id);
 
   const productToGroupMap = new Map();
+  const productTypeMap = new Map();
   let orders = [];
 
   if (repIds.length > 0) {
     const [allProducts, fetchedOrders] = await Promise.all([
       Product.find({ deletedAt: null })
-        .select('_id product_name product_group')
+        .select('_id product_name product_group product_type')
         .lean(),
       Order.find({
         deletedAt: null,
         status: { $nin: ['draft', 'cancelled'] },
-        order_date: { $gte: startDate, $lte: endDate },
-        $or: [
-          { assigned_sales_user: { $in: repIds } },
-          { created_by: { $in: repIds } },
+        $and: [
+          {
+            $or: [
+              { assigned_sales_user: { $in: repIds } },
+              { created_by: { $in: repIds } },
+            ],
+          },
+          buildOrderDateFilter(dataType, startDate, endDate),
         ],
       })
-        .select('order_no order_date assigned_sales_user created_by order_items grand_total')
+        .select(ORDER_ACHIEVEMENT_SELECT)
         .lean(),
     ]);
 
     allProducts.forEach((p) => {
       productToGroupMap.set(String(p._id), p.product_group);
+      if (p.product_type) {
+        productTypeMap.set(String(p._id), p.product_type);
+      }
     });
     orders = fetchedOrders;
   }
@@ -108,16 +125,27 @@ async function getRepPerformanceReport(query = {}) {
   });
 
   orders.forEach((ord) => {
+    if (!shouldIncludeOrderForReport(ord, dataType)) return;
+    const eventDate = resolveOrderEventDate(ord, dataType);
+    if (!isDateWithinRange(eventDate, startDate, endDate)) return;
+
     const repObjId = ord.assigned_sales_user || ord.created_by;
     const rId = repObjId ? String(repObjId) : null;
     if (!rId || !repOrdersMap.has(rId)) return;
 
     const repData = repOrdersMap.get(rId);
-    const mKey = getMonthKeyFromDate(ord.order_date);
+    const mKey = getMonthKeyFromDate(eventDate);
+    const orderItems = ord.order_items || [];
 
-    (ord.order_items || []).forEach((item) => {
-      const qty = Number(item.ordered_quantity || item.approved_quantity || 0);
-      const val = Number(item.total_amount || (item.unit_price || 0) * qty);
+    orderItems.forEach((item) => {
+      const { quantity: qty, value: val } = computeOrderLineAchievement(
+        item,
+        orderItems,
+        dataType,
+        gstMode,
+        productTypeMap
+      );
+      if (qty === 0 && val === 0) return;
 
       const rawPg = item.product_group || productToGroupMap.get(String(item.product));
       const rawPgStr = String(rawPg || '').trim().toLowerCase();
@@ -237,6 +265,8 @@ async function getRepPerformanceReport(query = {}) {
   return {
     financialYear,
     projectionMode,
+    dataType,
+    gstMode,
     activeMonthKey,
     months: FINANCIAL_MONTHS,
     productGroups,

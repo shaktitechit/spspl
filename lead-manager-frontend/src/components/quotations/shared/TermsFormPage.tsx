@@ -4,9 +4,9 @@
  */
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Save,
@@ -15,9 +15,12 @@ import {
   Trash2,
   Star,
   Layers,
+  AlertCircle,
+  RefreshCw,
 } from "lucide-react";
 import {
   useGetTermsAndConditionsByIdQuery,
+  useListTermsAndConditionsQuery,
   useCreateTermsAndConditionsMutation,
   useUpdateTermsAndConditionsMutation,
   type TermsAndConditionsRecord,
@@ -25,11 +28,20 @@ import {
 import { toast } from "@/lib/toast";
 import { PortalBusyOverlay } from "@/components/portal/shared/PortalBusyOverlay";
 import { RichTextEditor } from "./RichTextEditor";
+import { isNonEmptyRichText } from "./richText";
 
 type Props = {
   mode: "create" | "edit";
   termsId?: string;
   portalHome?: string;
+};
+
+type TermsLineItem = {
+  _key: string;
+  _id?: string;
+  text: string;
+  sequence: number;
+  is_active: boolean;
 };
 
 type FormState = {
@@ -39,10 +51,10 @@ type FormState = {
   description: string;
   is_default: boolean;
   is_active: boolean;
-  terms_text: Array<{ _id?: string; text: string; sequence: number; is_active: boolean }>;
+  terms_text: TermsLineItem[];
 };
 
-const INITIAL_FORM: FormState = {
+const INITIAL_CREATE_FORM: FormState = {
   title: "",
   code: "",
   type: "quotation",
@@ -50,49 +62,156 @@ const INITIAL_FORM: FormState = {
   is_default: false,
   is_active: true,
   terms_text: [
-    { text: "Prices quoted are valid for 15 days from date of submission.", sequence: 1, is_active: true },
-    { text: "Taxes and statutory levies extra as applicable.", sequence: 2, is_active: true },
-    { text: "Standard warranty applies as per manufacturer guidelines.", sequence: 3, is_active: true },
+    {
+      _key: "default-1",
+      text: "Prices quoted are valid for 15 days from date of submission.",
+      sequence: 1,
+      is_active: true,
+    },
+    {
+      _key: "default-2",
+      text: "Taxes and statutory levies extra as applicable.",
+      sequence: 2,
+      is_active: true,
+    },
+    {
+      _key: "default-3",
+      text: "Standard warranty applies as per manufacturer guidelines.",
+      sequence: 3,
+      is_active: true,
+    },
   ],
 };
 
+const EMPTY_EDIT_FORM: FormState = {
+  title: "",
+  code: "",
+  type: "quotation",
+  description: "",
+  is_default: false,
+  is_active: true,
+  terms_text: [],
+};
+
+function mapRecordToFormState(record: TermsAndConditionsRecord): FormState {
+  const sortedLines = Array.isArray(record.terms_text)
+    ? [...record.terms_text].sort((a, b) => (a.sequence || 0) - (b.sequence || 0))
+    : [];
+
+  return {
+    title: record.title || "",
+    code: record.code || "",
+    type: record.type || "quotation",
+    description: record.description || "",
+    is_default: Boolean(record.is_default),
+    is_active: record.is_active ?? true,
+    terms_text: sortedLines.map((t, idx) => ({
+      _key: t._id ? `line-${t._id}` : `loaded-${record._id || "tc"}-${idx}`,
+      _id: t._id,
+      text: t.text || "",
+      sequence: t.sequence || idx + 1,
+      is_active: t.is_active ?? true,
+    })),
+  };
+}
+
 export function TermsFormPage({ mode, termsId, portalHome = "/dashboard" }: Props) {
   const router = useRouter();
-  const isEditing = mode === "edit" && Boolean(termsId);
+  const routeParams = useParams();
+  const paramId =
+    typeof routeParams?.id === "string"
+      ? routeParams.id
+      : Array.isArray(routeParams?.id)
+        ? routeParams.id[0]
+        : "";
+  const resolvedTermsId = (termsId || paramId || "").trim();
+  const isEditing = mode === "edit" && Boolean(resolvedTermsId);
 
-  const [formData, setFormData] = useState<FormState>(INITIAL_FORM);
-
-  const { data: existingTerms, isLoading: isFetchingTerms } = useGetTermsAndConditionsByIdQuery(
-    termsId || "",
-    { skip: !isEditing || !termsId }
+  const [formData, setFormData] = useState<FormState>(() =>
+    mode === "edit" ? EMPTY_EDIT_FORM : INITIAL_CREATE_FORM
   );
+  const [hasHydrated, setHasHydrated] = useState(!isEditing);
+  const isDirtyRef = useRef(false);
+  const hydratedSigRef = useRef<string | null>(null);
+  const nextLineKeyRef = useRef(1);
+
+  const {
+    data: existingTerms,
+    isLoading: isFetchingById,
+    isFetching: isRefetchingById,
+    isError: isByIdError,
+    refetch: refetchById,
+  } = useGetTermsAndConditionsByIdQuery(resolvedTermsId, {
+    skip: !isEditing,
+    refetchOnMountOrArgChange: true,
+  });
+
+  // Fallback to cached/listed Terms & Conditions in case direct by-id fetch is still in flight or unavailable
+  const { data: listedTermsData, isLoading: isFetchingList } = useListTermsAndConditionsQuery(
+    { search: undefined, type: undefined },
+    { skip: !isEditing }
+  );
+
+  const fallbackTermsRecord = useMemo(() => {
+    if (!isEditing || !listedTermsData?.terms_and_conditions) return undefined;
+    return listedTermsData.terms_and_conditions.find(
+      (item) => String(item._id || item.id) === resolvedTermsId
+    );
+  }, [isEditing, listedTermsData, resolvedTermsId]);
+
+  const matchingByIdRecord = useMemo(() => {
+    if (!isEditing || !existingTerms) return undefined;
+    const recordId = String(existingTerms._id || existingTerms.id || "");
+    if (recordId && recordId !== resolvedTermsId) return undefined;
+    return existingTerms;
+  }, [isEditing, existingTerms, resolvedTermsId]);
+
+  const resolvedTermsRecord = matchingByIdRecord || fallbackTermsRecord;
+  const isFromFreshById = Boolean(matchingByIdRecord);
 
   const [createTerms, { isLoading: isCreating }] = useCreateTermsAndConditionsMutation();
   const [updateTerms, { isLoading: isUpdating }] = useUpdateTermsAndConditionsMutation();
 
+  // Reset hydration tracking when navigating between different Terms IDs
   useEffect(() => {
-    if (isEditing && existingTerms) {
-      setFormData({
-        title: existingTerms.title || "",
-        code: existingTerms.code || "",
-        type: existingTerms.type || "quotation",
-        description: existingTerms.description || "",
-        is_default: existingTerms.is_default || false,
-        is_active: existingTerms.is_active ?? true,
-        terms_text: Array.isArray(existingTerms.terms_text)
-          ? existingTerms.terms_text.map((t, idx) => ({
-              _id: t._id,
-              text: t.text || "",
-              sequence: t.sequence || idx + 1,
-              is_active: t.is_active ?? true,
-            }))
-          : [],
-      });
+    if (!isEditing) {
+      setHasHydrated(true);
+      isDirtyRef.current = false;
+      hydratedSigRef.current = null;
+      return;
     }
-  }, [isEditing, existingTerms]);
+    isDirtyRef.current = false;
+    hydratedSigRef.current = null;
+    setHasHydrated(false);
+    setFormData(EMPTY_EDIT_FORM);
+  }, [isEditing, resolvedTermsId]);
+
+  // Hydrate form state with historical record (instant from cache fallback, updated when fresh by-id resolves)
+  useEffect(() => {
+    if (!isEditing || !resolvedTermsRecord) return;
+
+    const sig = `${isFromFreshById ? "fresh" : "list"}:${resolvedTermsRecord._id}:${resolvedTermsRecord.updatedAt || ""}:${resolvedTermsRecord.terms_text?.length ?? 0}`;
+    if (hydratedSigRef.current === sig) return;
+
+    // Never overwrite user edits once they start typing
+    if (hasHydrated && isDirtyRef.current) return;
+
+    setFormData(mapRecordToFormState(resolvedTermsRecord));
+    hydratedSigRef.current = sig;
+    setHasHydrated(true);
+  }, [isEditing, resolvedTermsRecord, isFromFreshById, hasHydrated]);
+
+  const updateForm = (updater: (prev: FormState) => FormState) => {
+    isDirtyRef.current = true;
+    setFormData(updater);
+  };
 
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isEditing && !hasHydrated) {
+      toast.error("Please wait for existing Terms & Conditions data to finish loading");
+      return;
+    }
     if (!formData.title.trim()) {
       toast.error("Title is required");
       return;
@@ -106,7 +225,7 @@ export function TermsFormPage({ mode, termsId, portalHome = "/dashboard" }: Prop
       is_default: formData.is_default,
       is_active: formData.is_active,
       terms_text: formData.terms_text
-        .filter((t) => t.text.trim())
+        .filter((t) => isNonEmptyRichText(t.text))
         .map((t, idx) => ({
           text: t.text.trim(),
           sequence: idx + 1,
@@ -115,8 +234,8 @@ export function TermsFormPage({ mode, termsId, portalHome = "/dashboard" }: Prop
     };
 
     try {
-      if (isEditing && termsId) {
-        await updateTerms({ id: termsId, body: payload }).unwrap();
+      if (isEditing && resolvedTermsId) {
+        await updateTerms({ id: resolvedTermsId, body: payload }).unwrap();
         toast.success(`Terms "${formData.title}" updated successfully`);
       } else {
         await createTerms(payload).unwrap();
@@ -128,9 +247,47 @@ export function TermsFormPage({ mode, termsId, portalHome = "/dashboard" }: Prop
     }
   };
 
+  const isLoadingExisting =
+    isEditing && !hasHydrated && (isFetchingById || isRefetchingById || isFetchingList);
+
+  if (isEditing && !hasHydrated && !isLoadingExisting && (isByIdError || !resolvedTermsRecord)) {
+    return (
+      <div className="min-h-[50vh] flex flex-col items-center justify-center p-8 text-center space-y-3">
+        <div className="p-3.5 rounded-full bg-rose-50 dark:bg-rose-950/40 text-rose-600 dark:text-rose-400">
+          <AlertCircle className="h-7 w-7" />
+        </div>
+        <h2 className="text-base font-bold text-slate-900 dark:text-white">
+          Unable to load Terms &amp; Conditions
+        </h2>
+        <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md">
+          The existing Terms &amp; Conditions record could not be loaded for editing. Please retry or return to the Terms directory.
+        </p>
+        <div className="flex items-center gap-2 pt-2">
+          <button
+            type="button"
+            onClick={() => refetchById()}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-white hover:bg-primary-hover cursor-pointer"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+            Retry
+          </button>
+          <Link
+            href={`${portalHome}/quotations/terms`}
+            className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 dark:border-white/10 dark:text-slate-300"
+          >
+            Back to Terms
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="relative min-h-screen space-y-6 pb-20">
-      <PortalBusyOverlay active={isCreating || isUpdating} />
+      <PortalBusyOverlay
+        active={isCreating || isUpdating || isLoadingExisting}
+        message={isLoadingExisting ? "Loading Terms & Conditions…" : "Saving Terms & Conditions…"}
+      />
 
       {/* Header Toolbar */}
       <div className="flex items-center justify-between border-b border-slate-200 pb-4 dark:border-white/10">
@@ -162,7 +319,7 @@ export function TermsFormPage({ mode, termsId, portalHome = "/dashboard" }: Prop
           <button
             type="button"
             onClick={handleFormSubmit}
-            disabled={isCreating || isUpdating}
+            disabled={isCreating || isUpdating || (isEditing && !hasHydrated)}
             className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-5 py-2 text-xs font-bold text-white shadow-md hover:bg-primary-hover disabled:opacity-50 cursor-pointer"
           >
             <Save className="h-4 w-4" />
@@ -183,7 +340,7 @@ export function TermsFormPage({ mode, termsId, portalHome = "/dashboard" }: Prop
                 type="text"
                 required
                 value={formData.title}
-                onChange={(e) => setFormData((p) => ({ ...p, title: e.target.value }))}
+                onChange={(e) => updateForm((p) => ({ ...p, title: e.target.value }))}
                 placeholder="e.g. Standard Quotation Terms 2026"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-2 text-xs font-bold text-slate-900 shadow-2xs focus:border-primary focus:bg-white focus:outline-none dark:border-white/10 dark:bg-slate-800 dark:text-white"
               />
@@ -196,7 +353,7 @@ export function TermsFormPage({ mode, termsId, portalHome = "/dashboard" }: Prop
               <select
                 value={formData.type}
                 onChange={(e) =>
-                  setFormData((p) => ({
+                  updateForm((p) => ({
                     ...p,
                     type: e.target.value as FormState["type"],
                   }))
@@ -217,7 +374,7 @@ export function TermsFormPage({ mode, termsId, portalHome = "/dashboard" }: Prop
               <input
                 type="text"
                 value={formData.code}
-                onChange={(e) => setFormData((p) => ({ ...p, code: e.target.value.toLowerCase() }))}
+                onChange={(e) => updateForm((p) => ({ ...p, code: e.target.value.toLowerCase() }))}
                 placeholder="e.g. quot_std_v1"
                 className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-2 text-xs font-mono text-slate-900 shadow-2xs focus:border-primary focus:bg-white focus:outline-none dark:border-white/10 dark:bg-slate-800 dark:text-white"
               />
@@ -230,7 +387,7 @@ export function TermsFormPage({ mode, termsId, portalHome = "/dashboard" }: Prop
               <input
                 type="text"
                 value={formData.description}
-                onChange={(e) => setFormData((p) => ({ ...p, description: e.target.value }))}
+                onChange={(e) => updateForm((p) => ({ ...p, description: e.target.value }))}
                 placeholder="Internal summary or notes..."
                 className="w-full rounded-xl border border-slate-200 bg-slate-50/50 px-3 py-2 text-xs text-slate-900 shadow-2xs focus:border-primary focus:bg-white focus:outline-none dark:border-white/10 dark:bg-slate-800 dark:text-white"
               />
@@ -242,7 +399,7 @@ export function TermsFormPage({ mode, termsId, portalHome = "/dashboard" }: Prop
               <input
                 type="checkbox"
                 checked={formData.is_default}
-                onChange={(e) => setFormData((p) => ({ ...p, is_default: e.target.checked }))}
+                onChange={(e) => updateForm((p) => ({ ...p, is_default: e.target.checked }))}
                 className="h-4 w-4 rounded-xs border-slate-300 accent-primary cursor-pointer"
               />
               <span className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1">
@@ -255,7 +412,7 @@ export function TermsFormPage({ mode, termsId, portalHome = "/dashboard" }: Prop
               <input
                 type="checkbox"
                 checked={formData.is_active}
-                onChange={(e) => setFormData((p) => ({ ...p, is_active: e.target.checked }))}
+                onChange={(e) => updateForm((p) => ({ ...p, is_active: e.target.checked }))}
                 className="h-4 w-4 rounded-xs border-slate-300 accent-primary cursor-pointer"
               />
               <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
@@ -274,15 +431,16 @@ export function TermsFormPage({ mode, termsId, portalHome = "/dashboard" }: Prop
             </h2>
             <button
               type="button"
-              onClick={() =>
-                setFormData((p) => ({
+              onClick={() => {
+                const newKey = `new-${Date.now()}-${nextLineKeyRef.current++}`;
+                updateForm((p) => ({
                   ...p,
                   terms_text: [
                     ...p.terms_text,
-                    { text: "", sequence: p.terms_text.length + 1, is_active: true },
+                    { _key: newKey, text: "", sequence: p.terms_text.length + 1, is_active: true },
                   ],
-                }))
-              }
+                }));
+              }}
               className="inline-flex items-center gap-1 rounded-xl bg-primary/10 px-3 py-1.5 text-xs font-bold text-primary hover:bg-primary/20 cursor-pointer"
             >
               <Plus className="h-4 w-4" /> Add Clause Line
@@ -292,20 +450,27 @@ export function TermsFormPage({ mode, termsId, portalHome = "/dashboard" }: Prop
           <div className="space-y-3">
             {formData.terms_text.map((line, idx) => (
               <div
-                key={idx}
+                key={line._key}
                 className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50/50 p-3 dark:border-white/10 dark:bg-slate-800/40"
               >
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-800 dark:bg-blue-950 dark:text-blue-300 mt-1">
                   {idx + 1}
                 </span>
-                <div className="flex-1 text-slate-900 dark:text-white">
+                <div className="flex-1 min-w-0 text-slate-900 dark:text-white">
                   <RichTextEditor
                     value={line.text}
                     onChange={(html) =>
-                      setFormData((p) => ({
-                        ...p,
-                        terms_text: p.terms_text.map((x, i) => (i === idx ? { ...x, text: html } : x)),
-                      }))
+                      setFormData((p) => {
+                        const current = p.terms_text.find((x) => x._key === line._key);
+                        if (!current || current.text === html) return p;
+                        isDirtyRef.current = true;
+                        return {
+                          ...p,
+                          terms_text: p.terms_text.map((x) =>
+                            x._key === line._key ? { ...x, text: html } : x
+                          ),
+                        };
+                      })
                     }
                     placeholder={`Clause line ${idx + 1}...`}
                     minHeight="60px"
@@ -314,9 +479,9 @@ export function TermsFormPage({ mode, termsId, portalHome = "/dashboard" }: Prop
                 <button
                   type="button"
                   onClick={() =>
-                    setFormData((p) => ({
+                    updateForm((p) => ({
                       ...p,
-                      terms_text: p.terms_text.filter((_, i) => i !== idx),
+                      terms_text: p.terms_text.filter((x) => x._key !== line._key),
                     }))
                   }
                   className="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 cursor-pointer mt-1"
@@ -338,7 +503,7 @@ export function TermsFormPage({ mode, termsId, portalHome = "/dashboard" }: Prop
           </Link>
           <button
             type="submit"
-            disabled={isCreating || isUpdating}
+            disabled={isCreating || isUpdating || (isEditing && !hasHydrated)}
             className="inline-flex items-center gap-2 rounded-xl bg-primary px-6 py-2.5 text-xs font-bold text-white shadow-md hover:bg-primary-hover disabled:opacity-50 cursor-pointer"
           >
             <Save className="h-4 w-4" />

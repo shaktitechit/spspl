@@ -9,9 +9,17 @@ const {
   getMonthKeyFromDate,
 } = require('../shared/financialYear.util');
 const {
-  getProjectionMode,
+  getProjectionConfig,
   getTrackedProductGroups,
 } = require('../shared/projectionConfig.helper');
+const {
+  ORDER_ACHIEVEMENT_SELECT,
+  buildOrderDateFilter,
+  shouldIncludeOrderForReport,
+  resolveOrderEventDate,
+  isDateWithinRange,
+  computeOrderLineAchievement,
+} = require('../shared/orderAchievement.util');
 const { getTrackedParties } = require('../partyProjection/partyProjection.service');
 
 function createZeroMetric(projectedQty = 0, projectedVal = 0) {
@@ -34,26 +42,28 @@ async function getPartyPerformanceReport(query = {}) {
     query.financial_year || query.financialYear
   );
   const activeMonthKey = query.active_month || query.activeMonth || 'all';
-  const [productGroups, projectionMode, trackedParties] = await Promise.all([
+  const [productGroups, config, trackedParties] = await Promise.all([
     getTrackedProductGroups(financialYear, 'party'),
-    getProjectionMode(financialYear, 'party'),
+    getProjectionConfig(financialYear, 'party'),
     getTrackedParties(financialYear, {
       party_id: query.party_id,
       city: query.city,
       search: query.search,
     }),
   ]);
+  const { projectionMode, dataType, gstMode } = config;
 
   const partyIds = trackedParties.map((p) => p._id);
   const productToGroupMap = new Map();
+  const productTypeMap = new Map();
   let orders = [];
 
   if (partyIds.length > 0) {
     const orderMatch = {
       deletedAt: null,
       status: { $nin: ['draft', 'cancelled'] },
-      order_date: { $gte: startDate, $lte: endDate },
       party: { $in: partyIds },
+      $and: [buildOrderDateFilter(dataType, startDate, endDate)],
     };
 
     if (query.sales_person_id && query.sales_person_id !== 'all') {
@@ -62,10 +72,10 @@ async function getPartyPerformanceReport(query = {}) {
 
     const [allProducts, fetchedOrders] = await Promise.all([
       Product.find({ deletedAt: null })
-        .select('_id product_name product_group')
+        .select('_id product_name product_group product_type')
         .lean(),
       Order.find(orderMatch)
-        .select('order_no order_date party assigned_sales_user created_by order_items grand_total')
+        .select(ORDER_ACHIEVEMENT_SELECT)
         .populate('assigned_sales_user', 'name email department')
         .populate('created_by', 'name email department')
         .lean(),
@@ -73,6 +83,9 @@ async function getPartyPerformanceReport(query = {}) {
 
     allProducts.forEach((p) => {
       productToGroupMap.set(String(p._id), p.product_group);
+      if (p.product_type) {
+        productTypeMap.set(String(p._id), p.product_type);
+      }
     });
     orders = fetchedOrders;
   }
@@ -81,6 +94,10 @@ async function getPartyPerformanceReport(query = {}) {
   const partyOrdersMap = new Map();
 
   orders.forEach((ord) => {
+    if (!shouldIncludeOrderForReport(ord, dataType)) return;
+    const eventDate = resolveOrderEventDate(ord, dataType);
+    if (!isDateWithinRange(eventDate, startDate, endDate)) return;
+
     const pId = String(ord.party);
     if (!partyOrdersMap.has(pId)) {
       partyOrdersMap.set(pId, new Map());
@@ -120,11 +137,18 @@ async function getPartyPerformanceReport(query = {}) {
     }
 
     const repData = repMap.get(repName);
-    const mKey = getMonthKeyFromDate(ord.order_date);
+    const mKey = getMonthKeyFromDate(eventDate);
+    const orderItems = ord.order_items || [];
 
-    (ord.order_items || []).forEach((item) => {
-      const qty = Number(item.ordered_quantity || item.approved_quantity || 0);
-      const val = Number(item.total_amount || (item.unit_price || 0) * qty);
+    orderItems.forEach((item) => {
+      const { quantity: qty, value: val } = computeOrderLineAchievement(
+        item,
+        orderItems,
+        dataType,
+        gstMode,
+        productTypeMap
+      );
+      if (qty === 0 && val === 0) return;
 
       const rawPg = item.product_group || productToGroupMap.get(String(item.product));
       const rawPgStr = String(rawPg || '').trim().toLowerCase();
@@ -314,6 +338,8 @@ async function getPartyPerformanceReport(query = {}) {
   return {
     financialYear,
     projectionMode,
+    dataType,
+    gstMode,
     activeMonthKey,
     months: FINANCIAL_MONTHS,
     productGroups,
