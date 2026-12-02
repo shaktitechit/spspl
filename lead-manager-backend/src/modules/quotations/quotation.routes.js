@@ -29,6 +29,10 @@ router.get('/reports/monthly-trends', allSalesRoles, reportsController.getMonthl
 router.get('/reports/product-breakdown', allSalesRoles, reportsController.getProductBreakdown);
 router.get('/reports/funnel', allSalesRoles, reportsController.getConversionFunnel);
 
+// Quotation Management Queues (Must precede /:id)
+router.get('/management/expiry', allSalesRoles, controller.listExpiryManagement);
+router.get('/management/approvals', allSalesRoles, controller.listApprovalsManagement);
+
 router.get('/default-terms', allSalesRoles, controller.getDefaultTerms);
 router.get('/dashboard-stats', allSalesRoles, controller.getDashboardStats);
 router.get('/party-orders', allSalesRoles, controller.listPartyOrders);
@@ -41,6 +45,7 @@ router.post('/', quotationManageRoles, controller.create);
 router.get('/:id', allSalesRoles, controller.getById);
 router.get('/:id/versions/:version', allSalesRoles, controller.getVersionDetails);
 router.get('/:id/compare', allSalesRoles, controller.compareVersions);
+router.patch('/:id/status', allSalesRoles, controller.updateStatus);
 router.patch('/:id', quotationManageRoles, controller.update);
 router.put('/:id', quotationManageRoles, controller.update);
 router.post('/:id/submit-for-approval', allSalesRoles, controller.submitForApproval);

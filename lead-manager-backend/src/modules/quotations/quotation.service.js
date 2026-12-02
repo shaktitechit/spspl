@@ -767,7 +767,7 @@ async function autoExpireQuotations() {
   const filter = {
     deletedAt: null,
     valid_until: { $lt: now },
-    status: { $in: ['draft', 'pending_approval', 'approved', 'sent', 'in_negotiation', 'on_hold'] },
+    status: { $in: ['draft', 'pending_approval', 'approved', 'sent', 'in_negotiation'] },
     ...(wonOrConvertedLeadIds.length > 0 ? { lead: { $nin: wonOrConvertedLeadIds } } : {}),
   };
 
@@ -1552,7 +1552,7 @@ async function getById(id, user) {
     raw.valid_until &&
     new Date(raw.valid_until) < now &&
     !['won', 'converted'].includes(leadStatus) &&
-    ['draft', 'pending_approval', 'approved', 'sent', 'in_negotiation', 'on_hold'].includes(raw.status)
+    ['draft', 'pending_approval', 'approved', 'sent', 'in_negotiation'].includes(raw.status)
   ) {
     raw.status = 'expired';
     await raw.save();
@@ -2029,8 +2029,8 @@ async function submitForApproval(id, user) {
   await quotation.save();
 
   await activityService.create({
-    entity_type: 'lead',
-    entity_id: quotation.lead,
+    entity_type: quotation.lead ? 'lead' : 'quotation',
+    entity_id: quotation.lead || quotation._id,
     action: 'submitted_for_approval',
     actor: user._id,
     message: `Submitted Quotation #${quotation.quotation_no} for signatory approval`,
@@ -2249,8 +2249,8 @@ async function approve(id, user) {
   await quotation.save();
 
   await activityService.create({
-    entity_type: 'lead',
-    entity_id: quotation.lead,
+    entity_type: quotation.lead ? 'lead' : 'quotation',
+    entity_id: quotation.lead || quotation._id,
     action: 'approved',
     actor: user._id,
     message: `${isAdmin(user) ? 'Administrator' : 'Signatory'} ${user.name || user.email} approved Quotation #${quotation.quotation_no}`,
@@ -2300,8 +2300,8 @@ async function reject(id, reason, user) {
   await quotation.save();
 
   await activityService.create({
-    entity_type: 'lead',
-    entity_id: quotation.lead,
+    entity_type: quotation.lead ? 'lead' : 'quotation',
+    entity_id: quotation.lead || quotation._id,
     action: 'rejected',
     actor: user._id,
     message: `${isAdmin(user) ? 'Administrator' : 'Signatory'} ${user.name || user.email} rejected Quotation #${quotation.quotation_no}. Reason: ${reason || 'N/A'}`,
@@ -3338,6 +3338,7 @@ async function extendValidity(id, body = {}, user) {
     throw new ApiError(400, 'No further actions allowed: this quotation has already been converted to an order');
   }
 
+  await assertQuotationVisible(id, user);
   if (!canActOnQuotationPipeline(user, quotation)) {
     throw new ApiError(
       403,
@@ -3680,6 +3681,7 @@ module.exports = {
   saveProformaDetails,
   extendValidity,
   autoExpireQuotations,
+  triggerBackgroundAutoExpire,
   checkAndSendPreExpiryAlerts,
   submitForApproval,
   approve,

@@ -952,10 +952,15 @@ export function QuotationFormModal({
     return portalUsers.length > 0 ? portalUsers : (usersList as Array<any>);
   }, [usersList]);
 
-  // Master Terms & Conditions sets list for multi-selection
-  const { data: masterTermsData } = useListTermsAndConditionsQuery(
-    { limit: 100 },
-    { skip: !open }
+  // Master Terms & Conditions sets list for multi-selection (fetch all sets fresh on open)
+  const {
+    data: masterTermsData,
+    isLoading: isLoadingMasterTerms,
+    isFetching: isFetchingMasterTerms,
+    refetch: refetchMasterTerms,
+  } = useListTermsAndConditionsQuery(
+    { all: true, limit: 1000 },
+    { skip: !open, refetchOnMountOrArgChange: true }
   );
 
   const masterTermsSets: TermsAndConditionsRecord[] = useMemo(() => {
@@ -969,6 +974,14 @@ export function QuotationFormModal({
   const [termsSearch, setTermsSearch] = useState("");
   const [termsTypeFilter, setTermsTypeFilter] = useState<string>("all");
   const [expandedSetIds, setExpandedSetIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (open) {
+      setTermsSearch("");
+      setTermsTypeFilter("all");
+      setExpandedSetIds([]);
+    }
+  }, [open]);
 
   // Active Catalog Documents for quotation attachment
   const { data: catalogsData, isLoading: isLoadingCatalogs } = useListCatalogsQuery(
@@ -2654,7 +2667,8 @@ export function QuotationFormModal({
   }, [masterTermsSets, termsTypeFilter, termsSearch]);
 
   const getSetLines = (set: TermsAndConditionsRecord): string[] => {
-    return (set.terms_text || [])
+    return [...(set.terms_text || [])]
+      .sort((a, b) => (a.sequence || 0) - (b.sequence || 0))
       .filter((t) => t.is_active !== false && t.text && t.text.trim())
       .map((t) => t.text.trim());
   };
@@ -4950,9 +4964,24 @@ export function QuotationFormModal({
                           <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
                             <label className="text-sm font-bold uppercase tracking-wider text-blue-900 dark:text-blue-300 flex items-center gap-1.5">
                               <Layers className="h-3.5 w-3.5 text-blue-600" />
-                              Select From Master Sets ({masterTermsSets.length} Available)
+                              Select From Master Sets (
+                              {termsSearch.trim() || termsTypeFilter !== "all"
+                                ? `${filteredTermsSets.length} of ${masterTermsSets.length}`
+                                : `${masterTermsSets.length} Available`}
+                              )
                             </label>
                             <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() => refetchMasterTerms()}
+                                disabled={isFetchingMasterTerms}
+                                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:underline disabled:opacity-50 dark:text-blue-400 cursor-pointer"
+                                title="Refresh master terms & conditions list"
+                              >
+                                <RefreshCw className={`h-3 w-3 ${isFetchingMasterTerms ? "animate-spin" : ""}`} />
+                                Refresh
+                              </button>
+                              <span className="text-slate-300 dark:text-slate-700">•</span>
                               <button
                                 type="button"
                                 onClick={handleSelectAllFilteredSets}
@@ -5000,12 +5029,16 @@ export function QuotationFormModal({
                             </div>
                           </div>
 
-                          {filteredTermsSets.length === 0 ? (
+                          {isLoadingMasterTerms && masterTermsSets.length === 0 ? (
+                            <div className="text-xs text-slate-500 py-3 text-center bg-white/50 rounded-lg dark:bg-slate-900/40">
+                              Loading terms &amp; conditions sets...
+                            </div>
+                          ) : filteredTermsSets.length === 0 ? (
                             <div className="text-xs text-slate-500 py-3 text-center bg-white/50 rounded-lg dark:bg-slate-900/40">
                               No matching terms sets found. Try adjusting your search or category filter.
                             </div>
                           ) : (
-                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-[260px] overflow-y-auto pr-1">
+                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2 max-h-[340px] overflow-y-auto pr-1">
                               {filteredTermsSets.map((set) => {
                                 const status = getSetSelectionStatus(set);
                                 const activeLines = getSetLines(set);

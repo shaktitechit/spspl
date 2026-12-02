@@ -715,6 +715,8 @@ function registerModels() {
     leadQuotationSchema.index({ deletedAt: 1, created_by: 1, createdAt: -1 });
     leadQuotationSchema.index({ deletedAt: 1, sales_person_user: 1, createdAt: -1 });
     leadQuotationSchema.index({ deletedAt: 1, status: 1, createdAt: -1 });
+    leadQuotationSchema.index({ deletedAt: 1, valid_until: 1, status: 1 });
+    leadQuotationSchema.index({ deletedAt: 1, signatory_user: 1, status: 1, createdAt: -1 });
     mongoose.model('LeadQuotation', leadQuotationSchema);
   }
 

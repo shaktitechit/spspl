@@ -148,7 +148,7 @@ export function TermsFormPage({ mode, termsId, portalHome = "/dashboard" }: Prop
 
   // Fallback to cached/listed Terms & Conditions in case direct by-id fetch is still in flight or unavailable
   const { data: listedTermsData, isLoading: isFetchingList } = useListTermsAndConditionsQuery(
-    { search: undefined, type: undefined },
+    { search: undefined, type: undefined, all: true, limit: 1000 },
     { skip: !isEditing }
   );
 

@@ -669,7 +669,10 @@ export function QuotationFormPage({
   }, [usersList]);
 
   // Master Terms & Conditions sets list for multi-selection
-  const { data: masterTermsData } = useListTermsAndConditionsQuery({ limit: 100 });
+  const { data: masterTermsData } = useListTermsAndConditionsQuery(
+    { all: true, limit: 1000 },
+    { refetchOnMountOrArgChange: true }
+  );
   const masterTermsSets: TermsAndConditionsRecord[] = useMemo(() => {
     if (!masterTermsData) return [];
     if (Array.isArray(masterTermsData.terms_and_conditions)) {

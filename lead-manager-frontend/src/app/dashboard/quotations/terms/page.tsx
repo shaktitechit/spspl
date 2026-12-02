@@ -45,10 +45,15 @@ export default function TermsListingRoutePage() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [quickLineText, setQuickLineText] = useState<Record<string, string>>({});
 
-  const { data: rawData, isLoading, refetch } = useListTermsAndConditionsQuery({
-    search: searchTerm || undefined,
-    type: typeFilter !== "all" ? typeFilter : undefined,
-  });
+  const { data: rawData, isLoading, refetch } = useListTermsAndConditionsQuery(
+    {
+      search: searchTerm || undefined,
+      type: typeFilter !== "all" ? typeFilter : undefined,
+      all: true,
+      limit: 1000,
+    },
+    { refetchOnMountOrArgChange: true }
+  );
 
   const [updateTerms] = useUpdateTermsAndConditionsMutation();
   const [deleteTerms] = useDeleteTermsAndConditionsMutation();

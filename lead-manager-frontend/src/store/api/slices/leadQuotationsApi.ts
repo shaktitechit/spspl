@@ -597,6 +597,8 @@ export const leadQuotationsApi = medicaApi.injectEndpoints({
         const effLeadId = leadId || body?.lead || resLeadId;
         return [
           { type: "Quotation", id: "LIST" },
+          { type: "Quotation", id: "EXPIRY_MANAGEMENT" },
+          { type: "Quotation", id: "APPROVALS_MANAGEMENT" },
           ...(effLeadId
             ? [
                 { type: "LeadQuotation" as const, id: `LEAD_${effLeadId}` },
@@ -631,6 +633,8 @@ export const leadQuotationsApi = medicaApi.injectEndpoints({
         return [
           { type: "Quotation", id: quotationId },
           { type: "Quotation", id: "LIST" },
+          { type: "Quotation", id: "EXPIRY_MANAGEMENT" },
+          { type: "Quotation", id: "APPROVALS_MANAGEMENT" },
           { type: "LeadQuotation", id: quotationId },
           ...(effLeadId
             ? [
@@ -658,6 +662,8 @@ export const leadQuotationsApi = medicaApi.injectEndpoints({
         { type: "LeadQuotation", id: quotationId },
         { type: "Quotation", id: quotationId },
         { type: "Quotation", id: "LIST" },
+        { type: "Quotation", id: "EXPIRY_MANAGEMENT" },
+        { type: "Quotation", id: "APPROVALS_MANAGEMENT" },
         ...(leadId
           ? [
               { type: "LeadQuotation" as const, id: `LEAD_${leadId}` },
@@ -683,6 +689,8 @@ export const leadQuotationsApi = medicaApi.injectEndpoints({
         { type: "LeadQuotation", id: quotationId },
         { type: "Quotation", id: quotationId },
         { type: "Quotation", id: "LIST" },
+        { type: "Quotation", id: "EXPIRY_MANAGEMENT" },
+        { type: "Quotation", id: "APPROVALS_MANAGEMENT" },
         ...(leadId
           ? [
               { type: "LeadQuotation" as const, id: `LEAD_${leadId}` },
@@ -709,6 +717,8 @@ export const leadQuotationsApi = medicaApi.injectEndpoints({
         { type: "LeadQuotation", id: quotationId },
         { type: "Quotation", id: quotationId },
         { type: "Quotation", id: "LIST" },
+        { type: "Quotation", id: "EXPIRY_MANAGEMENT" },
+        { type: "Quotation", id: "APPROVALS_MANAGEMENT" },
         ...(leadId
           ? [
               { type: "LeadQuotation" as const, id: `LEAD_${leadId}` },
@@ -735,6 +745,8 @@ export const leadQuotationsApi = medicaApi.injectEndpoints({
         { type: "LeadQuotation", id: quotationId },
         { type: "Quotation", id: quotationId },
         { type: "Quotation", id: "LIST" },
+        { type: "Quotation", id: "EXPIRY_MANAGEMENT" },
+        { type: "Quotation", id: "APPROVALS_MANAGEMENT" },
         { type: "Quotation", id: "DASHBOARD_STATS" },
         ...(leadId ? [{ type: "LeadQuotation" as const, id: `LEAD_${leadId}` }] : []),
         ...(leadId ? [{ type: "Lead" as const, id: leadId }] : []),

@@ -7,13 +7,15 @@
 
 import React, { useState } from "react";
 import { XCircle, AlertTriangle, Loader2 } from "lucide-react";
-import { useUpdateLeadQuotationMutation, type LeadQuotationRecord } from "@/store/api";
+import { useUpdateQuotationStatusMutation, type LeadQuotationRecord } from "@/store/api";
 import { SlideOverDrawer } from "@/components/portal/shared/SlideOverDrawer";
+import { toast } from "@/lib/toast";
 
 type Props = {
   quotation: LeadQuotationRecord;
   open: boolean;
   onClose: () => void;
+  onSuccess?: () => void;
 };
 
 const LOST_REASONS = [
@@ -31,8 +33,9 @@ export function CustomerRejectQuotationModal({
   quotation,
   open,
   onClose,
+  onSuccess,
 }: Props) {
-  const [updateQuotation, { isLoading }] = useUpdateLeadQuotationMutation();
+  const [updateStatus, { isLoading }] = useUpdateQuotationStatusMutation();
 
   const [selectedReason, setSelectedReason] = useState(LOST_REASONS[0]);
   const [notes, setNotes] = useState("");
@@ -51,15 +54,17 @@ export function CustomerRejectQuotationModal({
 
     try {
       setErrorMsg("");
-      await updateQuotation({
+      await updateStatus({
         quotationId: quotation._id,
         leadId,
         body: {
           status: "rejected",
-          notes: finalReason,
+          lost_reason: finalReason,
         },
       }).unwrap();
 
+      toast.success(`Quotation #${quotation.ref_no || quotation.quotation_no} marked as Rejected`);
+      if (onSuccess) onSuccess();
       onClose();
     } catch (err: any) {
       setErrorMsg(err?.data?.message || err?.message || "Failed to record customer rejection.");

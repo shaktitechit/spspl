@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useLeadManagerRole } from "@/hooks/useLeadManagerRole";
@@ -10,19 +10,31 @@ import {
   CalendarDays,
   LayoutList,
   CheckSquare,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ClipboardList,
+  Clock,
   FileText,
   FolderArchive,
   KeyRound,
   LayoutGrid,
   Network,
+  ShieldCheck,
   TrendingUp,
   Users,
   X,
   Sparkles,
   ShoppingBag,
 } from "lucide-react";
+
+interface NavSubItem {
+  label: string;
+  href: string;
+  icon: React.ComponentType<{ className?: string }>;
+  isActive: boolean;
+  show: boolean;
+}
 
 interface NavItem {
   label: string;
@@ -31,6 +43,7 @@ interface NavItem {
   isActive: boolean;
   badge?: string;
   show: boolean;
+  children?: NavSubItem[];
 }
 
 interface NavCategory {
@@ -75,16 +88,44 @@ export function Sidebar({
     pathname.startsWith("/dashboard/leads/follow-ups-management") ||
     pathname.startsWith("/dashboard/follow-ups-management");
   const isReportsActive = pathname.startsWith("/dashboard/leads/reports");
+  const isQuotationExpiryManageActive =
+    pathname.startsWith("/dashboard/quotations/quotation-management/expiry") ||
+    pathname.startsWith("/dashboard/quotation-management/expiry");
+  const isQuotationApprovalsManageActive =
+    pathname.startsWith("/dashboard/quotations/quotation-management/approvals") ||
+    pathname.startsWith("/dashboard/quotation-management/approvals");
+  const isQuotationManagementActive =
+    isQuotationExpiryManageActive ||
+    isQuotationApprovalsManageActive ||
+    pathname === "/dashboard/quotations/quotation-management" ||
+    pathname === "/dashboard/quotation-management";
   const isQuotationsActive =
     pathname.startsWith("/dashboard/quotations") &&
     !pathname.includes("terms") &&
     !pathname.includes("catalogs") &&
-    !pathname.includes("reports");
+    !pathname.includes("reports") &&
+    !pathname.includes("quotation-management");
   const isQuotationReportsActive = pathname.startsWith("/dashboard/quotations/reports");
   const isTermsActive = pathname.startsWith("/dashboard/quotations/terms");
   const isCatalogsActive = pathname.startsWith("/dashboard/quotations/catalogs");
   const isTeamManagerActive = pathname.startsWith("/dashboard/team-manager");
   const isApiKeysActive = pathname.startsWith("/dashboard/api-keys");
+
+  const [openDropdowns, setOpenDropdowns] = useState<Record<string, boolean>>({
+    "Quotation Management": isQuotationManagementActive,
+  });
+
+  useEffect(() => {
+    if (isQuotationManagementActive) {
+      setOpenDropdowns((prev) =>
+        prev["Quotation Management"] ? prev : { ...prev, "Quotation Management": true }
+      );
+    }
+  }, [isQuotationManagementActive]);
+
+  const toggleDropdown = (label: string) => {
+    setOpenDropdowns((prev) => ({ ...prev, [label]: !prev[label] }));
+  };
 
   const showLeadReports = isAdmin || isManager || isCoordinator || isExecutive;
   const leadReportsLabel = isAdmin
@@ -160,6 +201,29 @@ export function Sidebar({
           show: canAccessQuotes,
         },
         {
+          label: "Quotation Management",
+          href: "/dashboard/quotations/quotation-management/expiry",
+          icon: ClipboardList,
+          isActive: isQuotationManagementActive,
+          show: canAccessQuotes,
+          children: [
+            {
+              label: "Expiry Management",
+              href: "/dashboard/quotations/quotation-management/expiry",
+              icon: Clock,
+              isActive: isQuotationExpiryManageActive,
+              show: canAccessQuotes,
+            },
+            {
+              label: "Approvals Management",
+              href: "/dashboard/quotations/quotation-management/approvals",
+              icon: ShieldCheck,
+              isActive: isQuotationApprovalsManageActive,
+              show: canAccessQuotes,
+            },
+          ],
+        },
+        {
           label: "Quote Reports",
           href: "/dashboard/quotations/reports",
           icon: TrendingUp,
@@ -219,7 +283,9 @@ export function Sidebar({
       {/* Main Sidebar Shell */}
       <aside
         id="app-sidebar"
-        className={`fixed left-0 top-0 z-40 flex h-screen max-h-screen min-h-0 w-[min(16rem,85vw)] flex-col overflow-hidden border-r border-border bg-card shadow-2xl transition-[width,min-width,transform] duration-300 ease-in-out lg:relative lg:z-0 lg:h-full lg:min-h-0 lg:max-w-none lg:shrink-0 lg:translate-x-0 lg:shadow-none ${lgWidth} ${
+        className={`fixed left-0 top-0 z-40 flex h-screen max-h-screen min-h-0 w-[min(16rem,85vw)] flex-col ${
+          desktopCollapsed ? "overflow-hidden lg:overflow-visible" : "overflow-hidden"
+        } border-r border-border bg-card shadow-2xl transition-[width,min-width,transform] duration-300 ease-in-out lg:relative lg:z-0 lg:h-full lg:min-h-0 lg:max-w-none lg:shrink-0 lg:translate-x-0 lg:shadow-none ${lgWidth} ${
           mobileNavOpen ? "translate-x-0" : "-translate-x-full lg:translate-x-0"
         }`}
       >
@@ -268,7 +334,11 @@ export function Sidebar({
         </div>
 
         {/* Navigation Categories & Items */}
-        <div className="flex-1 overflow-y-auto px-2.5 py-3 space-y-4 scrollbar-none">
+        <div
+          className={`flex-1 px-2.5 py-3 space-y-4 scrollbar-none ${
+            desktopCollapsed ? "overflow-y-auto lg:overflow-visible" : "overflow-y-auto"
+          }`}
+        >
           {categories.map((cat, catIdx) => {
             const visibleItems = cat.items.filter((item) => item.show);
             if (visibleItems.length === 0) return null;
@@ -291,6 +361,103 @@ export function Sidebar({
                 <div className="space-y-0.5">
                   {visibleItems.map((item) => {
                     const Icon = item.icon;
+                    const visibleChildren = (item.children || []).filter((c) => c.show);
+                    const hasChildren = visibleChildren.length > 0;
+                    const isOpen = Boolean(openDropdowns[item.label]);
+
+                    if (hasChildren) {
+                      return (
+                        <div key={item.label} className="relative group">
+                          <button
+                            type="button"
+                            onClick={() => toggleDropdown(item.label)}
+                            aria-expanded={isOpen}
+                            className={`relative flex w-full items-center gap-3 rounded-xl px-2.5 py-2 text-xs font-semibold transition-all cursor-pointer ${
+                              desktopCollapsed ? "justify-center" : "justify-start"
+                            } ${
+                              item.isActive
+                                ? "bg-primary/10 text-primary font-bold shadow-2xs border border-primary/20"
+                                : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
+                            }`}
+                          >
+                            <Icon
+                              className={`h-4 w-4 shrink-0 transition-transform group-hover:scale-105 ${
+                                item.isActive ? "text-primary" : "text-muted"
+                              }`}
+                            />
+
+                            {!desktopCollapsed && (
+                              <>
+                                <span className="truncate flex-1 text-left">{item.label}</span>
+                                <ChevronDown
+                                  className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${
+                                    isOpen ? "rotate-180" : ""
+                                  } ${item.isActive ? "text-primary" : "text-muted"}`}
+                                />
+                              </>
+                            )}
+                          </button>
+
+                          {/* Expanded Sub-Items */}
+                          {!desktopCollapsed && isOpen && (
+                            <div className="mt-1 ml-3.5 space-y-0.5 border-l border-border/80 pl-2.5">
+                              {visibleChildren.map((child) => {
+                                const ChildIcon = child.icon;
+                                return (
+                                  <Link
+                                    key={child.href}
+                                    href={child.href}
+                                    onClick={() => setMobileNavOpen(false)}
+                                    className={`flex items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition-all ${
+                                      child.isActive
+                                        ? "bg-primary/10 text-primary font-bold border border-primary/20"
+                                        : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
+                                    }`}
+                                  >
+                                    <ChildIcon
+                                      className={`h-3.5 w-3.5 shrink-0 ${
+                                        child.isActive ? "text-primary" : "text-muted"
+                                      }`}
+                                    />
+                                    <span className="truncate">{child.label}</span>
+                                  </Link>
+                                );
+                              })}
+                            </div>
+                          )}
+
+                          {/* Collapsed Interactive Flyout on Desktop */}
+                          {desktopCollapsed && (
+                            <div className="invisible absolute left-full top-0 z-50 ml-1 hidden min-w-[200px] rounded-xl border border-border bg-card p-1.5 shadow-xl opacity-0 transition-all group-hover:visible group-hover:opacity-100 lg:block">
+                              <div className="px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-muted/80">
+                                {item.label}
+                              </div>
+                              <div className="space-y-0.5">
+                                {visibleChildren.map((child) => {
+                                  const ChildIcon = child.icon;
+                                  return (
+                                    <Link
+                                      key={child.href}
+                                      href={child.href}
+                                      onClick={() => setMobileNavOpen(false)}
+                                      className={`flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                                        child.isActive
+                                          ? "bg-primary/10 text-primary font-bold"
+                                          : "text-muted hover:bg-surface-muted hover:text-foreground"
+                                      }`}
+                                    >
+                                      <ChildIcon className="h-3.5 w-3.5 shrink-0" />
+                                      <span className="truncate">{child.label}</span>
+                                    </Link>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    }
+
                     return (
                       <div key={item.href} className="relative group">
                         <Link

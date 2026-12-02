@@ -95,7 +95,7 @@ async function delByPattern(pattern) {
     let totalDeleted = 0;
     for await (const resultKeys of stream) {
       if (resultKeys.length > 0) {
-        await redisClient.del(resultKeys);
+        await redisClient.del(...resultKeys);
         totalDeleted += resultKeys.length;
       }
     }
@@ -353,9 +353,10 @@ async function invalidateMasterData(domain = 'all') {
  */
 async function invalidateTeamVisibility(userId = null) {
   if (userId) {
-    await del(`${PREFIX}:team:visible:${userId}`);
+    await del(`${PREFIX}:team:visible:${userId}`, `${PREFIX}:team:downline:${userId}`);
   } else {
     await delByPattern(`${PREFIX}:team:visible:*`);
+    await delByPattern(`${PREFIX}:team:downline:*`);
   }
 }
 

@@ -85,8 +85,10 @@ export function TermsAndConditionsModal({ open, onClose }: Props) {
     {
       search: searchTerm || undefined,
       type: typeFilter !== "all" ? typeFilter : undefined,
+      all: true,
+      limit: 1000,
     },
-    { skip: !open }
+    { skip: !open, refetchOnMountOrArgChange: true }
   );
 
   const [createTerms, { isLoading: isCreating }] = useCreateTermsAndConditionsMutation();

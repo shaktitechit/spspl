@@ -82,18 +82,25 @@ async function listTermsAndConditions(query = {}) {
     filter.$or = [{ title: regex }, { code: regex }, { description: regex }];
   }
 
-  const page = Math.max(1, parseInt(query.page, 10) || 1);
-  const limit = Math.max(1, parseInt(query.limit, 10) || 50);
-  const skip = (page - 1) * limit;
+  const fetchAll =
+    String(query.all).toLowerCase() === 'true' ||
+    String(query.limit).toLowerCase() === 'all' ||
+    String(query.limit) === '0';
+  const page = fetchAll ? 1 : Math.max(1, parseInt(query.page, 10) || 1);
+  const parsedLimit = parseInt(query.limit, 10);
+  const limit = fetchAll ? 0 : Math.max(1, Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : 50);
+  const skip = fetchAll ? 0 : (page - 1) * limit;
+
+  let findQuery = TermsAndConditions.find(filter)
+    .populate('created_by', 'name email')
+    .sort({ is_default: -1, createdAt: -1 });
+  if (!fetchAll) {
+    findQuery = findQuery.skip(skip).limit(limit);
+  }
 
   const [total, items] = await Promise.all([
     TermsAndConditions.countDocuments(filter),
-    TermsAndConditions.find(filter)
-      .populate('created_by', 'name email')
-      .sort({ is_default: -1, createdAt: -1 })
-      .skip(skip)
-      .limit(limit)
-      .lean(),
+    findQuery.lean(),
   ]);
 
   // Populate multiple TermsText items for each TermsAndConditions
@@ -117,13 +124,15 @@ async function listTermsAndConditions(query = {}) {
     terms_text: textMap.get(String(doc._id)) || [],
   }));
 
+  const effectiveLimit = fetchAll ? total || populated.length : limit;
+
   return {
     terms_and_conditions: populated,
     pagination: {
       total,
       page,
-      limit,
-      totalPages: Math.ceil(total / limit) || 1,
+      limit: effectiveLimit,
+      totalPages: fetchAll ? 1 : Math.ceil(total / limit) || 1,
     },
   };
 }

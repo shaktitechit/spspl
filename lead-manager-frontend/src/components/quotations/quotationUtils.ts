@@ -366,8 +366,44 @@ export function canSubmitForApproval(
     isAdmin(user as any) ||
     isManager(user as any) ||
     isCoordinator(user as any) ||
-    isQuotationCreator(user, quotation)
+    isQuotationCreator(user, quotation) ||
+    isStrictSignatory(user, quotation) ||
+    isQuotationSalesRepresentative(user, quotation)
   );
+}
+
+export function getQuotationPrimaryAssignee(quotation?: QuotationLike | null): {
+  id: string | null;
+  name: string;
+  email?: string;
+} {
+  if (!quotation) return { id: null, name: "Unassigned" };
+  const sp = quotation.sales_person_user;
+  const spObj = sp && typeof sp === "object" ? sp : null;
+  const id = spObj?._id || (spObj as any)?.id || (typeof sp === "string" && sp ? sp : null);
+  const name =
+    (quotation.sales_person_name || "").trim() ||
+    (spObj?.name || "").trim() ||
+    "Unassigned";
+  const email = (quotation.sales_person_email || spObj?.email || "").trim() || undefined;
+  return { id: id ? String(id) : null, name, email };
+}
+
+export function getQuotationSignatory(quotation?: QuotationLike | null): {
+  id: string | null;
+  name: string;
+  email?: string;
+} {
+  if (!quotation) return { id: null, name: "Unassigned" };
+  const sig = quotation.signatory_user;
+  const sigObj = sig && typeof sig === "object" ? sig : null;
+  const id = sigObj?._id || (sigObj as any)?.id || (typeof sig === "string" && sig ? sig : null);
+  const name =
+    (quotation.signatory_name || "").trim() ||
+    (sigObj?.name || "").trim() ||
+    "Unassigned";
+  const email = (quotation.signatory_email || sigObj?.email || "").trim() || undefined;
+  return { id: id ? String(id) : null, name, email };
 }
 
 export function isDraftVisible(

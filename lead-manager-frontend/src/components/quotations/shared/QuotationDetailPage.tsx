@@ -187,7 +187,10 @@ export default function QuotationDetailPage({ quotationId, portalHome = "/dashbo
   const isViewingArchive = Boolean(quotation) && activeVersion !== currentVersion;
 
   // Master terms templates query for quick insert/append
-  const { data: masterTermsData } = useListTermsAndConditionsQuery({ limit: 100 });
+  const { data: masterTermsData } = useListTermsAndConditionsQuery(
+    { all: true, limit: 1000 },
+    { refetchOnMountOrArgChange: true }
+  );
 
   // Rich Editor state for Terms & Conditions (Line Items & Terms tab)
   const [isEditingTerms, setIsEditingTerms] = useState(false);
@@ -705,7 +708,11 @@ export default function QuotationDetailPage({ quotationId, portalHome = "/dashbo
 
   const handleApplyMasterTemplate = (templateId: string) => {
     if (!templateId || !masterTermsData) return;
-    const items = (masterTermsData as any)?.data || (masterTermsData as any)?.items || masterTermsData;
+    const items =
+      masterTermsData.terms_and_conditions ||
+      (masterTermsData as any)?.data ||
+      (masterTermsData as any)?.items ||
+      masterTermsData;
     const found = Array.isArray(items) ? items.find((t: any) => t._id === templateId) : null;
     if (!found) return;
 
@@ -1740,7 +1747,12 @@ export default function QuotationDetailPage({ quotationId, portalHome = "/dashbo
                           className="h-7 rounded-lg border border-slate-200 bg-white px-2 text-xs font-semibold text-slate-700 dark:border-white/10 dark:bg-slate-800 dark:text-slate-200 cursor-pointer"
                         >
                           <option value="">Insert preset terms...</option>
-                          {(((masterTermsData as any)?.data || (masterTermsData as any)?.items || masterTermsData) as any[])?.map?.(
+                          {(
+                            masterTermsData.terms_and_conditions ||
+                            (masterTermsData as any)?.data ||
+                            (masterTermsData as any)?.items ||
+                            (Array.isArray(masterTermsData) ? masterTermsData : [])
+                          ).map(
                             (tpl: any) => (
                               <option key={tpl._id} value={tpl._id}>
                                 {tpl.title} ({tpl.terms_text?.length || 0} conditions)

@@ -53,8 +53,152 @@ export type ListQuotationsResponse = Array<QuotationRecord> & {
   };
 };
 
+export type QuotationManagementScope = "organization" | "team" | "mine";
+
+export type QuotationExpiryRecord = QuotationRecord & {
+  expiry_bucket: "today" | "overdue";
+  days_overdue: number | null;
+};
+
+export type QuotationExpiryManagementResponse = {
+  items: QuotationExpiryRecord[];
+  counts: {
+    today: number;
+    overdue: number;
+    total: number;
+  };
+  meta: {
+    scope: QuotationManagementScope;
+    basis: "primary_assignee";
+    today_ymd: string;
+    tz: string;
+  };
+};
+
+export type QuotationApprovalsManagementResponse = {
+  items: QuotationRecord[];
+  counts: {
+    draft: number;
+    pending_approval: number;
+    total: number;
+  };
+  meta: {
+    scope: QuotationManagementScope;
+    basis: "signatory";
+  };
+};
+
+export type UpdateQuotationStatusPayload = {
+  quotationId: string;
+  leadId?: string;
+  body: {
+    status: "accepted" | "rejected" | "on_hold";
+    lost_reason?: string;
+    reason?: string;
+  };
+};
+
 export const quotationsApi = medicaApi.injectEndpoints({
   endpoints: (build) => ({
+    getQuotationExpiryManagement: build.query<
+      QuotationExpiryManagementResponse,
+      { scope?: QuotationManagementScope; tz?: string } | void
+    >({
+      query: (params) => ({
+        url: "/quotations/management/expiry",
+        method: "GET",
+        params: params || undefined,
+      }),
+      transformResponse: (raw: ApiEnvelope<QuotationExpiryManagementResponse>) => {
+        const data = unwrapEnvelope(raw) as QuotationExpiryManagementResponse | null;
+        return (
+          data || {
+            items: [],
+            counts: { today: 0, overdue: 0, total: 0 },
+            meta: {
+              scope: "mine",
+              basis: "primary_assignee",
+              today_ymd: "",
+              tz: "Asia/Kolkata",
+            },
+          }
+        );
+      },
+      providesTags: (result) =>
+        result?.items
+          ? [
+              ...result.items.map(({ _id }) => ({ type: "Quotation" as const, id: _id })),
+              { type: "Quotation", id: "EXPIRY_MANAGEMENT" },
+            ]
+          : [{ type: "Quotation", id: "EXPIRY_MANAGEMENT" }],
+    }),
+
+    getQuotationApprovalsManagement: build.query<
+      QuotationApprovalsManagementResponse,
+      { scope?: QuotationManagementScope } | void
+    >({
+      query: (params) => ({
+        url: "/quotations/management/approvals",
+        method: "GET",
+        params: params || undefined,
+      }),
+      transformResponse: (raw: ApiEnvelope<QuotationApprovalsManagementResponse>) => {
+        const data = unwrapEnvelope(raw) as QuotationApprovalsManagementResponse | null;
+        return (
+          data || {
+            items: [],
+            counts: { draft: 0, pending_approval: 0, total: 0 },
+            meta: {
+              scope: "mine",
+              basis: "signatory",
+            },
+          }
+        );
+      },
+      providesTags: (result) =>
+        result?.items
+          ? [
+              ...result.items.map(({ _id }) => ({ type: "Quotation" as const, id: _id })),
+              { type: "Quotation", id: "APPROVALS_MANAGEMENT" },
+            ]
+          : [{ type: "Quotation", id: "APPROVALS_MANAGEMENT" }],
+    }),
+
+    updateQuotationStatus: build.mutation<QuotationRecord, UpdateQuotationStatusPayload>({
+      query: ({ quotationId, body }) => ({
+        url: `/quotations/${quotationId}/status`,
+        method: "PATCH",
+        body,
+      }),
+      transformResponse: (raw: ApiEnvelope<QuotationRecord>) =>
+        unwrapEnvelope(raw) as QuotationRecord,
+      invalidatesTags: (res, _err, { quotationId, leadId }) => {
+        const resLeadId =
+          res?.lead && typeof res.lead === "object"
+            ? (res.lead as any)._id
+            : typeof res?.lead === "string"
+              ? res.lead
+              : undefined;
+        const effLeadId = leadId || resLeadId;
+        return [
+          { type: "Quotation", id: quotationId },
+          { type: "Quotation", id: "LIST" },
+          { type: "Quotation", id: "EXPIRY_MANAGEMENT" },
+          { type: "Quotation", id: "APPROVALS_MANAGEMENT" },
+          { type: "Quotation", id: "DASHBOARD_STATS" },
+          { type: "LeadQuotation", id: quotationId },
+          ...(effLeadId
+            ? [
+                { type: "LeadQuotation" as const, id: `LEAD_${effLeadId}` },
+                { type: "Lead" as const, id: effLeadId },
+                { type: "Lead" as const, id: "LIST" },
+              ]
+            : []),
+          "Activity",
+        ];
+      },
+    }),
+
     listQuotations: build.query<ListQuotationsResponse, ListQuotationsQueryParams | void>({
       query: (params) => ({
         url: "/quotations",
@@ -118,6 +262,8 @@ export const quotationsApi = medicaApi.injectEndpoints({
         unwrapEnvelope(raw) as QuotationRecord,
       invalidatesTags: (_res, _err, payload) => [
         { type: "Quotation", id: "LIST" },
+        { type: "Quotation", id: "EXPIRY_MANAGEMENT" },
+        { type: "Quotation", id: "APPROVALS_MANAGEMENT" },
         { type: "LeadQuotation", id: `LEAD_${payload.lead}` },
         ...(payload.lead ? [{ type: "Lead" as const, id: payload.lead }] : []),
         { type: "Lead", id: "LIST" },
@@ -139,6 +285,8 @@ export const quotationsApi = medicaApi.injectEndpoints({
       invalidatesTags: (_res, _err, { quotationId, body }) => [
         { type: "Quotation", id: quotationId },
         { type: "Quotation", id: "LIST" },
+        { type: "Quotation", id: "EXPIRY_MANAGEMENT" },
+        { type: "Quotation", id: "APPROVALS_MANAGEMENT" },
         { type: "LeadQuotation", id: quotationId },
         ...(body.lead ? [{ type: "Lead" as const, id: body.lead }] : []),
         "Activity",
@@ -155,6 +303,8 @@ export const quotationsApi = medicaApi.injectEndpoints({
       invalidatesTags: (_res, _err, { quotationId }) => [
         { type: "Quotation", id: quotationId },
         { type: "Quotation", id: "LIST" },
+        { type: "Quotation", id: "APPROVALS_MANAGEMENT" },
+        { type: "Quotation", id: "EXPIRY_MANAGEMENT" },
         { type: "LeadQuotation", id: quotationId },
         "Activity",
       ],
@@ -170,6 +320,8 @@ export const quotationsApi = medicaApi.injectEndpoints({
       invalidatesTags: (_res, _err, { quotationId }) => [
         { type: "Quotation", id: quotationId },
         { type: "Quotation", id: "LIST" },
+        { type: "Quotation", id: "APPROVALS_MANAGEMENT" },
+        { type: "Quotation", id: "EXPIRY_MANAGEMENT" },
         { type: "LeadQuotation", id: quotationId },
         "Activity",
       ],
@@ -189,6 +341,8 @@ export const quotationsApi = medicaApi.injectEndpoints({
       invalidatesTags: (_res, _err, { quotationId }) => [
         { type: "Quotation", id: quotationId },
         { type: "Quotation", id: "LIST" },
+        { type: "Quotation", id: "APPROVALS_MANAGEMENT" },
+        { type: "Quotation", id: "EXPIRY_MANAGEMENT" },
         { type: "LeadQuotation", id: quotationId },
         "Activity",
       ],
@@ -269,6 +423,9 @@ export const quotationsApi = medicaApi.injectEndpoints({
 });
 
 export const {
+  useGetQuotationExpiryManagementQuery,
+  useGetQuotationApprovalsManagementQuery,
+  useUpdateQuotationStatusMutation,
   useListQuotationsQuery,
   useLazyListQuotationsQuery,
   useGetQuotationQuery,

@@ -82,10 +82,63 @@ async function canAccessLeadUser(actor, targetUserRef) {
   return visible.includes(target);
 }
 
+/**
+ * Returns self + active reporting downline user IDs for Admin, Manager, or Coordinator.
+ * Unlike getVisibleLeadUserIds (which returns null for Admin), this always traverses
+ * LeadReportingEdge so an Admin selecting "Team" scope gets their own reporting team.
+ * @returns {Promise<string[]>}
+ */
+async function getTeamDownlineUserIds(user) {
+  const uid = String(userId(user) || '');
+  if (!uid) return [];
+
+  if (!isAdmin(user) && !isManager(user) && !isCoordinator(user)) {
+    return [uid];
+  }
+
+  const cacheKey = `lm:team:downline:${uid}`;
+  const cached = await cacheService.get(cacheKey);
+  if (Array.isArray(cached) && cached.length > 0) {
+    return cached;
+  }
+
+  const { LeadReportingEdge } = getModels();
+  const visited = new Set([uid]);
+  let currentLevel = [asObjectId(uid)].filter(Boolean);
+  let depth = 0;
+  const maxDepth = isAdmin(user) || isManager(user) ? 10 : 2;
+
+  while (currentLevel.length > 0 && depth < maxDepth) {
+    const edges = await LeadReportingEdge.find({
+      manager: { $in: currentLevel },
+      is_active: true,
+    })
+      .select('subordinate')
+      .lean();
+
+    const nextLevel = [];
+    for (const e of edges) {
+      const sid = String(e.subordinate || '');
+      if (sid && !visited.has(sid)) {
+        visited.add(sid);
+        const oid = asObjectId(sid);
+        if (oid) nextLevel.push(oid);
+      }
+    }
+    currentLevel = nextLevel;
+    depth++;
+  }
+
+  const result = Array.from(visited);
+  await cacheService.set(cacheKey, result, 3600);
+  return result;
+}
+
 module.exports = {
   userId,
   asObjectId,
   isCoordinator,
   getVisibleLeadUserIds,
+  getTeamDownlineUserIds,
   canAccessLeadUser,
 };

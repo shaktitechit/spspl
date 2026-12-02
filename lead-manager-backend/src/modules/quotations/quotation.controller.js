@@ -5,6 +5,7 @@
 const asyncHandler = require('../../utils/asyncHandler');
 const { ApiError } = require('../../utils/ApiError');
 const quotationService = require('./quotation.service');
+const quotationManagementService = require('./quotationManagement.service');
 const validation = require('./quotation.validation');
 
 exports.create = asyncHandler(async (req, res) => {
@@ -233,6 +234,32 @@ exports.saveConvertedOrderPerforma = asyncHandler(async (req, res) => {
   res.json({
     success: true,
     message: 'Order performa updated successfully',
+    data,
+  });
+});
+
+exports.listExpiryManagement = asyncHandler(async (req, res) => {
+  const data = await quotationManagementService.listExpiryManagement(req.query, req.user);
+  res.json({
+    success: true,
+    data,
+  });
+});
+
+exports.listApprovalsManagement = asyncHandler(async (req, res) => {
+  const data = await quotationManagementService.listApprovalsManagement(req.query, req.user);
+  res.json({
+    success: true,
+    data,
+  });
+});
+
+exports.updateStatus = asyncHandler(async (req, res) => {
+  const quotationId = req.params.quotationId || req.params.id;
+  const data = await quotationManagementService.updateExpiryStatus(quotationId, req.body, req.user);
+  res.json({
+    success: true,
+    message: 'Quotation status updated successfully',
     data,
   });
 });

@@ -56,12 +56,48 @@ export const termsAndConditionsApi = medicaApi.injectEndpoints({
   endpoints: (build) => ({
     listTermsAndConditions: build.query<
       ListTermsAndConditionsResponse,
-      { type?: string; search?: string; page?: number; limit?: number; is_active?: boolean } | void
+      { type?: string; search?: string; page?: number; limit?: number; is_active?: boolean; all?: boolean } | void
     >({
       query: (params) => ({
         url: "/terms-and-conditions",
         params: params || undefined,
       }),
+      transformResponse: (
+        res:
+          | ApiEnvelope<ListTermsAndConditionsResponse>
+          | ListTermsAndConditionsResponse
+          | TermsAndConditionsRecord[]
+      ): ListTermsAndConditionsResponse => {
+        const unwrapped = unwrapEnvelope<any>(res);
+        if (Array.isArray(unwrapped)) {
+          return {
+            terms_and_conditions: unwrapped,
+            pagination: {
+              total: unwrapped.length,
+              page: 1,
+              limit: unwrapped.length,
+              totalPages: 1,
+            },
+          };
+        }
+        const items: TermsAndConditionsRecord[] = Array.isArray(unwrapped?.terms_and_conditions)
+          ? unwrapped.terms_and_conditions
+          : Array.isArray(unwrapped?.items)
+            ? unwrapped.items
+            : Array.isArray(unwrapped?.data)
+              ? unwrapped.data
+              : [];
+        const pagination = unwrapped?.pagination || {
+          total: items.length,
+          page: 1,
+          limit: items.length,
+          totalPages: 1,
+        };
+        return {
+          terms_and_conditions: items,
+          pagination,
+        };
+      },
       providesTags: (result) =>
         result?.terms_and_conditions
           ? [
