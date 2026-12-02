@@ -94,6 +94,12 @@ import {
   canQuickAddProduct,
 } from "@/components/leads/leadUtils";
 import { useLeadDepartmentOptions } from "@/components/leads/useLeadDepartmentOptions";
+import {
+  useGstRateOptions,
+  GST_OFF_TEXT_PRESETS,
+  QUICK_ADD_GST_VALUE,
+} from "../useGstRateOptions";
+import { QuickAddGstRateModal } from "./modals/QuickAddGstRateModal";
 import { isAdmin, isManager, readSessionFromStorage } from "@/utils/authStorage";
 import { useLeadManagerTeamScope } from "@/hooks/useLeadManagerTeamScope";
 import { PartyDetailModal } from "@/components/portal/shared/parties/modals/PartyDetailModal";
@@ -124,6 +130,7 @@ type ItemState = {
   discount_amount?: number;
   gst_rate: number;
   gst_enabled?: boolean;
+  gst_text?: string;
 };
 
 export type CatalogProduct = {
@@ -706,6 +713,9 @@ export function QuotationFormPage({
   const [refNo, setRefNo] = useState("");
   const [customerRef, setCustomerRef] = useState("");
   const [gstEnabled, setGstEnabled] = useState<boolean>(true);
+  const [gstText, setGstText] = useState<string>("");
+  const [quickAddGstModalOpen, setQuickAddGstModalOpen] = useState(false);
+  const [quickAddGstTargetRowIdx, setQuickAddGstTargetRowIdx] = useState<number | null>(null);
   const [showMrp, setShowMrp] = useState<boolean>(false);
   const [quotationDate, setQuotationDate] = useState(() => new Date().toISOString().split("T")[0]);
   const [validityDays, setValidityDays] = useState(15);
@@ -1017,6 +1027,9 @@ export function QuotationFormPage({
     },
   ]);
 
+  const itemGstRates = useMemo(() => items.map((it) => it.gst_rate), [items]);
+  const { gstRateOptions } = useGstRateOptions(itemGstRates);
+
   const [terms, setTerms] = useState<string[]>([]);
   const [showTerms, setShowTerms] = useState(true);
 
@@ -1229,6 +1242,7 @@ export function QuotationFormPage({
       setRefNo(existingQuotation.ref_no || "");
       setCustomerRef(qAny.customer_ref || "");
       setGstEnabled(existingQuotation.gst_enabled !== false);
+      setGstText(String((existingQuotation as any).gst_text || ""));
       setQuotationDate(
         existingQuotation.quotation_date
           ? new Date(existingQuotation.quotation_date).toISOString().split("T")[0]
@@ -1319,6 +1333,7 @@ export function QuotationFormPage({
             discount_percent: Number(i.discount_percent) || 0,
             discount_amount: Number(i.discount_amount) || 0,
             gst_enabled: i.gst_enabled !== false,
+            gst_text: String((i as any).gst_text || ""),
             gst_rate: Number(i.gst_rate) ?? 5,
           }))
         );
@@ -1338,6 +1353,7 @@ export function QuotationFormPage({
       setRefNo(autoNextRefNo);
       setCustomerRef(qAny.customer_ref || "");
       setGstEnabled(existingQuotation.gst_enabled !== false);
+      setGstText(String((existingQuotation as any).gst_text || ""));
       setQuotationDate(new Date().toISOString().split("T")[0]);
       setValidityDays(existingQuotation.validity_days || 15);
       setSubject(existingQuotation.subject || "");
@@ -1432,6 +1448,7 @@ export function QuotationFormPage({
             discount_percent: Number(i.discount_percent) || 0,
             discount_amount: Number(i.discount_amount) || 0,
             gst_enabled: i.gst_enabled !== false,
+            gst_text: String((i as any).gst_text || ""),
             gst_rate: Number(i.gst_rate) ?? 5,
           }))
         );
@@ -1613,6 +1630,7 @@ export function QuotationFormPage({
           discount_amount: Number(i.discount_amount) || 0,
           taxable_amount: calc?.taxable ?? 0,
           gst_enabled: i.gst_enabled !== false,
+          gst_text: i.gst_text?.trim() || undefined,
           gst_rate: Number(i.gst_rate) || 0,
           total_gst_amount: calc?.gstAmt ?? 0,
           line_total: calc?.lineTotal ?? 0,
@@ -1656,6 +1674,7 @@ export function QuotationFormPage({
       status: "draft",
       approval_status: "pending_approval",
       gst_enabled: gstEnabled,
+      gst_text: gstText.trim() || undefined,
       show_mrp: showMrp,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -1696,6 +1715,7 @@ export function QuotationFormPage({
     pincode,
     items,
     gstEnabled,
+    gstText,
     showMrp,
     calculations,
     terms,
@@ -2235,6 +2255,7 @@ export function QuotationFormPage({
       show_customer_ref: showCustomerRef,
       party_id: resolvedPartyId || undefined,
       gst_enabled: gstEnabled,
+      gst_text: gstText.trim(),
       show_mrp: showMrp,
       quotation_date: quotationDate ? new Date(quotationDate).toISOString() : new Date().toISOString(),
       validity_days: Number(validityDays) || 15,
@@ -2274,6 +2295,7 @@ export function QuotationFormPage({
         discount_percent: Number(i.discount_percent) || 0,
         discount_amount: Number(i.discount_amount) || 0,
         gst_enabled: i.gst_enabled !== false,
+        gst_text: i.gst_text?.trim() || "",
         gst_rate: Number(i.gst_rate) || 0,
       })),
       terms_and_conditions: cleanedTerms,
@@ -3276,9 +3298,23 @@ export function QuotationFormPage({
                       : "bg-slate-200 text-slate-600 dark:bg-slate-700 dark:text-slate-400"
                   }`}
                 >
-                  {gstEnabled ? "Enabled" : "Exempt / Off"}
+                  {gstEnabled ? "Enabled" : gstText.trim() || "Exempt / Off"}
                 </span>
               </label>
+              {gstEnabled && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQuickAddGstTargetRowIdx(null);
+                    setQuickAddGstModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50/80 px-2.5 py-1 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:border-blue-800/50 dark:bg-blue-950/50 dark:text-blue-300 transition cursor-pointer"
+                  title="Add a custom GST % slab"
+                >
+                  <Plus className="h-3 w-3" />
+                  Quick Add GST
+                </button>
+              )}
             </div>
 
             <div className="flex items-center gap-2">
@@ -3304,6 +3340,46 @@ export function QuotationFormPage({
               </button>
             </div>
           </div>
+
+          {!gstEnabled && (
+            <div className="mb-3 rounded-xl border border-amber-200/80 bg-amber-50/60 px-3 py-2.5 dark:border-amber-800/40 dark:bg-amber-950/20 flex flex-wrap items-center gap-2.5">
+              <span className="text-xs font-bold text-amber-800 dark:text-amber-300 shrink-0">
+                GST Box Text:
+              </span>
+              <input
+                type="text"
+                value={gstText}
+                onChange={(e) => setGstText(e.target.value)}
+                placeholder="e.g. Tax Included (shown in GST box & PDF)"
+                className="flex-1 min-w-[200px] rounded-lg border border-amber-300/80 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-400/25 dark:border-amber-700/50 dark:bg-slate-900 dark:text-white"
+              />
+              <div className="flex flex-wrap items-center gap-1">
+                {GST_OFF_TEXT_PRESETS.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    onClick={() => setGstText(preset)}
+                    className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold transition cursor-pointer ${
+                      gstText.trim().toLowerCase() === preset.toLowerCase()
+                        ? "border-amber-500 bg-amber-500 text-white"
+                        : "border-amber-200 bg-white text-amber-800 hover:bg-amber-100 dark:border-amber-800/60 dark:bg-slate-900 dark:text-amber-300 dark:hover:bg-amber-950/50"
+                    }`}
+                  >
+                    {preset}
+                  </button>
+                ))}
+                {gstText && (
+                  <button
+                    type="button"
+                    onClick={() => setGstText("")}
+                    className="rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-slate-500 hover:text-rose-600 cursor-pointer"
+                  >
+                    Clear
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
           <p className="mb-3 text-[11px] text-slate-500 dark:text-slate-400">
             Use a <strong>negative quantity</strong> on a line to credit a return or replacement (totals and PDF reflect signed amounts).
           </p>
@@ -3347,6 +3423,15 @@ export function QuotationFormPage({
                   : matchedProduct?.mrp != null
                   ? Number(matchedProduct.mrp)
                   : undefined;
+              const isItemGstOff = !gstEnabled || it.gst_enabled === false;
+              const effectiveItemGstText = it.gst_text?.trim() || (!gstEnabled ? gstText.trim() : "");
+              const prodColClass = showMrp
+                ? isItemGstOff
+                  ? "sm:col-span-2"
+                  : "sm:col-span-3"
+                : isItemGstOff
+                  ? "sm:col-span-3"
+                  : "sm:col-span-4";
               return (
                 <div
                   key={idx}
@@ -3354,7 +3439,7 @@ export function QuotationFormPage({
                 >
                   <div className="grid grid-cols-12 gap-2 items-end">
                     {/* Sr & Product Selector */}
-                    <div className={`col-span-12 ${showMrp ? "sm:col-span-3" : "sm:col-span-4"}`}>
+                    <div className={`col-span-12 ${prodColClass}`}>
                       <div className="flex items-center gap-1.5 mb-1 flex-wrap">
                         <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-white">
                           {idx + 1}
@@ -3531,12 +3616,27 @@ export function QuotationFormPage({
                       />
                     </div>
 
-                    {/* GST % with Inline Toggle */}
-                    <div className="col-span-3 sm:col-span-1">
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
-                          GST %
-                        </label>
+                    {/* GST % with Inline Toggle, Quick Add, or Custom Text when Unticked */}
+                    <div className={isItemGstOff ? "col-span-6 sm:col-span-2" : "col-span-3 sm:col-span-1"}>
+                      <div className="flex items-center justify-between gap-1 mb-1">
+                        <div className="flex items-center gap-1">
+                          <label className="block text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                            {isItemGstOff ? "GST" : "GST %"}
+                          </label>
+                          {!isItemGstOff && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setQuickAddGstTargetRowIdx(idx);
+                                setQuickAddGstModalOpen(true);
+                              }}
+                              title="Quick Add custom GST %"
+                              className="inline-flex h-4 w-4 items-center justify-center rounded bg-blue-100 text-blue-700 hover:bg-blue-200 dark:bg-blue-950/70 dark:text-blue-300 cursor-pointer"
+                            >
+                              <Plus className="h-2.5 w-2.5" />
+                            </button>
+                          )}
+                        </div>
                         <label
                           className={`inline-flex items-center gap-1 select-none ${
                             !gstEnabled ? "cursor-not-allowed opacity-50" : "cursor-pointer"
@@ -3564,43 +3664,51 @@ export function QuotationFormPage({
                           />
                           <span
                             className={`text-[9px] font-bold ${
-                              !gstEnabled || it.gst_enabled === false
+                              isItemGstOff
                                 ? "text-amber-600 dark:text-amber-400"
                                 : "text-emerald-600 dark:text-emerald-400"
                             }`}
                           >
-                            {!gstEnabled || it.gst_enabled === false ? "Off" : "On"}
+                            {isItemGstOff ? "Off" : "On"}
                           </span>
                         </label>
                       </div>
-                      <select
-                        value={gstEnabled && it.gst_enabled !== false ? it.gst_rate : 0}
-                        disabled={!gstEnabled || it.gst_enabled === false}
-                        onChange={(e) =>
-                          setItems((prev) =>
-                            prev.map((x, i) => (i === idx ? { ...x, gst_rate: Number(e.target.value) } : x))
-                          )
-                        }
-                        className={`w-full rounded-lg border bg-white px-1.5 py-1.5 text-xs font-semibold text-slate-900 dark:bg-slate-900 dark:text-white ${
-                          gstEnabled && it.gst_enabled !== false
-                            ? "border-slate-200 dark:border-white/10"
-                            : "border-slate-200 bg-slate-100 text-slate-400 dark:bg-slate-800 dark:text-slate-500 opacity-60 cursor-not-allowed"
-                        }`}
-                        title={
-                          !gstEnabled
-                            ? "GST calculation is currently disabled for this quotation"
-                            : it.gst_enabled === false
-                            ? "GST is disabled for this line item"
-                            : undefined
-                        }
-                      >
-                        <option value={0}>No GST (0%)</option>
-                        <option value={5}>5%</option>
-                        <option value={8.9}>8.9%</option>
-                        <option value={12}>12%</option>
-                        <option value={18}>18%</option>
-                        <option value={28}>28%</option>
-                      </select>
+                      {isItemGstOff ? (
+                        <input
+                          type="text"
+                          value={it.gst_text ?? ""}
+                          onChange={(e) =>
+                            setItems((prev) =>
+                              prev.map((x, i) => (i === idx ? { ...x, gst_text: e.target.value } : x))
+                            )
+                          }
+                          placeholder={gstText.trim() || "Tax Included"}
+                          title="Custom text shown in the GST box when GST is unticked (e.g. Tax Included)"
+                          className="w-full rounded-lg border border-amber-300 bg-amber-50/50 px-2 py-1.5 text-xs font-semibold text-amber-950 placeholder:text-amber-700/60 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-400/20 dark:border-amber-700/50 dark:bg-amber-950/30 dark:text-amber-200 dark:placeholder:text-amber-400/60"
+                        />
+                      ) : (
+                        <select
+                          value={it.gst_rate}
+                          onChange={(e) => {
+                            if (e.target.value === QUICK_ADD_GST_VALUE) {
+                              setQuickAddGstTargetRowIdx(idx);
+                              setQuickAddGstModalOpen(true);
+                              return;
+                            }
+                            setItems((prev) =>
+                              prev.map((x, i) => (i === idx ? { ...x, gst_rate: Number(e.target.value) } : x))
+                            );
+                          }}
+                          className="w-full rounded-lg border border-slate-200 bg-white px-1.5 py-1.5 text-xs font-semibold text-slate-900 dark:border-white/10 dark:bg-slate-900 dark:text-white"
+                        >
+                          {gstRateOptions.map((opt) => (
+                            <option key={opt.rate} value={opt.rate}>
+                              {opt.label}
+                            </option>
+                          ))}
+                          <option value={QUICK_ADD_GST_VALUE}>+ Quick Add GST %...</option>
+                        </select>
+                      )}
                     </div>
 
                     {/* Delete Row */}
@@ -3675,8 +3783,15 @@ export function QuotationFormPage({
                         Taxable: <strong>{formatCurrencyINR(comp?.taxable || 0)}</strong>
                       </span>
                       <span>
-                        GST: <strong>{!gstEnabled || it.gst_enabled === false || !comp?.gstAmt ? "—" : formatCurrencyINR(comp?.gstAmt || 0)}</strong>
-                        {(!gstEnabled || it.gst_enabled === false) && (
+                        GST:{" "}
+                        <strong>
+                          {isItemGstOff
+                            ? effectiveItemGstText || "—"
+                            : !comp?.gstAmt
+                              ? "—"
+                              : formatCurrencyINR(comp?.gstAmt || 0)}
+                        </strong>
+                        {isItemGstOff && !effectiveItemGstText && (
                           <span className="text-[10px] text-amber-600 dark:text-amber-400 font-semibold ml-1">
                             (Exempt)
                           </span>
@@ -3721,11 +3836,17 @@ export function QuotationFormPage({
               </div>
               <div className="text-slate-600 dark:text-slate-300 flex items-center justify-end gap-1.5">
                 <span>Total GST Amount:</span>
-                <strong>{formatCurrencyINR(calculations.totalGst)}</strong>
-                {!gstEnabled && (
-                  <span className="rounded bg-slate-200/80 px-1.5 py-0.2 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-400">
-                    Exempt / Off
-                  </span>
+                {!gstEnabled && gstText.trim() ? (
+                  <strong className="text-amber-700 dark:text-amber-400">{gstText.trim()}</strong>
+                ) : (
+                  <>
+                    <strong>{formatCurrencyINR(calculations.totalGst)}</strong>
+                    {!gstEnabled && (
+                      <span className="rounded bg-slate-200/80 px-1.5 py-0.2 text-[10px] font-bold text-slate-600 dark:bg-slate-800 dark:text-slate-400">
+                        Exempt / Off
+                      </span>
+                    )}
+                  </>
                 )}
               </div>
               {calculations.roundOff !== 0 ? (
@@ -4597,6 +4718,26 @@ export function QuotationFormPage({
           }}
         />
       )}
+
+      <QuickAddGstRateModal
+        open={quickAddGstModalOpen}
+        onClose={() => {
+          setQuickAddGstModalOpen(false);
+          setQuickAddGstTargetRowIdx(null);
+        }}
+        existingRates={gstRateOptions.map((o) => o.rate)}
+        onCreated={(newRate) => {
+          if (quickAddGstTargetRowIdx !== null) {
+            setItems((prev) =>
+              prev.map((x, i) =>
+                i === quickAddGstTargetRowIdx
+                  ? { ...x, gst_enabled: true, gst_rate: newRate }
+                  : x
+              )
+            );
+          }
+        }}
+      />
     </div>
   );
 }

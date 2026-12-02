@@ -24,6 +24,7 @@ export type LeadQuotationItem = {
   discount_amount?: number;
   taxable_amount: number;
   gst_enabled?: boolean;
+  gst_text?: string;
   gst_rate: number;
   cgst_rate?: number;
   cgst_amount?: number;
@@ -76,6 +77,7 @@ export type QuotationRevisionSnapshot = {
   subtotal?: number;
   total_discount?: number;
   gst_enabled?: boolean;
+  gst_text?: string;
   total_gst?: number;
   round_off?: number;
   grand_total?: number;
@@ -210,6 +212,7 @@ export type LeadQuotationRecord = {
   total_discount?: number;
   subtotal: number;
   gst_enabled?: boolean;
+  gst_text?: string;
   total_gst: number;
   round_off?: number;
   grand_total: number;
@@ -337,6 +340,7 @@ export type CreateQuotationPayload = {
   customer_ref?: string;
   party_id?: string;
   gst_enabled?: boolean;
+  gst_text?: string;
   quotation_date?: string;
   valid_until?: string;
   validity_days?: number;
@@ -376,6 +380,7 @@ export type CreateQuotationPayload = {
     mrp?: number;
     rate: number;
     gst_enabled?: boolean;
+    gst_text?: string;
     gst_rate: number;
     igst_rate?: number;
   }>;

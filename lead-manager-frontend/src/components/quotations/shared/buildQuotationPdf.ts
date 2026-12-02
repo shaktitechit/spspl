@@ -1104,7 +1104,18 @@ export async function buildQuotationPdf(input: BuildQuotationPdfInput): Promise<
       descLines.unshift(`Disc: ${it.discount_percent}% (-Rs. ${formatCurrency(it.discount_amount || 0)})`);
     }
 
-    const totalTextLines = titleLines.length + descLines.length;
+    const isItemGstUnticked = quotation.gst_enabled === false || it.gst_enabled === false;
+    const itemGstCustomText = isItemGstUnticked
+      ? String((it as any).gst_text || "").trim() ||
+        (quotation.gst_enabled === false ? String((quotation as any).gst_text || "").trim() : "")
+      : "";
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(7.5);
+    const gstTextLines = itemGstCustomText
+      ? pdf.splitTextToSize(itemGstCustomText, cols[6].w + cols[7].w - 3)
+      : [];
+
+    const totalTextLines = Math.max(titleLines.length + descLines.length, gstTextLines.length);
     const rHeight = Math.max(totalTextLines * 3.6 + 3.5, 7.5);
 
     checkPageBreak(rHeight, true);
@@ -1119,8 +1130,12 @@ export async function buildQuotationPdf(input: BuildQuotationPdfInput): Promise<
     pdf.rect(M, currentY, CONTENT_W, rHeight, "S");
 
     let x = M;
-    for (const c of cols) {
-      pdf.line(x + c.w, currentY, x + c.w, currentY + rHeight);
+    for (let cIdx = 0; cIdx < cols.length; cIdx += 1) {
+      const c = cols[cIdx];
+      // Merge GST % and GST Amt columns cleanly when custom unticked GST text (e.g. "Tax Included") is displayed
+      if (!(cIdx === 6 && isItemGstUnticked && itemGstCustomText)) {
+        pdf.line(x + c.w, currentY, x + c.w, currentY + rHeight);
+      }
       x += c.w;
     }
 
@@ -1170,15 +1185,27 @@ export async function buildQuotationPdf(input: BuildQuotationPdfInput): Promise<
     pdf.text(formatCurrency(it.taxable_amount), x + cols[5].w - 1.5, currentY + 4.5, { align: "right" });
     x += cols[5].w;
 
-    const isItemGstOff = quotation.gst_enabled === false || it.gst_enabled === false || !it.gst_rate;
-    const gstRateText = isItemGstOff ? "" : `${it.gst_rate}%`;
-    pdf.text(gstRateText, x + cols[6].w / 2, currentY + 4.5, { align: "center" });
-    x += cols[6].w;
+    if (isItemGstUnticked && itemGstCustomText) {
+      const combinedW = cols[6].w + cols[7].w;
+      pdf.setFont("helvetica", "bold");
+      pdf.setFontSize(7.5);
+      pdf.setTextColor(...MUTED);
+      const startGstY = currentY + Math.max(4.5, (rHeight - (gstTextLines.length - 1) * 3.2) / 2 + 1.0);
+      gstTextLines.forEach((lineStr: string, lIdx: number) => {
+        pdf.text(lineStr, x + combinedW / 2, startGstY + lIdx * 3.2, { align: "center" });
+      });
+      x += combinedW;
+    } else {
+      const isItemGstOff = isItemGstUnticked || !it.gst_rate;
+      const gstRateText = isItemGstOff ? "" : `${it.gst_rate}%`;
+      pdf.text(gstRateText, x + cols[6].w / 2, currentY + 4.5, { align: "center" });
+      x += cols[6].w;
 
-    const gstAmtVal = isItemGstOff ? 0 : Number(it.total_gst_amount || 0);
-    const gstAmtText = isItemGstOff || !gstAmtVal ? "" : formatCurrency(gstAmtVal);
-    pdf.text(gstAmtText, x + cols[7].w - 1.5, currentY + 4.5, { align: "right" });
-    x += cols[7].w;
+      const gstAmtVal = isItemGstOff ? 0 : Number(it.total_gst_amount || 0);
+      const gstAmtText = isItemGstOff || !gstAmtVal ? "" : formatCurrency(gstAmtVal);
+      pdf.text(gstAmtText, x + cols[7].w - 1.5, currentY + 4.5, { align: "right" });
+      x += cols[7].w;
+    }
 
     pdf.setFont("helvetica", "bold");
     pdf.setFontSize(8.0);
@@ -1251,7 +1278,11 @@ export async function buildQuotationPdf(input: BuildQuotationPdfInput): Promise<
   }
   renderSummaryRow(
     "Total GST:",
-    quotation.gst_enabled === false || !quotation.total_gst ? "" : `Rs. ${formatCurrency(quotation.total_gst)}`
+    quotation.gst_enabled === false
+      ? String((quotation as any).gst_text || "").trim()
+      : !quotation.total_gst
+        ? ""
+        : `Rs. ${formatCurrency(quotation.total_gst)}`
   );
   if (hasRoundOff) {
     renderSummaryRow("Round Off:", `Rs. ${formatCurrency(quotation.round_off)}`);

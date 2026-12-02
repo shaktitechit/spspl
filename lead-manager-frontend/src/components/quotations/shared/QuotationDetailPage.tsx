@@ -266,6 +266,7 @@ export default function QuotationDetailPage({ quotationId, portalHome = "/dashbo
       branch_name: snap.branch_name ?? quotation.branch_name,
       account_type: snap.account_type ?? quotation.account_type,
       gst_enabled: snap.gst_enabled ?? quotation.gst_enabled,
+      gst_text: snap.gst_text ?? quotation.gst_text,
       is_historical_snapshot: true,
     };
   }, [quotation, isViewingArchive, selectedRevisionSnapshot]);
@@ -1402,14 +1403,16 @@ export default function QuotationDetailPage({ quotationId, portalHome = "/dashbo
                 <div className="flex justify-between text-slate-600 dark:text-slate-400">
                   <span className="flex items-center gap-1.5">
                     Total GST:
-                    {displayedQuotation.gst_enabled === false && (
+                    {displayedQuotation.gst_enabled === false && !displayedQuotation.gst_text?.trim() && (
                       <span className="text-[10px] font-bold px-1.5 py-0.2 rounded bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400">
                         Exempt
                       </span>
                     )}
                   </span>
                   <span className="font-semibold text-slate-900 dark:text-white">
-                    {displayedQuotation.gst_enabled === false ? "₹0.00" : formatCurrencyINR(displayedQuotation.total_gst || 0)}
+                    {displayedQuotation.gst_enabled === false
+                      ? displayedQuotation.gst_text?.trim() || "₹0.00"
+                      : formatCurrencyINR(displayedQuotation.total_gst || 0)}
                   </span>
                 </div>
                 {Boolean(displayedQuotation.round_off) && (
@@ -1582,8 +1585,14 @@ export default function QuotationDetailPage({ quotationId, portalHome = "/dashbo
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-white/5 bg-white dark:bg-slate-900">
                   {(displayedQuotation.items || []).map((item, idx) => {
+                    const isItemGstOff = displayedQuotation.gst_enabled === false || item.gst_enabled === false;
+                    const itemGstLabel = isItemGstOff
+                      ? item.gst_text?.trim() ||
+                        (displayedQuotation.gst_enabled === false ? displayedQuotation.gst_text?.trim() : "") ||
+                        "Exempt"
+                      : `${item.gst_rate || 0}%`;
                     const gstAmount = (item.cgst_amount || 0) + (item.sgst_amount || 0) + (item.igst_amount || 0);
-                    const itemTotal = (item.taxable_amount || 0) + (displayedQuotation.gst_enabled === false ? 0 : gstAmount);
+                    const itemTotal = (item.taxable_amount || 0) + (isItemGstOff ? 0 : gstAmount);
                     return (
                       <tr key={item._id || idx} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 align-top transition-colors">
                         <td className="py-3.5 px-3 text-center font-bold text-slate-400 text-xs">
@@ -1633,7 +1642,7 @@ export default function QuotationDetailPage({ quotationId, portalHome = "/dashbo
                           {formatCurrencyINR(item.taxable_amount || 0)}
                         </td>
                         <td className="py-3.5 px-3 text-right text-slate-600 dark:text-slate-400 whitespace-nowrap">
-                          {displayedQuotation.gst_enabled === false ? "Exempt" : `${item.gst_rate || 0}%`}
+                          {itemGstLabel}
                         </td>
                         <td className="py-3.5 px-3 text-right font-bold text-slate-900 dark:text-white whitespace-nowrap">
                           {formatCurrencyINR(itemTotal)}

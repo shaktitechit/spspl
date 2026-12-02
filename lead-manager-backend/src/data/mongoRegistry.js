@@ -142,6 +142,25 @@ function registerModels() {
     mongoose.model('LeadDepartment', leadDepartmentSchema);
   }
 
+  // LeadGstRate schema
+  if (!mongoose.models.LeadGstRate) {
+    const leadGstRateSchema = new mongoose.Schema(
+      {
+        rate: { type: Number, required: true, unique: true, min: 0, max: 100, index: true },
+        label: { type: String, trim: true, default: '' },
+        description: { type: String, trim: true, default: '' },
+        is_active: { type: Boolean, default: true, index: true },
+        is_system: { type: Boolean, default: false },
+        created_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        updated_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        deletedAt: { type: Date, default: null, index: true },
+      },
+      { timestamps: true }
+    );
+    leadGstRateSchema.plugin(softDeletePlugin);
+    mongoose.model('LeadGstRate', leadGstRateSchema);
+  }
+
   // LeadLostReason schema
   if (!mongoose.models.LeadLostReason) {
     const leadLostReasonSchema = new mongoose.Schema(
@@ -446,6 +465,7 @@ function registerModels() {
             discount_amount: { type: Number, default: 0 },
             taxable_amount: { type: Number, required: true, default: 0 },
             gst_enabled: { type: Boolean, default: true },
+            gst_text: { type: String, trim: true, default: '' },
             gst_rate: { type: Number, default: 0 },
             cgst_rate: { type: Number, default: 0 },
             cgst_amount: { type: Number, default: 0 },
@@ -460,6 +480,7 @@ function registerModels() {
         total_discount: { type: Number, default: 0 },
         subtotal: { type: Number, default: 0 },
         gst_enabled: { type: Boolean, default: true },
+        gst_text: { type: String, trim: true, default: '' },
         total_gst: { type: Number, default: 0 },
         round_off: { type: Number, default: 0 },
         grand_total: { type: Number, default: 0 },
@@ -548,6 +569,7 @@ function registerModels() {
             subtotal: { type: Number, default: 0 },
             total_discount: { type: Number, default: 0 },
             gst_enabled: { type: Boolean, default: true },
+            gst_text: { type: String, trim: true, default: '' },
             total_gst: { type: Number, default: 0 },
             round_off: { type: Number, default: 0 },
             grand_total: { type: Number, default: 0 },
@@ -1024,6 +1046,7 @@ function registerModels() {
     LeadQuotation: mongoose.model('LeadQuotation'),
     LeadSource: mongoose.model('LeadSource'),
     LeadDepartment: mongoose.model('LeadDepartment'),
+    LeadGstRate: mongoose.model('LeadGstRate'),
     LeadLostReason: mongoose.model('LeadLostReason'),
     TermsAndConditions: mongoose.model('TermsAndConditions'),
     TermsText: mongoose.model('TermsText'),

@@ -275,6 +275,127 @@ async function deleteDepartment(id) {
   return toPlain(doc.toObject());
 }
 
+/* ----------------------------------------------------
+ * GST RATES
+ * -------------------------------------------------- */
+
+const DEFAULT_GST_RATES = [0, 5, 12, 18, 28];
+
+function normalizeGstRateValue(raw) {
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num < 0 || num > 100) {
+    throw new ApiError(400, 'GST rate must be a valid percentage between 0 and 100');
+  }
+  return Math.round(num * 100) / 100;
+}
+
+async function ensureDefaultGstRates() {
+  const { LeadGstRate } = getModels();
+  const existingCount = await LeadGstRate.countDocuments({ deletedAt: null });
+  if (existingCount > 0) return;
+
+  for (const rate of DEFAULT_GST_RATES) {
+    const existing = await LeadGstRate.findOne({ rate });
+    if (!existing) {
+      await LeadGstRate.create({
+        rate,
+        label: `${rate}%`,
+        is_active: true,
+        is_system: true,
+      });
+    }
+  }
+}
+
+async function listGstRates() {
+  return await cacheService.getOrSet('lm:masters:gst_rates', async () => {
+    const { LeadGstRate } = getModels();
+    await ensureDefaultGstRates();
+    const rows = await LeadGstRate.find({ deletedAt: null })
+      .sort({ rate: 1 })
+      .lean();
+    return rows.map(toPlain);
+  }, 86400);
+}
+
+async function createGstRate(body, user) {
+  const { LeadGstRate } = getModels();
+  await ensureDefaultGstRates();
+
+  if (body.rate === undefined || body.rate === null || String(body.rate).trim() === '') {
+    throw new ApiError(400, 'GST rate (%) is required');
+  }
+  const rate = normalizeGstRateValue(body.rate);
+  const label = body.label && String(body.label).trim() ? String(body.label).trim() : `${rate}%`;
+  const description = body.description ? String(body.description).trim() : '';
+
+  const activeExists = await LeadGstRate.findOne({ rate, deletedAt: null });
+  if (activeExists) {
+    throw new ApiError(400, `GST rate ${rate}% already exists`);
+  }
+
+  // Restore soft-deleted slab with the same rate if it exists (because `rate` has a unique index)
+  const softDeleted = await LeadGstRate.findOne({ rate, deletedAt: { $ne: null } });
+  if (softDeleted) {
+    softDeleted.deletedAt = null;
+    softDeleted.is_active = body.is_active !== undefined ? Boolean(body.is_active) : true;
+    softDeleted.label = label;
+    softDeleted.description = description;
+    softDeleted.updated_by = user._id;
+    await softDeleted.save();
+    await cacheService.del('lm:masters:gst_rates');
+    return toPlain(softDeleted.toObject());
+  }
+
+  const doc = await LeadGstRate.create({
+    rate,
+    label,
+    description,
+    is_active: body.is_active !== undefined ? Boolean(body.is_active) : true,
+    is_system: false,
+    created_by: user._id,
+    updated_by: user._id,
+  });
+
+  await cacheService.del('lm:masters:gst_rates');
+  return toPlain(doc.toObject());
+}
+
+async function updateGstRate(id, body, user) {
+  const { LeadGstRate } = getModels();
+  const doc = await LeadGstRate.findOne({ _id: id, deletedAt: null });
+  if (!doc) throw new ApiError(404, 'GST rate not found');
+
+  if (body.rate !== undefined && body.rate !== null && String(body.rate).trim() !== '') {
+    const rate = normalizeGstRateValue(body.rate);
+    const exists = await LeadGstRate.findOne({ rate, _id: { $ne: id }, deletedAt: null });
+    if (exists) throw new ApiError(400, `GST rate ${rate}% already exists`);
+    doc.rate = rate;
+    if (!body.label) {
+      doc.label = `${rate}%`;
+    }
+  }
+  if (body.label !== undefined) {
+    doc.label = String(body.label).trim() || `${doc.rate}%`;
+  }
+  if (body.description !== undefined) doc.description = String(body.description).trim();
+  if (body.is_active !== undefined) doc.is_active = Boolean(body.is_active);
+  doc.updated_by = user._id;
+
+  await doc.save();
+  await cacheService.del('lm:masters:gst_rates');
+  return toPlain(doc.toObject());
+}
+
+async function deleteGstRate(id) {
+  const { LeadGstRate } = getModels();
+  const doc = await softDeleteActiveById(LeadGstRate, id, {
+    notFoundMessage: 'GST rate not found',
+  });
+  await cacheService.del('lm:masters:gst_rates');
+  return toPlain(doc.toObject());
+}
+
 module.exports = {
   listSources,
   createSource,
@@ -289,4 +410,9 @@ module.exports = {
   updateDepartment,
   deleteDepartment,
   ensureDefaultDepartments,
+  listGstRates,
+  createGstRate,
+  updateGstRate,
+  deleteGstRate,
+  ensureDefaultGstRates,
 };

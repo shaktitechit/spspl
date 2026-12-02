@@ -123,6 +123,7 @@ export function QuotationViewModal({
       branch_name: snap.branch_name ?? quotation.branch_name,
       account_type: snap.account_type ?? quotation.account_type,
       gst_enabled: snap.gst_enabled ?? quotation.gst_enabled,
+      gst_text: snap.gst_text ?? quotation.gst_text,
       is_historical_snapshot: true,
     };
   }, [quotation, isViewingArchive, selectedRevisionSnapshot]);

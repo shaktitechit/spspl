@@ -79,3 +79,28 @@ exports.deleteDepartment = asyncHandler(async (req, res) => {
     data: await masterService.deleteDepartment(req.params.id, req.user),
   });
 });
+
+exports.listGstRates = asyncHandler(async (_req, res) => {
+  res.json({ success: true, data: await masterService.listGstRates() });
+});
+
+exports.createGstRate = asyncHandler(async (req, res) => {
+  res.status(201).json({
+    success: true,
+    data: await masterService.createGstRate(req.body || {}, req.user),
+  });
+});
+
+exports.updateGstRate = asyncHandler(async (req, res) => {
+  res.json({
+    success: true,
+    data: await masterService.updateGstRate(req.params.id, req.body || {}, req.user),
+  });
+});
+
+exports.deleteGstRate = asyncHandler(async (req, res) => {
+  res.json({
+    success: true,
+    data: await masterService.deleteGstRate(req.params.id, req.user),
+  });
+});

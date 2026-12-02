@@ -29,4 +29,10 @@ router.post('/departments', controller.createDepartment);
 router.put('/departments/:id', requireLeadManagerRole('admin'), controller.updateDepartment);
 router.delete('/departments/:id', requireLeadManagerRole('admin'), controller.deleteDepartment);
 
+/* --- GST Rates --- */
+router.get('/gst-rates', controller.listGstRates);
+router.post('/gst-rates', controller.createGstRate);
+router.put('/gst-rates/:id', requireLeadManagerRole('admin'), controller.updateGstRate);
+router.delete('/gst-rates/:id', requireLeadManagerRole('admin'), controller.deleteGstRate);
+
 module.exports = router;

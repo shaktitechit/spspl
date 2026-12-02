@@ -95,6 +95,12 @@ import {
   getLeadDepartments,
 } from "@/components/leads/leadUtils";
 import { useLeadDepartmentOptions } from "@/components/leads/useLeadDepartmentOptions";
+import {
+  useGstRateOptions,
+  GST_OFF_TEXT_PRESETS,
+  QUICK_ADD_GST_VALUE,
+} from "../../useGstRateOptions";
+import { QuickAddGstRateModal } from "./QuickAddGstRateModal";
 import { isAdmin, isManager } from "@/utils/authStorage";
 
 type Props = {
@@ -121,6 +127,7 @@ type ItemState = {
   discount_amount?: number;
   gst_rate: number;
   gst_enabled?: boolean;
+  gst_text?: string;
 };
 
 export type CatalogProduct = {
@@ -184,15 +191,26 @@ export function buildDefaultIntroductoryNote(subjectTitle?: string): string {
 }
 
 /**
- * Checks if a given message matches the standard default introductory note pattern.
+ * Checks if a given message strictly matches ONLY the standard default introductory note pattern.
+ * Returns false whenever extra content (e.g. Bill of Materials, tables, lists, extra paragraphs) is present.
  */
 export function isDefaultIntroductoryNote(msg?: string): boolean {
   if (!msg || !msg.trim()) return true;
-  const stripped = msg.replace(/<[^>]*>/g, "").trim().toLowerCase();
-  return (
-    stripped.includes("we thank you for your valued enquiry") &&
-    (stripped.includes("pleased to submit our best competitive quotation") ||
-      stripped.includes("pleased to submit our quotation"))
+  if (/<(table|ul|ol|li|img|hr|blockquote|pre|h[1-6])\b/i.test(msg)) {
+    return false;
+  }
+  const lines = msg
+    .replace(/<\/(p|div)>|<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&nbsp;/gi, " ")
+    .split("\n")
+    .map((line) => line.replace(/\s+/g, " ").trim().toLowerCase())
+    .filter(Boolean);
+  if (lines.length === 0) return true;
+  if (lines.length > 2) return false;
+  const normalized = lines.join(" ");
+  return /^dear sir\/madam,?\s*we thank you for your valued enquiry(?:\s+regarding\s+.+?)?\s+and are pleased to submit our (?:best competitive )?quotation as detailed below[:.]?$/.test(
+    normalized
   );
 }
 
@@ -1256,14 +1274,24 @@ export function QuotationFormModal({
       );
       const nextSub = `Offer For ${targetLead.products[0]?.product_name || "Item / Product"}`;
       setSubject(nextSub);
-      if (!userClearedMessageRef.current && (!isMessageCustomizedRef.current || isDefaultIntroductoryNote(messageRef.current))) {
+      if (
+        !isEditing &&
+        !userClearedMessageRef.current &&
+        !isMessageCustomizedRef.current &&
+        isDefaultIntroductoryNote(messageRef.current)
+      ) {
         setMessage(buildDefaultIntroductoryNote(nextSub));
       }
     } else {
       setItems([]);
       const nextSub = targetLead.requirement ? `Offer For ${targetLead.requirement}` : "Quotation Proposal";
       setSubject(nextSub);
-      if (!userClearedMessageRef.current && (!isMessageCustomizedRef.current || isDefaultIntroductoryNote(messageRef.current))) {
+      if (
+        !isEditing &&
+        !userClearedMessageRef.current &&
+        !isMessageCustomizedRef.current &&
+        isDefaultIntroductoryNote(messageRef.current)
+      ) {
         setMessage(buildDefaultIntroductoryNote(nextSub));
       }
     }
@@ -1420,22 +1448,25 @@ export function QuotationFormModal({
 
   const isMessageCustomizedRef = useRef(false);
   const userClearedMessageRef = useRef(false);
+  const hasUserEditedMessageRef = useRef(false);
+  const hydratedQuotationIdRef = useRef<string | null>(null);
+  const autoNextRefNoRef = useRef(autoNextRefNo);
+  autoNextRefNoRef.current = autoNextRefNo;
+  const autoRefNoSeedRef = useRef("");
   const messageRef = useRef(message);
   messageRef.current = message;
 
   const handleSubjectChange = (newSubject: string) => {
     setSubject(newSubject);
-    if (!userClearedMessageRef.current && (!isMessageCustomizedRef.current || isDefaultIntroductoryNote(messageRef.current))) {
+    if (
+      !isEditing &&
+      !userClearedMessageRef.current &&
+      !isMessageCustomizedRef.current &&
+      isDefaultIntroductoryNote(messageRef.current)
+    ) {
       setMessage(buildDefaultIntroductoryNote(newSubject));
     }
   };
-
-  useEffect(() => {
-    if (userClearedMessageRef.current) return;
-    if (!isMessageCustomizedRef.current || isDefaultIntroductoryNote(messageRef.current)) {
-      setMessage(buildDefaultIntroductoryNote(subject));
-    }
-  }, [subject]);
 
   // Company Branch & Letterhead State
   const [selectedBranchId, setSelectedBranchId] = useState("");
@@ -1579,7 +1610,13 @@ export function QuotationFormModal({
   const [terms, setTerms] = useState<string[]>([]);
   const [showTerms, setShowTerms] = useState(true);
   const [gstEnabled, setGstEnabled] = useState<boolean>(true);
+  const [gstText, setGstText] = useState<string>("");
   const [showMrp, setShowMrp] = useState<boolean>(false);
+  const [quickAddGstModalOpen, setQuickAddGstModalOpen] = useState(false);
+  const [quickAddGstTargetRowIdx, setQuickAddGstTargetRowIdx] = useState<number | null>(null);
+
+  const itemGstRates = useMemo(() => items.map((it) => it.gst_rate), [items]);
+  const { gstRateOptions } = useGstRateOptions(itemGstRates);
 
   // Rich editor modal state for line item specifications
   const [richDescModalItemIdx, setRichDescModalItemIdx] = useState<number | null>(null);
@@ -1643,12 +1680,30 @@ export function QuotationFormModal({
   // Populate or reset form
   useEffect(() => {
     /* eslint-disable react-hooks/set-state-in-effect */
-    if (!open) return;
+    if (!open) {
+      hydratedQuotationIdRef.current = null;
+      hasUserEditedMessageRef.current = false;
+      autoRefNoSeedRef.current = "";
+      return;
+    }
 
     if (effectiveQuotation) {
+      const nextQuotationId = String(effectiveQuotation._id || (effectiveQuotation as any).id || "");
+      const isSameHydratedQuotation = Boolean(nextQuotationId && hydratedQuotationIdRef.current === nextQuotationId);
+      hydratedQuotationIdRef.current = nextQuotationId || null;
+      if (!isSameHydratedQuotation) {
+        hasUserEditedMessageRef.current = false;
+      }
+
       setSelectedPartyId(effectiveQuotation.party_id || "");
       setSelectedLeadId(typeof effectiveQuotation.lead === "object" && effectiveQuotation.lead !== null ? effectiveQuotation.lead._id : (effectiveQuotation.lead || ""));
-      setRefNo(isCopyMode ? autoNextRefNo : (effectiveQuotation.ref_no || ""));
+      if (isCopyMode) {
+        setRefNo(autoNextRefNoRef.current);
+        autoRefNoSeedRef.current = autoNextRefNoRef.current;
+      } else {
+        setRefNo(effectiveQuotation.ref_no || "");
+        autoRefNoSeedRef.current = "";
+      }
       setCustomerRef(effectiveQuotation.customer_ref || "");
       setQuotationDate(
         isCopyMode
@@ -1708,6 +1763,7 @@ export function QuotationFormModal({
       setSignatoryEmail(effectiveQuotation.signatory_email || "");
       setSignatoryDesignation(effectiveQuotation.signatory_designation || "");
       setGstEnabled((effectiveQuotation as any).gst_enabled !== false);
+      setGstText(String((effectiveQuotation as any).gst_text || ""));
       setShowMrp(Boolean((effectiveQuotation as any).show_mrp));
 
       // Sales Person from quotation
@@ -1759,6 +1815,7 @@ export function QuotationFormModal({
               discount_percent: Number(i.discount_percent) || 0,
               discount_amount: Number(i.discount_amount) || 0,
               gst_enabled: (i as any).gst_enabled !== false,
+              gst_text: String((i as any).gst_text || ""),
               gst_rate: i.gst_rate ?? 5,
             };
           })
@@ -1780,17 +1837,28 @@ export function QuotationFormModal({
         setSelectedCatalogIds([]);
       }
       const existingMsg = (effectiveQuotation as any).message || (effectiveQuotation as any).quotation_message || "";
-      if (existingMsg) {
-        setMessage(existingMsg);
-        isMessageCustomizedRef.current = !isDefaultIntroductoryNote(existingMsg);
-        userClearedMessageRef.current = false;
-      } else {
-        setMessage(buildDefaultIntroductoryNote(effectiveQuotation.subject || ""));
-        isMessageCustomizedRef.current = false;
-        userClearedMessageRef.current = false;
+      if (!(isSameHydratedQuotation && hasUserEditedMessageRef.current)) {
+        if (isCopyMode) {
+          if (existingMsg) {
+            setMessage(existingMsg);
+            isMessageCustomizedRef.current = !isDefaultIntroductoryNote(existingMsg);
+            userClearedMessageRef.current = false;
+          } else {
+            setMessage(buildDefaultIntroductoryNote(effectiveQuotation.subject || ""));
+            isMessageCustomizedRef.current = false;
+            userClearedMessageRef.current = false;
+          }
+        } else {
+          // Update/edit mode: preserve saved introductory note verbatim (e.g. Bill of Materials) and never auto-refresh it
+          setMessage(existingMsg);
+          isMessageCustomizedRef.current = true;
+          userClearedMessageRef.current = !existingMsg;
+        }
       }
     } else if (lead) {
       // New quotation from Lead
+      hydratedQuotationIdRef.current = null;
+      hasUserEditedMessageRef.current = false;
       setSelectedLeadId(lead._id);
       const leadPartyId =
         (lead.party_id && typeof lead.party_id === "object"
@@ -1804,7 +1872,8 @@ export function QuotationFormModal({
       if (leadDepts.length > 0) {
         setSelectedDepartments(leadDepts);
       }
-      setRefNo(autoNextRefNo);
+      setRefNo(autoNextRefNoRef.current);
+      autoRefNoSeedRef.current = autoNextRefNoRef.current;
       setCustomerRef("");
       setQuotationDate(new Date().toISOString().split("T")[0]);
       setValidityDays(15);
@@ -1887,6 +1956,7 @@ export function QuotationFormModal({
         setSubject(initSubject);
       }
       setGstEnabled(true);
+      setGstText("");
       setShowMrp(false);
       setTerms([]);
       setSelectedCatalogIds([]);
@@ -1894,6 +1964,8 @@ export function QuotationFormModal({
       isMessageCustomizedRef.current = false;
       userClearedMessageRef.current = false;
     } else {
+      hydratedQuotationIdRef.current = null;
+      hasUserEditedMessageRef.current = false;
       setSelectedLeadId("");
       setSelectedPartyId("");
       setSelectedDepartments([]);
@@ -1909,7 +1981,8 @@ export function QuotationFormModal({
       setIfscCode("");
       setBankBranchName("");
       setAccountType("");
-      setRefNo(autoNextRefNo);
+      setRefNo(autoNextRefNoRef.current);
+      autoRefNoSeedRef.current = autoNextRefNoRef.current;
       setCustomerRef("");
       setQuotationDate(new Date().toISOString().split("T")[0]);
       setValidityDays("");
@@ -1946,6 +2019,7 @@ export function QuotationFormModal({
 
       setItems([]);
       setGstEnabled(true);
+      setGstText("");
       setShowMrp(false);
       setSubject("");
       setTerms([]);
@@ -1954,7 +2028,21 @@ export function QuotationFormModal({
       isMessageCustomizedRef.current = false;
       userClearedMessageRef.current = false;
     }
-  }, [open, effectiveQuotation, lead, autoNextRefNo, authUser]);
+  }, [open, effectiveQuotation, isCopyMode, lead, authUser]);
+
+  // Keep auto-generated Ref No updated when quotations list finishes loading without re-hydrating the whole form
+  useEffect(() => {
+    if (!open || isEditing) return;
+    /* eslint-disable react-hooks/set-state-in-effect */
+    setRefNo((prev) => {
+      if (!prev || prev === autoRefNoSeedRef.current) {
+        autoRefNoSeedRef.current = autoNextRefNo;
+        return autoNextRefNo;
+      }
+      return prev;
+    });
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [open, isEditing, autoNextRefNo]);
 
   // Backfill empty HSN code and description from product master once loaded (only for newly created quotes, never overwrite existing quotation items)
   useEffect(() => {
@@ -2095,6 +2183,7 @@ export function QuotationFormModal({
             discount_percent: Number(matched?.discount_percent) || 0,
             discount_amount: Number(matched?.discount_amount) || 0,
             gst_enabled: (matched as any)?.gst_enabled !== false,
+            gst_text: (matched as any)?.gst_text || "",
             gst_rate: matched?.gst_rate ?? 18,
           };
         });
@@ -2333,6 +2422,7 @@ export function QuotationFormModal({
           discount_amount: Number(i.discount_amount) || 0,
           taxable_amount: calc?.taxable ?? 0,
           gst_enabled: i.gst_enabled !== false,
+          gst_text: i.gst_text?.trim() || undefined,
           gst_rate: Number(i.gst_rate) || 0,
           total_gst_amount: calc?.gstAmt ?? 0,
           line_total: calc?.lineTotal ?? 0,
@@ -2378,6 +2468,7 @@ export function QuotationFormModal({
       status: "draft",
       approval_status: "pending_approval",
       gst_enabled: gstEnabled,
+      gst_text: gstText.trim() || undefined,
       show_mrp: showMrp,
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
@@ -2418,6 +2509,7 @@ export function QuotationFormModal({
     pincode,
     items,
     gstEnabled,
+    gstText,
     showMrp,
     calculations,
     terms,
@@ -2757,14 +2849,16 @@ export function QuotationFormModal({
         discount_percent: Number(i.discount_percent) || 0,
         discount_amount: Number(i.discount_amount) || 0,
         gst_enabled: i.gst_enabled !== false,
+        gst_text: i.gst_text?.trim() || "",
         gst_rate: Number(i.gst_rate) || 0,
       })),
       gst_enabled: gstEnabled,
+      gst_text: gstText.trim(),
       show_mrp: showMrp,
       terms_and_conditions: cleanedTerms,
       catalogs: selectedCatalogIds,
-      message: message.trim() || undefined,
-      quotation_message: message.trim() || undefined,
+      message: isEditing ? message.trim() : (message.trim() || undefined),
+      quotation_message: isEditing ? message.trim() : (message.trim() || undefined),
       branch_id: selectedBranchId || undefined,
       branch_code: branches.find((b) => String(b._id) === String(selectedBranchId))?.branch_code || undefined,
       company_branch_name: companyName || undefined,
@@ -3742,10 +3836,24 @@ export function QuotationFormModal({
                           <span>Calculate GST</span>
                           {!gstEnabled && (
                             <span className="text-xs font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400">
-                              Exempt / Off
+                              {gstText.trim() || "Exempt / Off"}
                             </span>
                           )}
                         </label>
+                        {gstEnabled && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQuickAddGstTargetRowIdx(null);
+                              setQuickAddGstModalOpen(true);
+                            }}
+                            title="Add a custom GST % slab"
+                            className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50/80 px-2.5 py-1 text-xs font-bold text-blue-700 hover:bg-blue-100 dark:border-blue-800/50 dark:bg-blue-950/50 dark:text-blue-300 transition cursor-pointer"
+                          >
+                            <Plus className="h-3 w-3" />
+                            <span>Quick Add GST</span>
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() =>
@@ -3761,6 +3869,7 @@ export function QuotationFormModal({
                                 discount_percent: 0,
                                 discount_amount: 0,
                                 gst_enabled: true,
+                                gst_text: "",
                                 gst_rate: 18,
                               },
                             ])
@@ -3772,6 +3881,47 @@ export function QuotationFormModal({
                         </button>
                       </div>
                     </div>
+
+                    {!gstEnabled && (
+                      <div className="rounded-xl border border-amber-200/80 bg-amber-50/60 px-3 py-2.5 dark:border-amber-800/40 dark:bg-amber-950/20 flex flex-wrap items-center gap-2.5">
+                        <div className="flex items-center gap-1.5 text-xs font-bold text-amber-800 dark:text-amber-300 shrink-0">
+                          <span>GST Box Text:</span>
+                        </div>
+                        <input
+                          type="text"
+                          value={gstText}
+                          onChange={(e) => setGstText(e.target.value)}
+                          placeholder="e.g. Tax Included (shown in GST box & PDF)"
+                          className="flex-1 min-w-[200px] rounded-lg border border-amber-300/80 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-900 placeholder:text-slate-400 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-400/25 dark:border-amber-700/50 dark:bg-slate-900 dark:text-white"
+                        />
+                        <div className="flex flex-wrap items-center gap-1">
+                          {GST_OFF_TEXT_PRESETS.map((preset) => (
+                            <button
+                              key={preset}
+                              type="button"
+                              onClick={() => setGstText(preset)}
+                              className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold transition cursor-pointer ${
+                                gstText.trim().toLowerCase() === preset.toLowerCase()
+                                  ? "border-amber-500 bg-amber-500 text-white"
+                                  : "border-amber-200 bg-white text-amber-800 hover:bg-amber-100 dark:border-amber-800/60 dark:bg-slate-900 dark:text-amber-300 dark:hover:bg-amber-950/50"
+                              }`}
+                            >
+                              {preset}
+                            </button>
+                          ))}
+                          {gstText && (
+                            <button
+                              type="button"
+                              onClick={() => setGstText("")}
+                              className="rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-slate-500 hover:text-rose-600 cursor-pointer"
+                              title="Clear GST text"
+                            >
+                              Clear
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    )}
 
                     <div className="space-y-3">
                       {items.length === 0 && (
@@ -3817,6 +3967,15 @@ export function QuotationFormModal({
                           "";
                         const masterFields = resolveProductMasterFields(linkedProductId, it.product_name);
                         const resolvedMrp = it.mrp != null && it.mrp > 0 ? it.mrp : masterFields.mrp;
+                        const isItemGstOff = !gstEnabled || it.gst_enabled === false;
+                        const effectiveItemGstText = it.gst_text?.trim() || (!gstEnabled ? gstText.trim() : "");
+                        const prodColClass = showMrp
+                          ? isItemGstOff
+                            ? "sm:col-span-2"
+                            : "sm:col-span-3"
+                          : isItemGstOff
+                            ? "sm:col-span-3"
+                            : "sm:col-span-4";
                         return (
                           <div
                             key={idx}
@@ -3824,7 +3983,7 @@ export function QuotationFormModal({
                           >
                             <div className="grid grid-cols-12 gap-2 items-end">
                               {/* Sr & Product Selector */}
-                              <div className={`col-span-12 ${showMrp ? "sm:col-span-3" : "sm:col-span-4"}`}>
+                              <div className={`col-span-12 ${prodColClass}`}>
                                 <div className="flex items-center justify-between gap-1.5 mb-1">
                                   <div className="flex items-center gap-1.5 flex-wrap">
                                     <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-white">
@@ -4056,12 +4215,27 @@ export function QuotationFormModal({
                                 />
                               </div>
 
-                              {/* GST % with Inline Toggle */}
-                              <div className="col-span-3 sm:col-span-1">
-                                <div className="flex items-center justify-between mb-1">
-                                  <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                                    GST %
-                                  </label>
+                              {/* GST % with Inline Toggle, Quick Add, or Custom Text when Unticked */}
+                              <div className={isItemGstOff ? "col-span-6 sm:col-span-2" : "col-span-3 sm:col-span-1"}>
+                                <div className="flex items-center justify-between gap-1 mb-1">
+                                  <div className="flex items-center gap-1">
+                                    <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                                      {isItemGstOff ? "GST" : "GST %"}
+                                    </label>
+                                    {!isItemGstOff && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setQuickAddGstTargetRowIdx(idx);
+                                          setQuickAddGstModalOpen(true);
+                                        }}
+                                        title="Quick Add custom GST %"
+                                        className="inline-flex h-4 w-4 items-center justify-center rounded bg-blue-100 text-blue-700 hover:bg-blue-200 dark:bg-blue-950/70 dark:text-blue-300 cursor-pointer"
+                                      >
+                                        <Plus className="h-2.5 w-2.5" />
+                                      </button>
+                                    )}
+                                  </div>
                                   <label
                                     className={`inline-flex items-center gap-1 select-none ${!gstEnabled ? "cursor-not-allowed opacity-50" : "cursor-pointer"
                                       }`}
@@ -4087,41 +4261,51 @@ export function QuotationFormModal({
                                       className="h-3 w-3 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer disabled:cursor-not-allowed"
                                     />
                                     <span
-                                      className={`text-[9px] font-bold ${!gstEnabled || it.gst_enabled === false
+                                      className={`text-[9px] font-bold ${isItemGstOff
                                         ? "text-amber-600 dark:text-amber-400"
                                         : "text-emerald-600 dark:text-emerald-400"
                                         }`}
                                     >
-                                      {!gstEnabled || it.gst_enabled === false ? "Off" : "On"}
+                                      {isItemGstOff ? "Off" : "On"}
                                     </span>
                                   </label>
                                 </div>
-                                <select
-                                  disabled={!gstEnabled || it.gst_enabled === false}
-                                  value={gstEnabled && it.gst_enabled !== false ? it.gst_rate : 0}
-                                  onChange={(e) =>
-                                    setItems((prev) =>
-                                      prev.map((x, i) => (i === idx ? { ...x, gst_rate: Number(e.target.value) } : x))
-                                    )
-                                  }
-                                  className={`w-full rounded-lg border bg-white px-2 py-2 text-sm font-semibold text-slate-900 dark:border-white/10 dark:bg-slate-900 dark:text-white ${!gstEnabled || it.gst_enabled === false
-                                    ? "opacity-50 cursor-not-allowed bg-slate-100 dark:bg-slate-800 text-slate-400"
-                                    : "border-slate-200"
-                                    }`}
-                                  title={
-                                    !gstEnabled
-                                      ? "GST calculation is currently disabled for this quotation"
-                                      : it.gst_enabled === false
-                                        ? "GST is disabled for this line item"
-                                        : undefined
-                                  }
-                                >
-                                  <option value={0}>0%</option>
-                                  <option value={5}>5%</option>
-                                  <option value={12}>12%</option>
-                                  <option value={18}>18%</option>
-                                  <option value={28}>28%</option>
-                                </select>
+                                {isItemGstOff ? (
+                                  <input
+                                    type="text"
+                                    value={it.gst_text ?? ""}
+                                    onChange={(e) =>
+                                      setItems((prev) =>
+                                        prev.map((x, i) => (i === idx ? { ...x, gst_text: e.target.value } : x))
+                                      )
+                                    }
+                                    placeholder={gstText.trim() || "Tax Included"}
+                                    title="Custom text shown in the GST box when GST is unticked (e.g. Tax Included)"
+                                    className="w-full rounded-lg border border-amber-300 bg-amber-50/50 px-2 py-2 text-xs font-semibold text-amber-950 placeholder:text-amber-700/60 focus:border-amber-500 focus:outline-none focus:ring-2 focus:ring-amber-400/20 dark:border-amber-700/50 dark:bg-amber-950/30 dark:text-amber-200 dark:placeholder:text-amber-400/60"
+                                  />
+                                ) : (
+                                  <select
+                                    value={it.gst_rate}
+                                    onChange={(e) => {
+                                      if (e.target.value === QUICK_ADD_GST_VALUE) {
+                                        setQuickAddGstTargetRowIdx(idx);
+                                        setQuickAddGstModalOpen(true);
+                                        return;
+                                      }
+                                      setItems((prev) =>
+                                        prev.map((x, i) => (i === idx ? { ...x, gst_rate: Number(e.target.value) } : x))
+                                      );
+                                    }}
+                                    className="w-full rounded-lg border border-slate-200 bg-white px-2 py-2 text-sm font-semibold text-slate-900 dark:border-white/10 dark:bg-slate-900 dark:text-white"
+                                  >
+                                    {gstRateOptions.map((opt) => (
+                                      <option key={opt.rate} value={opt.rate}>
+                                        {opt.label}
+                                      </option>
+                                    ))}
+                                    <option value={QUICK_ADD_GST_VALUE}>+ Quick Add GST %...</option>
+                                  </select>
+                                )}
                               </div>
 
                               {/* Line Total */}
@@ -4194,8 +4378,15 @@ export function QuotationFormModal({
                                   Taxable: <strong>{formatCurrencyINR(comp?.taxable || 0)}</strong>
                                 </span>
                                 <span>
-                                  GST: <strong>{!gstEnabled || it.gst_enabled === false || !comp?.gstAmt ? "—" : formatCurrencyINR(comp?.gstAmt || 0)}</strong>
-                                  {(!gstEnabled || it.gst_enabled === false) && (
+                                  GST:{" "}
+                                  <strong>
+                                    {isItemGstOff
+                                      ? effectiveItemGstText || "—"
+                                      : !comp?.gstAmt
+                                        ? "—"
+                                        : formatCurrencyINR(comp?.gstAmt || 0)}
+                                  </strong>
+                                  {isItemGstOff && !effectiveItemGstText && (
                                     <span className="text-xs text-amber-600 dark:text-amber-400 font-semibold ml-1">
                                       (Exempt)
                                     </span>
@@ -4263,8 +4454,16 @@ export function QuotationFormModal({
                       <div className="flex items-center justify-between">
                         <span>Total GST Amount:</span>
                         <span className="font-bold">
-                          {formatCurrencyINR(calculations.totalGst)}
-                          {!gstEnabled && <span className="text-xs text-amber-600 ml-1 font-semibold">(Exempt / Off)</span>}
+                          {!gstEnabled && gstText.trim() ? (
+                            <span className="text-amber-700 dark:text-amber-400">{gstText.trim()}</span>
+                          ) : (
+                            <>
+                              {formatCurrencyINR(calculations.totalGst)}
+                              {!gstEnabled && (
+                                <span className="text-xs text-amber-600 ml-1 font-semibold">(Exempt / Off)</span>
+                              )}
+                            </>
+                          )}
                         </span>
                       </div>
                       {calculations.roundOff !== 0 ? (
@@ -4290,27 +4489,32 @@ export function QuotationFormModal({
                         </h4>
                       </div>
                       <div className="flex items-center gap-2">
-                        {isMessageCustomizedRef.current && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              isMessageCustomizedRef.current = false;
-                              userClearedMessageRef.current = false;
-                              setMessage(buildDefaultIntroductoryNote(subject));
-                              toast.info("Introductory note synced with subject");
-                            }}
-                            className="text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400 cursor-pointer"
-                            title="Regenerate default note from current Subject"
-                          >
-                            Sync with Subject
-                          </button>
-                        )}
+                        {Boolean(message) &&
+                          (isMessageCustomizedRef.current ||
+                            richHtmlToPlainText(message).trim() !==
+                              richHtmlToPlainText(buildDefaultIntroductoryNote(subject)).trim()) && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                isMessageCustomizedRef.current = isEditing;
+                                userClearedMessageRef.current = false;
+                                hasUserEditedMessageRef.current = true;
+                                setMessage(buildDefaultIntroductoryNote(subject));
+                                toast.info("Introductory note synced with subject");
+                              }}
+                              className="text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400 cursor-pointer"
+                              title="Regenerate default note from current Subject"
+                            >
+                              Sync with Subject
+                            </button>
+                          )}
                         {message ? (
                           <button
                             type="button"
                             onClick={() => {
                               userClearedMessageRef.current = true;
                               isMessageCustomizedRef.current = true;
+                              hasUserEditedMessageRef.current = true;
                               setMessage("");
                             }}
                             className="text-xs font-medium text-rose-600 hover:text-rose-700 dark:text-rose-400 hover:underline cursor-pointer"
@@ -4322,7 +4526,8 @@ export function QuotationFormModal({
                             type="button"
                             onClick={() => {
                               userClearedMessageRef.current = false;
-                              isMessageCustomizedRef.current = false;
+                              isMessageCustomizedRef.current = isEditing;
+                              hasUserEditedMessageRef.current = true;
                               setMessage(buildDefaultIntroductoryNote(subject));
                             }}
                             className="text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400 cursor-pointer"
@@ -4338,9 +4543,22 @@ export function QuotationFormModal({
                     <RichTextEditor
                       value={message}
                       onChange={(val) => {
+                        const prevVal = messageRef.current;
                         setMessage(val);
-                        if (!isDefaultIntroductoryNote(val)) {
+                        const plainVal = richHtmlToPlainText(val).trim();
+                        if (!plainVal) {
+                          userClearedMessageRef.current = true;
                           isMessageCustomizedRef.current = true;
+                          hasUserEditedMessageRef.current = true;
+                        } else {
+                          userClearedMessageRef.current = false;
+                          const defaultPlain = richHtmlToPlainText(buildDefaultIntroductoryNote(subject)).trim();
+                          if (!isDefaultIntroductoryNote(val) || plainVal !== defaultPlain) {
+                            isMessageCustomizedRef.current = true;
+                          }
+                          if (val !== prevVal) {
+                            hasUserEditedMessageRef.current = true;
+                          }
                         }
                       }}
                       placeholder="Write your introductory message or cover note here (e.g. 'Dear Sir, We thank you for your valued enquiry...')..."
@@ -5651,6 +5869,26 @@ export function QuotationFormModal({
           }}
         />
       )}
+
+      <QuickAddGstRateModal
+        open={quickAddGstModalOpen}
+        onClose={() => {
+          setQuickAddGstModalOpen(false);
+          setQuickAddGstTargetRowIdx(null);
+        }}
+        existingRates={gstRateOptions.map((o) => o.rate)}
+        onCreated={(newRate) => {
+          if (quickAddGstTargetRowIdx !== null) {
+            setItems((prev) =>
+              prev.map((x, i) =>
+                i === quickAddGstTargetRowIdx
+                  ? { ...x, gst_enabled: true, gst_rate: newRate }
+                  : x
+              )
+            );
+          }
+        }}
+      />
 
     </div>
   );

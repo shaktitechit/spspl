@@ -742,7 +742,13 @@ export default function QuotationPdfTemplate({
           </div>
 
           {/* Item Rows */}
-          {items.map((item, index) => (
+          {items.map((item, index) => {
+            const isItemGstOff = quotation.gst_enabled === false || item.gst_enabled === false;
+            const itemGstText = isItemGstOff
+              ? String((item as any).gst_text || "").trim() ||
+                (quotation.gst_enabled === false ? String((quotation as any).gst_text || "").trim() : "")
+              : "";
+            return (
             <div
               key={index}
               style={{
@@ -821,17 +827,39 @@ export default function QuotationPdfTemplate({
               <div style={{ width: "12%", padding: "6px 4px", textAlign: "right", fontWeight: 600, borderRight: "1px solid #cbd5e1", boxSizing: "border-box" }}>
                 {formatCurrency(item.taxable_amount)}
               </div>
-              <div style={{ width: "7%", padding: "6px 4px", textAlign: "center", color: "#475569", borderRight: "1px solid #cbd5e1", boxSizing: "border-box" }}>
-                {quotation.gst_enabled === false || item.gst_enabled === false || !item.gst_rate ? "" : `${item.gst_rate}%`}
-              </div>
-              <div style={{ width: "10%", padding: "6px 4px", textAlign: "right", borderRight: "1px solid #cbd5e1", boxSizing: "border-box" }}>
-                {quotation.gst_enabled === false || item.gst_enabled === false || !item.total_gst_amount ? "" : formatCurrency(item.total_gst_amount)}
-              </div>
+              {isItemGstOff && itemGstText ? (
+                <div
+                  style={{
+                    width: "17%",
+                    padding: "6px 4px",
+                    textAlign: "center",
+                    fontWeight: 600,
+                    color: "#475569",
+                    borderRight: "1px solid #cbd5e1",
+                    boxSizing: "border-box",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  {itemGstText}
+                </div>
+              ) : (
+                <>
+                  <div style={{ width: "7%", padding: "6px 4px", textAlign: "center", color: "#475569", borderRight: "1px solid #cbd5e1", boxSizing: "border-box" }}>
+                    {isItemGstOff || !item.gst_rate ? "" : `${item.gst_rate}%`}
+                  </div>
+                  <div style={{ width: "10%", padding: "6px 4px", textAlign: "right", borderRight: "1px solid #cbd5e1", boxSizing: "border-box" }}>
+                    {isItemGstOff || !item.total_gst_amount ? "" : formatCurrency(item.total_gst_amount)}
+                  </div>
+                </>
+              )}
               <div style={{ width: "12%", padding: "6px 4px", textAlign: "right", fontWeight: 700, color: "#0f172a", boxSizing: "border-box" }}>
                 {formatCurrency(item.line_total)}
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
 
         {/* SUMMARY & TOTALS */}
@@ -899,7 +927,11 @@ export default function QuotationPdfTemplate({
             <div style={{ display: "flex", flexDirection: "row", justifyContent: "space-between", padding: "4.5px 6px", fontSize: "9.5px", borderBottom: "1px solid #cbd5e1", boxSizing: "border-box" }}>
               <span style={{ color: "#475569", fontWeight: 600 }}>Total GST:</span>
               <span style={{ fontWeight: 700 }}>
-                {quotation.gst_enabled === false || !quotation.total_gst ? "" : `Rs. ${formatCurrency(quotation.total_gst)}`}
+                {quotation.gst_enabled === false
+                  ? String((quotation as any).gst_text || "").trim()
+                  : !quotation.total_gst
+                    ? ""
+                    : `Rs. ${formatCurrency(quotation.total_gst)}`}
               </span>
             </div>
             {quotation.round_off !== undefined && quotation.round_off !== 0 && (

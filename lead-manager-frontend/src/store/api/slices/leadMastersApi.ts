@@ -42,6 +42,18 @@ export type LeadDepartmentRecord = {
   updatedAt?: string;
 };
 
+export type LeadGstRateRecord = {
+  _id: string;
+  id?: string;
+  rate: number;
+  label?: string;
+  description?: string;
+  is_active: boolean;
+  is_system: boolean;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
 export const leadMastersApi = medicaApi.injectEndpoints({
   overrideExisting: false,
   endpoints: (build) => ({
@@ -158,6 +170,44 @@ export const leadMastersApi = medicaApi.injectEndpoints({
       transformResponse: (res: ApiEnvelope<{ _id: string }>) => unwrapEnvelope(res),
       invalidatesTags: [{ type: "LeadMaster", id: "DEPARTMENTS" }],
     }),
+
+    listLeadGstRates: build.query<LeadGstRateRecord[], void>({
+      query: () => "/lead-masters/gst-rates",
+      transformResponse: (res: ApiEnvelope<LeadGstRateRecord[]>) => unwrapEnvelope(res),
+      providesTags: [{ type: "LeadMaster" as const, id: "GST_RATES" }],
+    }),
+
+    createLeadGstRate: build.mutation<LeadGstRateRecord, { rate: number; label?: string; description?: string; is_active?: boolean }>({
+      query: (body) => ({
+        url: "/lead-masters/gst-rates",
+        method: "POST",
+        body,
+      }),
+      transformResponse: (res: ApiEnvelope<LeadGstRateRecord>) => unwrapEnvelope(res),
+      invalidatesTags: [{ type: "LeadMaster", id: "GST_RATES" }],
+    }),
+
+    updateLeadGstRate: build.mutation<
+      LeadGstRateRecord,
+      { id: string; body: Partial<LeadGstRateRecord> }
+    >({
+      query: ({ id, body }) => ({
+        url: `/lead-masters/gst-rates/${id}`,
+        method: "PUT",
+        body,
+      }),
+      transformResponse: (res: ApiEnvelope<LeadGstRateRecord>) => unwrapEnvelope(res),
+      invalidatesTags: [{ type: "LeadMaster", id: "GST_RATES" }],
+    }),
+
+    deleteLeadGstRate: build.mutation<{ _id: string }, string>({
+      query: (id) => ({
+        url: `/lead-masters/gst-rates/${id}`,
+        method: "DELETE",
+      }),
+      transformResponse: (res: ApiEnvelope<{ _id: string }>) => unwrapEnvelope(res),
+      invalidatesTags: [{ type: "LeadMaster", id: "GST_RATES" }],
+    }),
   }),
 });
 
@@ -174,4 +224,8 @@ export const {
   useCreateLeadDepartmentMutation,
   useUpdateLeadDepartmentMutation,
   useDeleteLeadDepartmentMutation,
+  useListLeadGstRatesQuery,
+  useCreateLeadGstRateMutation,
+  useUpdateLeadGstRateMutation,
+  useDeleteLeadGstRateMutation,
 } = leadMastersApi;
