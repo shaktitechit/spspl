@@ -73,7 +73,7 @@ function parseFinancialYear(fyString) {
  */
 function getMonthKeyFromDate(date) {
   const d = new Date(date);
-  const m = d.getMonth() + 1; // 1-12
+  const m = d.getUTCMonth() + 1; // 1-12 (UTC-aligned with parseFinancialYear)
   const found = FINANCIAL_MONTHS.find((fm) => fm.monthNumber === m);
   return found ? found.key : 'apr';
 }

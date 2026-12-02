@@ -19,6 +19,8 @@ const {
   resolveOrderEventDate,
   isDateWithinRange,
   computeOrderLineAchievement,
+  resolveMatchedProductGroupId,
+  pruneMonthlyProductGroups,
 } = require('../shared/orderAchievement.util');
 const { getTrackedSalesReps } = require('../repProjections/repProjections.service');
 
@@ -56,7 +58,7 @@ async function getRepPerformanceReport(query = {}) {
 
   if (repIds.length > 0) {
     const [allProducts, fetchedOrders] = await Promise.all([
-      Product.find({ deletedAt: null })
+      Product.find({})
         .select('_id product_name product_group product_type')
         .lean(),
       Order.find({
@@ -147,20 +149,7 @@ async function getRepPerformanceReport(query = {}) {
       );
       if (qty === 0 && val === 0) return;
 
-      const rawPg = item.product_group || productToGroupMap.get(String(item.product));
-      const rawPgStr = String(rawPg || '').trim().toLowerCase();
-
-      let matchedPg = productGroups.find(
-        (pg) => pg.id === String(rawPg) || pg.label.toLowerCase() === rawPgStr
-      );
-      if (!matchedPg && rawPgStr) {
-        matchedPg = productGroups.find(
-          (pg) =>
-            pg.label.toLowerCase().includes(rawPgStr) ||
-            rawPgStr.includes(pg.label.toLowerCase())
-        );
-      }
-      const pgId = matchedPg ? matchedPg.id : null;
+      const pgId = resolveMatchedProductGroupId(item, productGroups, productToGroupMap);
 
       if (repData.monthly[mKey]) {
         repData.monthly[mKey].quantity += qty;
@@ -231,7 +220,7 @@ async function getRepPerformanceReport(query = {}) {
       department: r.department || '',
       monthly: repData.monthly,
       productGroups: repData.productGroups,
-      monthlyProductGroups: repData.monthlyProductGroups,
+      monthlyProductGroups: pruneMonthlyProductGroups(repData.monthlyProductGroups),
       totalQuantity: repData.totalQuantity,
       totalValue: repData.totalValue,
       projectedTotalQuantity: repProjectedTotalQty,

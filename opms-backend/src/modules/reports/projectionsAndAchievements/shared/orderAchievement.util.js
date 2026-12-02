@@ -186,6 +186,126 @@ function computeOrderLineAchievement(item, allItems, dataType, gstMode, productT
   return { quantity, value };
 }
 
+const OBJECT_ID_HEX_RE = /^[a-f0-9]{24}$/i;
+
+/**
+ * Extracts a clean product-group identifier or name string, discarding corrupted
+ * values such as `"[object Object]"`, `"undefined"`, `"null"`, or whitespace.
+ */
+function sanitizeProductGroupValue(value) {
+  if (value == null) return '';
+  if (typeof value === 'object') {
+    if (typeof value.toHexString === 'function') {
+      return value.toHexString();
+    }
+    if (value._id != null) return sanitizeProductGroupValue(value._id);
+    if (value.id != null) return sanitizeProductGroupValue(value.id);
+    if (value.name != null) return sanitizeProductGroupValue(value.name);
+    return '';
+  }
+  const str = String(value).trim();
+  if (
+    !str ||
+    str === '[object Object]' ||
+    str.toLowerCase() === 'undefined' ||
+    str.toLowerCase() === 'null'
+  ) {
+    return '';
+  }
+  return str;
+}
+
+/**
+ * Resolves the tracked ProductGroup ID for an order line.
+ * Prefers the authoritative `Product.product_group` from the product catalog
+ * (avoiding stale or `"[object Object]"` snapshots on `order_items`), falling
+ * back to `item.product_group` when needed.
+ */
+function resolveMatchedProductGroupId(item, productGroups, productToGroupMap) {
+  if (!item || !Array.isArray(productGroups) || productGroups.length === 0) {
+    return null;
+  }
+
+  const productId = refId(item.product);
+  const catalogPg = productId && productToGroupMap ? productToGroupMap.get(productId) : null;
+  const candidates = [];
+  const pushUnique = (val) => {
+    const clean = sanitizeProductGroupValue(val);
+    if (clean && !candidates.includes(clean)) {
+      candidates.push(clean);
+    }
+  };
+
+  pushUnique(catalogPg);
+  pushUnique(item.product_group);
+
+  if (candidates.length === 0) return null;
+
+  // Pass 1: exact ID or exact case-insensitive label match
+  for (const cand of candidates) {
+    const lower = cand.toLowerCase();
+    const exact = productGroups.find(
+      (pg) => String(pg.id) === cand || String(pg.label || '').trim().toLowerCase() === lower
+    );
+    if (exact) return exact.id;
+  }
+
+  // Pass 2: safe substring match for legacy text labels (skip hex ObjectIds and tiny tokens)
+  for (const cand of candidates) {
+    if (OBJECT_ID_HEX_RE.test(cand)) continue;
+    const lower = cand.toLowerCase();
+    if (lower.length < 3) continue;
+
+    let bestMatch = null;
+    let bestScore = -1;
+    for (const pg of productGroups) {
+      const label = String(pg.label || '').trim().toLowerCase();
+      if (label.length < 3) continue;
+      if (label.includes(lower) || lower.includes(label)) {
+        const score = Math.min(label.length, lower.length);
+        if (score > bestScore) {
+          bestScore = score;
+          bestMatch = pg;
+        }
+      }
+    }
+    if (bestMatch) return bestMatch.id;
+  }
+
+  return null;
+}
+
+/**
+ * Strips all-zero cells from a `monthlyProductGroups` map so report responses stay
+ * compact (preventing huge chunked JSON payloads when tracking many parties & groups).
+ */
+function pruneMonthlyProductGroups(monthlyProductGroups) {
+  if (!monthlyProductGroups || typeof monthlyProductGroups !== 'object') {
+    return {};
+  }
+  const pruned = {};
+  for (const [monthKey, pgMap] of Object.entries(monthlyProductGroups)) {
+    if (!pgMap || typeof pgMap !== 'object') continue;
+    let nonZeroMap = null;
+    for (const [pgId, metric] of Object.entries(pgMap)) {
+      if (!metric) continue;
+      if (
+        metric.quantity ||
+        metric.value ||
+        metric.projectedQuantity ||
+        metric.projectedValue
+      ) {
+        if (!nonZeroMap) nonZeroMap = {};
+        nonZeroMap[pgId] = metric;
+      }
+    }
+    if (nonZeroMap) {
+      pruned[monthKey] = nonZeroMap;
+    }
+  }
+  return pruned;
+}
+
 module.exports = {
   ORDER_ACHIEVEMENT_SELECT,
   buildOrderDateFilter,
@@ -194,4 +314,7 @@ module.exports = {
   isDateWithinRange,
   resolveLineQuantity,
   computeOrderLineAchievement,
+  sanitizeProductGroupValue,
+  resolveMatchedProductGroupId,
+  pruneMonthlyProductGroups,
 };

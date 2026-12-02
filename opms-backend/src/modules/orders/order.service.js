@@ -617,7 +617,16 @@ function normalizeItems(items) {
       sku: line.sku || '',
       brand: line.brand || '',
       manufacturer: line.manufacturer || '',
-      product_group: line.product_group || '',
+      product_group: (() => {
+        const pg = line.product_group;
+        if (pg == null) return '';
+        if (typeof pg === 'object') {
+          if (typeof pg.toHexString === 'function') return pg.toHexString();
+          return String(pg._id ?? pg.id ?? pg.name ?? '').trim();
+        }
+        const s = String(pg).trim();
+        return s === '[object Object]' ? '' : s;
+      })(),
       unit: line.unit || '',
       hsn_code: line.hsn_code || '',
       gst_percent: Number(line.gst_percent ?? 0),

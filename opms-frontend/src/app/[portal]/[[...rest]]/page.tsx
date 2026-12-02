@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useParams, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 
@@ -29,8 +30,19 @@ import {
   ProfilePage,
   UnbilledOrdersPage,
   SalesAnalyticsPage,
-  ProjectionsAchievementsPage,
 } from "@/components/portal";
+
+const ProjectionsAchievementsPage = dynamic(
+  () => import("@/components/portal/shared/reports/ProjectionsAchievementsPage"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex min-h-[320px] items-center justify-center rounded-xl border border-border bg-card text-sm text-muted">
+        Loading Projections &amp; Achievements report...
+      </div>
+    ),
+  },
+);
 import CreateOrderPage from "@/components/portal/sales/CreateOrderPage";
 import CoordinatorCreateOrderPage from "@/components/portal/coordinator/CreateOrderPage";
 import PortalOrdersRoute from "@/components/portal/shared/orders/list/PortalOrdersRoute";

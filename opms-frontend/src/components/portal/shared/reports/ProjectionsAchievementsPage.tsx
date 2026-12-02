@@ -156,7 +156,6 @@ export default function ProjectionsAchievementsPage({
       {
         financialYear: selectedYear,
         city: selectedCity,
-        salesPersonId: selectedRep,
         activeMonth: "all",
         search: searchTerm,
       },

@@ -2,6 +2,7 @@
  * @fileoverview Service for Sheet 1: Party Performance (Party × City × Sales Person × 12 Months + Product Groups)
  * @module modules/reports/projectionsAndAchievements/partyPerformance/partyPerformance.service
  */
+const mongoose = require('mongoose');
 const { getModels } = require('../../../../data/mongoRegistry');
 const {
   FINANCIAL_MONTHS,
@@ -19,6 +20,8 @@ const {
   resolveOrderEventDate,
   isDateWithinRange,
   computeOrderLineAchievement,
+  resolveMatchedProductGroupId,
+  pruneMonthlyProductGroups,
 } = require('../shared/orderAchievement.util');
 const { getTrackedParties } = require('../partyProjection/partyProjection.service');
 
@@ -66,12 +69,16 @@ async function getPartyPerformanceReport(query = {}) {
       $and: [buildOrderDateFilter(dataType, startDate, endDate)],
     };
 
-    if (query.sales_person_id && query.sales_person_id !== 'all') {
+    if (
+      query.sales_person_id &&
+      query.sales_person_id !== 'all' &&
+      mongoose.Types.ObjectId.isValid(String(query.sales_person_id))
+    ) {
       orderMatch.assigned_sales_user = query.sales_person_id;
     }
 
     const [allProducts, fetchedOrders] = await Promise.all([
-      Product.find({ deletedAt: null })
+      Product.find({})
         .select('_id product_name product_group product_type')
         .lean(),
       Order.find(orderMatch)
@@ -150,20 +157,7 @@ async function getPartyPerformanceReport(query = {}) {
       );
       if (qty === 0 && val === 0) return;
 
-      const rawPg = item.product_group || productToGroupMap.get(String(item.product));
-      const rawPgStr = String(rawPg || '').trim().toLowerCase();
-
-      let matchedPg = productGroups.find(
-        (pg) => pg.id === String(rawPg) || pg.label.toLowerCase() === rawPgStr
-      );
-      if (!matchedPg && rawPgStr) {
-        matchedPg = productGroups.find(
-          (pg) =>
-            pg.label.toLowerCase().includes(rawPgStr) ||
-            rawPgStr.includes(pg.label.toLowerCase())
-        );
-      }
-      const pgId = matchedPg ? matchedPg.id : null;
+      const pgId = resolveMatchedProductGroupId(item, productGroups, productToGroupMap);
 
       if (repData.monthly[mKey]) {
         repData.monthly[mKey].quantity += qty;
@@ -299,11 +293,14 @@ async function getPartyPerformanceReport(query = {}) {
       partyId: pId,
       partyName: party.partyName,
       city: party.city,
-      salesPersons,
+      salesPersons: salesPersons.map((sp) => ({
+        ...sp,
+        monthlyProductGroups: pruneMonthlyProductGroups(sp.monthlyProductGroups),
+      })),
       partyTotal: {
         monthly: partyTotalMonthly,
         productGroups: partyTotalPgs,
-        monthlyProductGroups: partyTotalMonthlyPgs,
+        monthlyProductGroups: pruneMonthlyProductGroups(partyTotalMonthlyPgs),
         totalQuantity: pTotalQty,
         totalValue: pTotalVal,
         projectedTotalQuantity: pProjectedTotalQty,
