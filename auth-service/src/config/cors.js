@@ -1,5 +1,6 @@
 /**
- * @fileoverview CORS options: allowlist from CORS_ORIGINS; fail closed in production.
+ * @fileoverview CORS options: allowlist from CORS_ORIGINS and NEXT_PUBLIC_* URLs; deny unknown origins.
+ * Never throws (a thrown Error becomes Express 500 on preflight).
  * @module config/cors
  */
 const isProd = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
@@ -27,20 +28,71 @@ const localDevOrigins = [
   'http://127.0.0.1:7016',
 ];
 
+const PUBLIC_URL_KEYS = [
+  'NEXT_PUBLIC_APP_URL',
+  'NEXT_PUBLIC_OPMS_URL',
+  'NEXT_PUBLIC_USER_MANAGER_URL',
+  'NEXT_PUBLIC_WORK_PLANNER_URL',
+  'NEXT_PUBLIC_LEAD_MANAGER_URL',
+  'NEXT_PUBLIC_EXPENSE_URL',
+  'NEXT_PUBLIC_SITE_URL',
+  'APP_LOGIN_URL',
+  'LEAD_MANAGER_PUBLIC_URL',
+];
+
+function originFromUrl(raw) {
+  const value = String(raw || '').trim();
+  if (!value) return null;
+  try {
+    return new URL(value).origin;
+  } catch {
+    return null;
+  }
+}
+
 function configuredOrigins() {
   const raw = String(process.env.CORS_ORIGINS || process.env.CORS_ORIGIN || '').trim();
   if (raw === '*') return ['*'];
   return raw
     .split(',')
-    .map((s) => s.trim())
+    .map((s) => {
+      const trimmed = s.trim();
+      if (!trimmed) return '';
+      if (trimmed === '*') return '*';
+      return originFromUrl(trimmed) || trimmed.replace(/\/+$/, '');
+    })
     .filter(Boolean);
+}
+
+function originsFromPublicUrls() {
+  const out = [];
+  for (const key of PUBLIC_URL_KEYS) {
+    const origin = originFromUrl(process.env[key]);
+    if (origin) out.push(origin);
+  }
+  return out;
 }
 
 function allowedOrigins() {
   const fromEnv = configuredOrigins();
-  if (isProd) return fromEnv;
-  return [...new Set([...localDevOrigins, ...fromEnv])];
+  const fromPublic = originsFromPublicUrls();
+  const merged = [...new Set([...fromEnv, ...fromPublic])];
+
+  // Compose often runs NODE_ENV=production while browsers use localhost:* ports
+  const allowLocalhost =
+    !isProd ||
+    process.env.CORS_ALLOW_LOCALHOST === '1' ||
+    process.env.CORS_ALLOW_LOCALHOST === 'true' ||
+    merged.length === 0 ||
+    merged.some((o) => /localhost|127\.0\.0\.1/i.test(o));
+
+  if (allowLocalhost) {
+    return [...new Set([...localDevOrigins, ...merged])];
+  }
+  return merged;
 }
+
+let warnedEmpty = false;
 
 module.exports = {
   origin(origin, callback) {
@@ -57,18 +109,33 @@ module.exports = {
       return callback(null, true);
     }
 
-    if (isProd && allowed.length === 0) {
-      return callback(new Error('CORS_ORIGINS is not configured for production'));
+    if (allowed.length === 0) {
+      if (!warnedEmpty) {
+        warnedEmpty = true;
+        console.warn(
+          '[cors] No CORS_ORIGINS / NEXT_PUBLIC_* origins configured; denying browser Origin headers'
+        );
+      }
+      return callback(null, false);
     }
-    if (!isProd && allowed.length === 0) {
-      return callback(null, true);
-    }
-    if (allowed.includes(origin)) {
+
+    const normalizedOrigin = originFromUrl(origin) || origin.replace(/\/+$/, '');
+    if (allowed.includes(origin) || allowed.includes(normalizedOrigin)) {
       return callback(null, true);
     }
     return callback(null, false);
   },
   credentials: true,
   methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Accept', 'Origin'],
+  allowedHeaders: [
+    'Content-Type',
+    'Authorization',
+    'X-Requested-With',
+    'Accept',
+    'Origin',
+    'Cache-Control',
+    'Pragma',
+    'X-Request-Id',
+  ],
+  maxAge: 600,
 };

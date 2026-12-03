@@ -7,10 +7,16 @@ export const notificationsApiSlice = baseApi.injectEndpoints({
       unknown,
       Record<string, string | undefined> | void
     >({
-      query: (params) => ({
-        url: "notifications",
-        params: params ?? {},
-      }),
+      query: (params) => {
+        const cleaned =
+          params &&
+          Object.fromEntries(
+            Object.entries(params).filter(([, v]) => v !== undefined && v !== ""),
+          );
+        return cleaned && Object.keys(cleaned).length > 0
+          ? { url: "notifications", params: cleaned }
+          : { url: "notifications" };
+      },
       transformResponse: (raw: ApiEnvelope<unknown>) => unwrapEnvelope(raw),
       providesTags: [{ type: "Notifications", id: "LIST" }],
     }),

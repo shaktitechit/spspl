@@ -19,15 +19,20 @@ const app = express();
 app.set('trust proxy', 1);
 
 app.use(cors(corsOptions));
+app.options('*', cors(corsOptions), (_req, res) => res.sendStatus(204));
 app.use(cookieParser());
 app.use(express.json({ limit: JSON_BODY_LIMIT || '15mb' }));
 app.use(express.urlencoded({ limit: JSON_BODY_LIMIT || '15mb', extended: true }));
 
-app.use(authMiddleware);
-
 app.get(['/health', '/api/health'], (req, res) => {
   res.json({ status: 'ok', service: 'auth-service', timestamp: new Date().toISOString() });
 });
+
+// Notification service verifies the JWT independently; proxy before authMiddleware
+// to avoid a redundant MongoDB user lookup on every poll / SSE connection.
+app.use('/api/notifications', proxyToNotificationService);
+
+app.use(authMiddleware);
 
 app.use('/api/auth', authRoutes);
 app.use('/api/users', userRoutes);
@@ -35,7 +40,6 @@ app.use('/api/company-info', companyInfoRoutes);
 app.use('/api/branches', branchRoutes);
 app.use('/api/portals', portalRoutes);
 app.use('/api/departments', departmentRoutes);
-app.use('/api/notifications', proxyToNotificationService);
 
 // 404
 app.use((req, res, next) => {
