@@ -21,6 +21,7 @@ function start() {
     },
     {
       connection,
+      prefix: connection.bullPrefix,
       concurrency: 3,
     },
   );

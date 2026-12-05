@@ -10,6 +10,7 @@ const queueName = 'workflow';
 
 const queue = new Queue(queueName, {
   connection,
+  prefix: connection.bullPrefix,
 });
 
 function buildJobId(type, orderId) {

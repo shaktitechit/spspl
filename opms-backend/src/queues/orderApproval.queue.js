@@ -9,6 +9,7 @@ const queueName = 'orderApproval';
 
 const queue = new Queue(queueName, {
   connection,
+  prefix: connection.bullPrefix,
 });
 
 /**

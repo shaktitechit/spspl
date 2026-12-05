@@ -15,7 +15,7 @@ const { logger } = require('../utils/logger');
  * @returns {string}
  */
 function resolveCacheNamespace() {
-  const explicit = (process.env.CACHE_KEY_PREFIX || process.env.COMPOSE_PROJECT_NAME || '').trim();
+  const explicit = (process.env.COMPOSE_PROJECT_NAME || process.env.CACHE_KEY_PREFIX || '').trim();
   if (explicit) {
     return explicit.replace(/[^a-zA-Z0-9_-]/g, '_');
   }
@@ -30,9 +30,9 @@ function resolveCacheNamespace() {
 }
 
 /**
- * Prefix constant for all Lead Manager cache keys (scoped per tenant/deployment).
+ * Prefix constant for all Lead Manager cache keys (scoped per COMPOSE_PROJECT_NAME / deployment).
  */
-const PREFIX = `lm:${resolveCacheNamespace()}`;
+const PREFIX = `${resolveCacheNamespace()}:lm`;
 
 /**
  * Check if caching is currently available.

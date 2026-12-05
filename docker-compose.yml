@@ -164,6 +164,7 @@ services:
       PORT: ${LEAD_MANAGER_BACKEND_PORT:-7009}
       # Always build from REDIS_PASSWORD so a stale unauthenticated REDIS_URL in env_file cannot win
       REDIS_URL: redis://:${REDIS_PASSWORD:-changeme}@redis:6379
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-opms}
       CACHE_KEY_PREFIX: ${CACHE_KEY_PREFIX:-${COMPOSE_PROJECT_NAME:-opms}}
       AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:7003}
       OPMS_BACKEND_URL: ${OPMS_BACKEND_URL:-http://opms-backend:7001}
@@ -236,6 +237,7 @@ services:
       PORT: ${MESSAGE_SERVICE_PORT:-7011}
       # Always build from REDIS_PASSWORD so a stale unauthenticated REDIS_URL in env_file cannot win
       REDIS_URL: redis://:${REDIS_PASSWORD:-changeme}@redis:6379
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-opms}
       CACHE_KEY_PREFIX: ${CACHE_KEY_PREFIX:-${COMPOSE_PROJECT_NAME:-opms}}
       AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:7003}
     depends_on:
@@ -266,6 +268,7 @@ services:
       PORT: ${NOTIFICATION_SERVICE_PORT:-7012}
       # Always build from REDIS_PASSWORD so a stale unauthenticated REDIS_URL in env_file cannot win
       REDIS_URL: redis://:${REDIS_PASSWORD:-changeme}@redis:6379
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-opms}
     depends_on:
       redis:
         condition: service_healthy
@@ -294,6 +297,7 @@ services:
       PORT: ${OPMS_BACKEND_PORT:-7001}
       # Always build from REDIS_PASSWORD so a stale unauthenticated REDIS_URL in env_file cannot win
       REDIS_URL: redis://:${REDIS_PASSWORD:-changeme}@redis:6379
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-opms}
       CACHE_KEY_PREFIX: ${CACHE_KEY_PREFIX:-${COMPOSE_PROJECT_NAME:-opms}}
       AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:7003}
       PRODUCT_SERVICE_URL: ${PRODUCT_SERVICE_URL:-http://product-service:7005}

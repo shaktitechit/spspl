@@ -13,6 +13,7 @@ const PRIORITY_SYNC_EVERY_MS = 60 * 60 * 1000;
 
 const queue = new Queue(queueName, {
   connection,
+  prefix: connection.bullPrefix,
 });
 
 /**

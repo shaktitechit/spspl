@@ -65,6 +65,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: ${LEAD_MANAGER_BACKEND_PORT:-7009}
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-opms}
       AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:7003}
       MESSAGE_SERVICE_URL: ${MESSAGE_SERVICE_URL:-http://message-service:7011}
     healthcheck:
@@ -85,6 +86,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: ${MESSAGE_SERVICE_PORT:-7011}
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-opms}
       REDIS_URL: redis://:${REDIS_PASSWORD:-changeme}@redis:6379
     healthcheck:
       test: [ "CMD-SHELL", "wget -qO- http://localhost:${MESSAGE_SERVICE_PORT:-7011}/health || exit 1" ]
@@ -104,6 +106,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: ${OPMS_BACKEND_PORT:-7001}
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-opms}
       REDIS_URL: redis://:${REDIS_PASSWORD:-changeme}@redis:6379
       AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:7003}
       PRODUCT_SERVICE_URL: ${PRODUCT_SERVICE_URL:-http://product-service:7005}
