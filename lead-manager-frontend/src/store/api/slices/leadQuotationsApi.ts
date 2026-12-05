@@ -514,6 +514,7 @@ export type ConvertQuotationPayload = {
     pricing_validity_start?: string;
     pricing_validity_end?: string;
     manual_price_override?: boolean;
+    kit_parent_product?: string;
     approval_required?: boolean;
     approval_reason?: string;
     discount_percent?: number;

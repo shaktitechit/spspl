@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useMemo, useState, useEffect, useRef } from "react";
+import { Fragment, useCallback, useMemo, useState, useEffect, useRef } from "react";
 import type { FormEvent } from "react";
 import {
   ShoppingCart,
@@ -22,11 +22,21 @@ import { toast } from "@/lib/toast";
 import {
   useCreateOrderMutation,
   useListPartiesQuery,
+  useListProductKitItemsQuery,
   useListProductsQuery,
   useCreateAttachmentMutation,
   useUpdateOrderPerformaMutation,
   useCheckPartyLineRatesQuery,
 } from "@/store/api";
+import {
+  buildKitCompositionMap,
+  buildProductTypeMap,
+  expandKitBucketLines,
+  isKitProductId,
+  toOrderItemBucketPayload,
+} from "@/components/portal/shared/lib/kitBucketExpand";
+import { KitBucketPreviewSubRow } from "@/components/portal/shared/orders/components/KitBucketPreviewSubRow";
+import { ProductDetailModal } from "@/components/portal/shared/products/modals/ProductDetailModal";
 import { useAppSelector } from "@/store";
 import { Button } from "@/components/ui/Button";
 import {
@@ -386,10 +396,15 @@ function ProductAutocomplete({
                       : "text-slate-800 dark:text-slate-200"
                   }`}
                 >
-                  <span className="truncate">
-                    {name}
-                    {sku && <span className="text-2xs text-slate-500 dark:text-slate-400 ml-1">{sku}</span>}
-                    {brand && <span className="text-2xs text-slate-400 ml-1">{brand}</span>}
+                  <span className="flex items-center gap-1.5 truncate">
+                    <span className="truncate">{name}</span>
+                    {String(p.product_type || "").toLowerCase() === "kit" && (
+                      <span className="inline-flex shrink-0 items-center rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:bg-violet-500/20 dark:text-violet-300">
+                        Kit
+                      </span>
+                    )}
+                    {sku && <span className="text-2xs text-slate-500 dark:text-slate-400">{sku}</span>}
+                    {brand && <span className="text-2xs text-slate-400">{brand}</span>}
                   </span>
                   {isSelected && <Check className="h-3.5 w-3.5 flex-shrink-0 text-blue-600 dark:text-blue-400" />}
                 </button>
@@ -407,9 +422,19 @@ export default function CreateOrderPage() {
   const user = useAppSelector((s) => s.auth.user);
   const partiesQ = useListPartiesQuery({ status: "active" });
   const productsQ = useListProductsQuery({});
+  const kitItemsQ = useListProductKitItemsQuery({ paginate: "false" });
 
   const parties = useMemo(() => pickList(partiesQ.data), [partiesQ.data]);
   const products = useMemo(() => pickList(productsQ.data), [productsQ.data]);
+  const kitCompositionByProductId = useMemo(
+    () => buildKitCompositionMap(kitItemsQ.data),
+    [kitItemsQ.data],
+  );
+  const productTypeById = useMemo(
+    () => buildProductTypeMap(products),
+    [products],
+  );
+  const [configureKitId, setConfigureKitId] = useState<string | null>(null);
 
   const [partyId, setPartyId] = useState("");
   const [orderDate, setOrderDate] = useState(() => {
@@ -891,9 +916,25 @@ export default function CreateOrderPage() {
         ),
       };
 
+      const kitBuckets = expandKitBucketLines(
+        prepared.map((l) => ({
+          product: l.product,
+          product_name: l.product_name,
+          ordered_quantity: l.ordered_quantity,
+          free_quantity: l.free_quantity,
+        })),
+        kitCompositionByProductId,
+        { productTypeById },
+      );
+
+      const orderItemsWithKits = [
+        ...prepared,
+        ...kitBuckets.map((b) => toOrderItemBucketPayload(b)),
+      ];
+
       const body = {
         party: partyId,
-        order_items: prepared,
+        order_items: orderItemsWithKits,
         discount_amount: Number(headerDiscount || 0),
         priority: "normal",
         remarks: remarks.trim() || "",
@@ -1067,6 +1108,8 @@ export default function CreateOrderPage() {
       saveShippingToParty,
       selectedParty,
       selectedPartyAddress,
+      kitCompositionByProductId,
+      productTypeById,
       router,
     ],
   );
@@ -1331,9 +1374,16 @@ export default function CreateOrderPage() {
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-white/5">
                       {lines.map((line, idx) => {
+                        const rowIsKit = isKitProductId(
+                          line.productId,
+                          kitCompositionByProductId,
+                          productTypeById,
+                        );
+                        const tableColSpan =
+                          5 + (showPriceColumn ? 1 : 0) + (showFinancialTotals ? 3 : 0);
                         return (
+                          <Fragment key={line.key}>
                           <tr
-                            key={line.key}
                             className="group relative"
                             style={{ zIndex: (lines.length - idx) * 10 + 20 }}
                           >
@@ -1348,7 +1398,12 @@ export default function CreateOrderPage() {
                                 className="w-full rounded-md border border-slate-200 px-2 py-1 text-xs dark:border-white/10 dark:bg-slate-950 dark:text-slate-50"
                               />
                               {line.productId && (
-                                <div className="mt-1">
+                                <div className="mt-1 space-y-1">
+                                  {rowIsKit && (
+                                    <span className="inline-flex items-center rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:bg-violet-500/20 dark:text-violet-300">
+                                      Kit Product
+                                    </span>
+                                  )}
                                   <input
                                     type="text"
                                     placeholder="Item remarks (optional)..."
@@ -1484,6 +1539,17 @@ export default function CreateOrderPage() {
                               </button>
                             </td>
                           </tr>
+                          {rowIsKit && (
+                            <KitBucketPreviewSubRow
+                              colSpan={tableColSpan}
+                              kitProductId={line.productId}
+                              quantity={line.quantity}
+                              freeQuantity={line.free_qty}
+                              compositionByKitId={kitCompositionByProductId}
+                              onConfigureKit={(kitId) => setConfigureKitId(kitId)}
+                            />
+                          )}
+                          </Fragment>
                         );
                       })}
                     </tbody>
@@ -1720,6 +1786,13 @@ export default function CreateOrderPage() {
         partyId={partyId}
         partyName={selectedPartyName}
         onLoad={loadPreviousItems}
+      />
+
+      <ProductDetailModal
+        open={Boolean(configureKitId)}
+        productId={configureKitId}
+        initialTab="kit_items"
+        onClose={() => setConfigureKitId(null)}
       />
     </div>
   );

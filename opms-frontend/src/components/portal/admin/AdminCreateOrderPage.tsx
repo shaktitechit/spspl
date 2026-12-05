@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useMemo, useState, useEffect, useRef } from "react";
+import { Fragment, useCallback, useMemo, useState, useEffect, useRef } from "react";
 import type { FormEvent } from "react";
 import {
   WorkflowEmailControls,
@@ -61,11 +61,21 @@ import {
   useCheckPartyLineRatesQuery,
   useCreateOrderMutation,
   useListPartiesQuery,
+  useListProductKitItemsQuery,
   useListProductsQuery,
   useListUsersQuery,
   useCreateAttachmentMutation,
   useUpdateOrderPerformaMutation,
 } from "@/store/api";
+import {
+  buildKitCompositionMap,
+  buildProductTypeMap,
+  expandKitBucketLines,
+  isKitProductId,
+  toApprovalItemBucketPayload,
+  toOrderItemBucketPayload,
+} from "@/components/portal/shared/lib/kitBucketExpand";
+import { KitBucketPreviewSubRow } from "@/components/portal/shared/orders/components/KitBucketPreviewSubRow";
 import type { CheckOrderRatesItem } from "@/store/api/slices/partyOrderProductsRateApi";
 import { useAppSelector } from "@/store";
 import { usePortalSettings } from "@/hooks/usePortalSettings";
@@ -459,10 +469,15 @@ function ProductAutocomplete({
                         : "text-slate-800 dark:text-slate-200"
                     }`}
                   >
-                    <span className="truncate">
-                      {name}
-                      {sku && <span className="text-2xs text-slate-500 dark:text-slate-400 ml-1">{sku}</span>}
-                      {brand && <span className="text-2xs text-slate-400 ml-1">{brand}</span>}
+                    <span className="flex items-center gap-1.5 truncate">
+                      <span className="truncate">{name}</span>
+                      {String(p.product_type || "").toLowerCase() === "kit" && (
+                        <span className="inline-flex shrink-0 items-center rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:bg-violet-500/20 dark:text-violet-300">
+                          Kit
+                        </span>
+                      )}
+                      {sku && <span className="text-2xs text-slate-500 dark:text-slate-400">{sku}</span>}
+                      {brand && <span className="text-2xs text-slate-400">{brand}</span>}
                     </span>
                     {isSelected && <Check className="h-3.5 w-3.5 flex-shrink-0 text-blue-600 dark:text-blue-400" />}
                   </button>
@@ -885,6 +900,7 @@ export default function AdminCreateOrderPage({
   const portalConfig = PORTAL_CREATE_CONFIG[portalHome];
   const partiesQ = useListPartiesQuery({ status: "active" });
   const productsQ = useListProductsQuery({});
+  const kitItemsQ = useListProductKitItemsQuery({ paginate: "false" });
   const salesUsersQ = useListUsersQuery({});
 
   const [locallyAddedParties, setLocallyAddedParties] = useState<Entity[]>([]);
@@ -905,6 +921,16 @@ export default function AdminCreateOrderPage({
     const fresh = locallyAddedProducts.filter((p) => !existingIds.has(String(p._id ?? p.id ?? "")));
     return [...fresh, ...list];
   }, [productsQ.data, locallyAddedProducts]);
+
+  const kitCompositionByProductId = useMemo(
+    () => buildKitCompositionMap(kitItemsQ.data),
+    [kitItemsQ.data],
+  );
+  const productTypeById = useMemo(
+    () => buildProductTypeMap(products),
+    [products],
+  );
+  const [configureKitId, setConfigureKitId] = useState<string | null>(null);
 
   const salesUsers = useMemo(() => pickList(salesUsersQ.data), [salesUsersQ.data]);
 
@@ -1621,23 +1647,43 @@ export default function AdminCreateOrderPage({
         return;
       }
       try {
-        const approvalItems = prepared.map((l) => {
-          return {
+        const kitBuckets = expandKitBucketLines(
+          prepared.map((l) => ({
             product: l.product,
+            product_name: l.product_name,
             ordered_quantity: l.ordered_quantity,
             approved_quantity: l.ordered_quantity,
-            approved_unit_price: l.unit_price,
-            ordered_unit_price: l.unit_price,
             free_quantity: l.free_quantity,
-            discount_percent: l.discount_percent,
-            discount_amount: l.discount_amount,
-            gst_percent: l.gst_percent,
-            applied_rate_type: l.applied_rate_type,
-            approved_total_amount: l.total_amount,
-            approval_status: "fully_approved",
-            remarks: l.remarks,
-          };
-        });
+          })),
+          kitCompositionByProductId,
+          { productTypeById },
+        );
+
+        const orderItemsWithKits = [
+          ...prepared,
+          ...kitBuckets.map((b) => toOrderItemBucketPayload(b)),
+        ];
+
+        const approvalItems = [
+          ...prepared.map((l) => {
+            return {
+              product: l.product,
+              ordered_quantity: l.ordered_quantity,
+              approved_quantity: l.ordered_quantity,
+              approved_unit_price: l.unit_price,
+              ordered_unit_price: l.unit_price,
+              free_quantity: l.free_quantity,
+              discount_percent: l.discount_percent,
+              discount_amount: l.discount_amount,
+              gst_percent: l.gst_percent,
+              applied_rate_type: l.applied_rate_type,
+              approved_total_amount: l.total_amount,
+              approval_status: "fully_approved",
+              remarks: l.remarks,
+            };
+          }),
+          ...kitBuckets.map((b) => toApprovalItemBucketPayload(b)),
+        ];
 
         const currentSelectedParty = parties.find((p) => String(p._id ?? p.id ?? "") === String(partyId));
         const partyContacts = contactsFromParty(currentSelectedParty);
@@ -1697,7 +1743,7 @@ export default function AdminCreateOrderPage({
 
         const body: Record<string, unknown> = {
           party: partyId,
-          order_items: prepared,
+          order_items: orderItemsWithKits,
           discount_amount: Number(headerDiscount || 0),
           priority: "normal",
           remarks: remarks.trim() || "",
@@ -1895,6 +1941,8 @@ export default function AdminCreateOrderPage({
       selectedSalesUser,
       salesUsers,
       emailOptions,
+      kitCompositionByProductId,
+      productTypeById,
     ],
   );
 
@@ -2244,10 +2292,15 @@ export default function AdminCreateOrderPage({
                           rateItem,
                           line.unit_price,
                         );
+                        const rowIsKit = isKitProductId(
+                          line.productId,
+                          kitCompositionByProductId,
+                          productTypeById,
+                        );
 
                         return (
+                          <Fragment key={line.key}>
                           <tr
-                            key={line.key}
                             className="group relative"
                             style={{ zIndex: (lines.length - idx) * 10 + 20 }}
                           >
@@ -2264,7 +2317,12 @@ export default function AdminCreateOrderPage({
                               />
                               {line.productId && (
                                 <div className="mt-1 space-y-1">
-                                  <div className="flex items-center gap-2">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    {rowIsKit && (
+                                      <span className="inline-flex items-center rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:bg-violet-500/20 dark:text-violet-300">
+                                        Kit Product
+                                      </span>
+                                    )}
                                     <LineRateStatusBadge
                                       status={displayStatus}
                                       rateItem={rateItem}
@@ -2392,6 +2450,17 @@ export default function AdminCreateOrderPage({
                               </button>
                             </td>
                           </tr>
+                          {rowIsKit && (
+                            <KitBucketPreviewSubRow
+                              colSpan={9}
+                              kitProductId={line.productId}
+                              quantity={line.quantity}
+                              freeQuantity={line.free_qty}
+                              compositionByKitId={kitCompositionByProductId}
+                              onConfigureKit={(kitId) => setConfigureKitId(kitId)}
+                            />
+                          )}
+                          </Fragment>
                         );
                       })}
                     </tbody>
@@ -2689,6 +2758,14 @@ export default function AdminCreateOrderPage({
         initialName={quickProductInitialName}
         onClose={() => setQuickProductModalOpen(false)}
         onSuccess={handleProductCreated}
+      />
+
+      {/* Configure / Edit Kit Bucket Items Modal */}
+      <ProductDetailModal
+        open={Boolean(configureKitId)}
+        productId={configureKitId}
+        initialTab="kit_items"
+        onClose={() => setConfigureKitId(null)}
       />
     </div>
   );

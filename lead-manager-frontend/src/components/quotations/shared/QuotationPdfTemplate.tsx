@@ -6,13 +6,22 @@
 "use client";
 
 import React, { useMemo, type CSSProperties } from "react";
-import { useGetCompanyInfoQuery, type LeadQuotationRecord } from "@/store/api";
+import {
+  useGetCompanyInfoQuery,
+  useListProductKitItemsQuery,
+  type LeadQuotationRecord,
+} from "@/store/api";
 import { useAppSelector } from "@/store/hooks";
 import { readSessionFromStorage } from "@/utils/authStorage";
 import { formatCompanyAddress } from "@/components/portal/shared/pdfCompanyLetterhead";
 import { resolvePublicAssetUrl } from "@/lib/env";
 import { numberToIndianWords } from "../quotationLineMath";
 import { RichTextDisplay, isNonEmptyRichText } from "./RichTextDisplay";
+import {
+  buildKitCompositionMap,
+  idFromRef,
+  previewKitBuckets,
+} from "@/components/portal/shared/lib/kitBucketExpand";
 
 type Props = {
   quotation: LeadQuotationRecord;
@@ -68,6 +77,11 @@ export default function QuotationPdfTemplate({
 }: Props) {
   const { data: companyData } = useGetCompanyInfoQuery();
   const company = companyData as Record<string, unknown> | undefined;
+  const { data: kitItemsData } = useListProductKitItemsQuery({ paginate: "false" });
+  const kitCompositionByProductId = useMemo(
+    () => buildKitCompositionMap(kitItemsData),
+    [kitItemsData],
+  );
   const reduxUser = useAppSelector((s) => s.auth.user);
   const sessionUser = useMemo(() => (typeof window !== "undefined" ? readSessionFromStorage()?.user || null : null), []);
   const authUser = (reduxUser || sessionUser) as any;
@@ -748,6 +762,15 @@ export default function QuotationPdfTemplate({
               ? String((item as any).gst_text || "").trim() ||
                 (quotation.gst_enabled === false ? String((quotation as any).gst_text || "").trim() : "")
               : "";
+            const prodId = idFromRef((item as { product?: unknown }).product);
+            const kitBuckets = prodId
+              ? previewKitBuckets(
+                  prodId,
+                  Math.abs(Number(item.quantity) || 0),
+                  0,
+                  kitCompositionByProductId,
+                )
+              : [];
             return (
             <div
               key={index}
@@ -813,6 +836,30 @@ export default function QuotationPdfTemplate({
                       {item.description}
                     </div>
                   )
+                )}
+                {kitBuckets.length > 0 && (
+                  <div
+                    style={{
+                      marginTop: "4px",
+                      padding: "4px 6px",
+                      backgroundColor: "#f8fafc",
+                      borderLeft: "2px solid #7c3aed",
+                      borderRadius: "3px",
+                      fontSize: "8px",
+                      lineHeight: "11.5px",
+                      color: "#334155",
+                    }}
+                  >
+                    <div style={{ fontWeight: 700, color: "#5b21b6", marginBottom: "1.5px" }}>
+                      Included Kit Items:
+                    </div>
+                    {kitBuckets.map((b) => (
+                      <div key={b.productId} style={{ paddingLeft: "4px" }}>
+                        • {b.name}
+                        {b.sku ? ` (${b.sku})` : ""} — Qty: {b.quantity}
+                      </div>
+                    ))}
+                  </div>
                 )}
               </div>
               <div style={{ width: "9%", padding: "6px 4px", textAlign: "center", color: "#475569", borderRight: "1px solid #cbd5e1", boxSizing: "border-box" }}>

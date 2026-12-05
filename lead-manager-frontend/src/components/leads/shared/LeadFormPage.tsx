@@ -37,6 +37,7 @@ import {
   useListLeadSourcesQuery,
   useCreateLeadDepartmentMutation,
   useListUsersQuery,
+  useListProductKitItemsQuery,
   useListProductsQuery,
   useListPartiesQuery,
   useGetPartyCountriesQuery,
@@ -78,6 +79,12 @@ import {
 } from "@/components/leads/shared/ProductSearchAutocomplete";
 import { PartyDetailModal } from "@/components/portal/shared/parties/modals/PartyDetailModal";
 import { ProductDetailModal } from "@/components/portal/shared/products/modals/ProductDetailModal";
+import {
+  buildKitCompositionMap,
+  buildProductTypeMap,
+  isKitProductId,
+} from "@/components/portal/shared/lib/kitBucketExpand";
+import { KitBucketPreviewSubRow } from "@/components/portal/shared/orders/components/KitBucketPreviewSubRow";
 import PartyCountryDetailModal from "@/components/portal/shared/parties/modals/PartyCountryDetailModal";
 import PartyStateDetailModal from "@/components/portal/shared/parties/modals/PartyStateDetailModal";
 import PartyDistrictDetailModal from "@/components/portal/shared/parties/modals/PartyDistrictDetailModal";
@@ -200,7 +207,8 @@ export function LeadFormPage({
 
   const { data: sourcesData } = useListLeadSourcesQuery();
   const { data: usersData } = useListUsersQuery();
-  const { data: productsData, refetch: refetchProducts } = useListProductsQuery({ limit: "100" });
+  const { data: productsData, refetch: refetchProducts } = useListProductsQuery({ paginate: "false" });
+  const { data: kitItemsData } = useListProductKitItemsQuery({ paginate: "false" });
   const { data: partiesData, refetch: refetchParties } = useListPartiesQuery({ limit: "500" });
   const [locallyAddedParties, setLocallyAddedParties] = useState<PartyItem[]>([]);
   const [locallyAddedProducts, setLocallyAddedProducts] = useState<CatalogProduct[]>([]);
@@ -226,6 +234,7 @@ export function LeadFormPage({
   const [quickProductInitialName, setQuickProductInitialName] = useState("");
   const [quickProductTargetRowIdx, setQuickProductTargetRowIdx] = useState<number | null>(null);
   const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [editingProductInitialTab, setEditingProductInitialTab] = useState<"basic" | "commercial" | "kit_items">("basic");
   const [editingProductRowIdx, setEditingProductRowIdx] = useState<number | null>(null);
   const [countryModalOpen, setCountryModalOpen] = useState(false);
   const [stateModalOpen, setStateModalOpen] = useState(false);
@@ -718,6 +727,18 @@ export function LeadFormPage({
     });
   }, [productsData, locallyAddedProducts]);
 
+  const kitCompositionByProductId = useMemo(
+    () => buildKitCompositionMap(kitItemsData),
+    [kitItemsData],
+  );
+  const productTypeById = useMemo(
+    () =>
+      buildProductTypeMap(
+        catalogProducts as unknown as Record<string, unknown>[],
+      ),
+    [catalogProducts],
+  );
+
   // Quick Add Handlers
   const openQuickPartyModal = (initialName = "") => {
     setQuickPartyInitialName(initialName);
@@ -773,6 +794,7 @@ export function LeadFormPage({
     const prodItem: CatalogProduct = {
       _id: pId,
       product_name: newProd.product_name,
+      product_type: newProd.product_type,
       hsn_code: newProd.hsn_code,
       brand: newProd.brand,
       base_price: typeof newProd.base_price === "number" ? newProd.base_price : Number(newProd.base_price || 0),
@@ -801,6 +823,7 @@ export function LeadFormPage({
     const prodItem: CatalogProduct = {
       _id: pId,
       product_name: newProd.product_name,
+      product_type: newProd.product_type,
       hsn_code: newProd.hsn_code,
       brand: newProd.brand,
       base_price: typeof newProd.base_price === "number" ? newProd.base_price : Number(newProd.base_price || 0),
@@ -2689,9 +2712,9 @@ export function LeadFormPage({
 
               {/* Product items table */}
               {products.length > 0 && (
-                <div className="mt-2 overflow-x-auto max-h-40 overflow-y-auto rounded-lg border border-slate-100 dark:border-white/10">
+                <div className="mt-2 overflow-x-auto max-h-80 overflow-y-auto rounded-lg border border-slate-100 dark:border-white/10">
                   <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 font-bold uppercase text-xs text-slate-600 dark:bg-slate-800/60 dark:text-slate-300 sticky top-0">
+                    <thead className="bg-slate-50 font-bold uppercase text-xs text-slate-600 dark:bg-slate-800/60 dark:text-slate-300 sticky top-0 z-10">
                       <tr>
                         <th className="px-2 py-1.5 min-w-[150px]">Catalog Product</th>
                         <th className="px-2 py-1.5 min-w-[130px]">Item Name</th>
@@ -2712,9 +2735,15 @@ export function LeadFormPage({
                           typeof item.product === "object"
                             ? (item.product as { _id?: string })?._id || ""
                             : item.product || "";
+                        const rowIsKit = isKitProductId(
+                          selProdId,
+                          kitCompositionByProductId,
+                          productTypeById,
+                        );
                         return (
-                          <tr key={idx}>
-                            <td className="p-1">
+                          <React.Fragment key={idx}>
+                          <tr>
+                            <td className="p-1 align-top">
                               <ProductSearchAutocomplete
                                 products={catalogProducts}
                                 selectedId={selProdId}
@@ -2724,6 +2753,11 @@ export function LeadFormPage({
                                 placeholder="Search..."
                                 className="w-full rounded border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 focus:border-primary focus:outline-none dark:border-white/10 dark:bg-slate-800 dark:text-white"
                               />
+                              {rowIsKit && (
+                                <span className="mt-1 inline-flex items-center rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700 dark:bg-violet-500/20 dark:text-violet-300">
+                                  Kit Product
+                                </span>
+                              )}
                             </td>
                             <td className="p-1">
                               <input
@@ -2788,6 +2822,7 @@ export function LeadFormPage({
                                   <button
                                     type="button"
                                     onClick={() => {
+                                      setEditingProductInitialTab("basic");
                                       setEditingProductId(selProdId);
                                       setEditingProductRowIdx(idx);
                                     }}
@@ -2808,6 +2843,21 @@ export function LeadFormPage({
                               </div>
                             </td>
                           </tr>
+                          {rowIsKit && (
+                            <KitBucketPreviewSubRow
+                              colSpan={isAdmin ? 7 : 5}
+                              kitProductId={selProdId}
+                              quantity={Number(item.quantity) || 1}
+                              compositionByKitId={kitCompositionByProductId}
+                              headerLabel="Kit bucket items"
+                              onConfigureKit={(kitId) => {
+                                setEditingProductInitialTab("kit_items");
+                                setEditingProductId(kitId);
+                                setEditingProductRowIdx(idx);
+                              }}
+                            />
+                          )}
+                          </React.Fragment>
                         );
                       })}
                     </tbody>
@@ -3019,10 +3069,12 @@ export function LeadFormPage({
         productId={editingProductId}
         create={false}
         open={Boolean(editingProductId)}
+        initialTab={editingProductInitialTab}
         onSuccess={handleProductUpdated}
         onClose={() => {
           setEditingProductId(null);
           setEditingProductRowIdx(null);
+          setEditingProductInitialTab("basic");
         }}
       />
 

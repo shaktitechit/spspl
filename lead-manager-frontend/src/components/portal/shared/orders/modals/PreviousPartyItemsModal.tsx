@@ -6,6 +6,7 @@ import {
   useGetPartyCatalogQuery,
 } from "@/store/api";
 import { asRecordArray } from "@/components/portal/shared/lib/records";
+import { hasKitParent } from "@/components/portal/shared/lib/kitBucketExpand";
 import { inr, fmtDate } from "@/components/portal/shared/lib/format";
 import { ModalOverlay } from "@/components/portal/shared/ModalOverlay";
 import {
@@ -113,6 +114,7 @@ export function PreviousPartyItemsModal({
         : [];
 
       for (const item of items) {
+        if (hasKitParent(item.kit_parent_product)) continue;
         const prodRef = item.product;
         const pid =
           typeof prodRef === "object" && prodRef !== null
@@ -241,6 +243,7 @@ export function PreviousPartyItemsModal({
     const payloads: QuickAddProductPayload[] = [];
 
     for (const item of items) {
+      if (hasKitParent(item.kit_parent_product)) continue;
       const prodRef = item.product;
       const pid =
         typeof prodRef === "object" && prodRef !== null
@@ -501,9 +504,11 @@ export function PreviousPartyItemsModal({
                 const orderDate = fmtDate(order.order_date ?? order.createdAt);
                 const status = String(order.status ?? "draft").replace(/_/g, " ");
                 const grandTotal = Number(order.grand_total ?? 0);
-                const items = Array.isArray(order.order_items)
-                  ? (order.order_items as Record<string, unknown>[])
-                  : [];
+                const items = (
+                  Array.isArray(order.order_items)
+                    ? (order.order_items as Record<string, unknown>[])
+                    : []
+                ).filter((it) => !hasKitParent(it.kit_parent_product));
 
                 return (
                   <div

@@ -2060,7 +2060,10 @@ function onEdit(e) {
               </button>
             </div>
             <div className="flex-1 overflow-y-auto px-4 py-4">
-              <ProductKitItemsMapping kitId={kitBucketsKitId} />
+              <ProductKitItemsMapping
+                kitId={kitBucketsKitId}
+                headKitName={kitBucketsKitName}
+              />
             </div>
           </div>
         </div>

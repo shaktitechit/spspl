@@ -1,18 +1,33 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
-  Check,
   Link2,
   Package,
   Plus,
   RefreshCw,
   Search,
   Trash2,
-  X,
 } from "lucide-react";
 
 import { ConfirmRemoveKitItemModal } from "../modals/ConfirmRemoveKitItemModal";
+import { pickKitList } from "@/components/portal/shared/lib/kitBucketExpand";
+import {
+  DEFAULT_HEAD_KIT,
+  HeadKitTopBar,
+  KitIndividualProductPicker,
+  catalogProductId,
+  compositionToHeadKit,
+  computePercentageFromQty,
+  computeQtyFromPercentage,
+  formatKitNumber,
+  headKitKey,
+  parseOptionalKitQuantity,
+  validateHeadKitConfig,
+  validateKitLineNumbers,
+  type CatalogIndividualProduct,
+  type HeadKitConfig,
+} from "./KitBucketItemsEditor";
 import {
   mutationRejectedMessage,
   mutationSuccessCopy,
@@ -23,42 +38,14 @@ import {
   useCreateProductKitItemMutation,
   useDeleteProductKitItemLineMutation,
   useListProductKitItemsQuery,
-  useListProductsQuery,
   usePatchProductKitItemLineMutation,
+  usePatchProductKitItemMutation,
   type ProductKitComponent,
-  type ProductKitItemRecord,
 } from "@/store/api";
 
 const inputClass =
   "w-full rounded-lg border border-slate-200/95 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-500/25 dark:border-white/15 dark:bg-slate-950 dark:text-slate-50";
 const labelClass = "text-xs font-medium text-slate-700 dark:text-slate-300";
-
-type CatalogProduct = {
-  _id?: string;
-  id?: string;
-  product_name?: string;
-  hsn_code?: string;
-  product_type?: string;
-  generic_name?: string;
-  base_price?: number;
-  is_active?: boolean;
-};
-
-function pickList(raw: unknown): unknown[] {
-  if (Array.isArray(raw)) return raw;
-  if (raw && typeof raw === "object") {
-    const o = raw as Record<string, unknown>;
-    if (Array.isArray(o.items)) return o.items;
-    if (Array.isArray(o.data)) return o.data;
-  }
-  return [];
-}
-
-function productId(p: CatalogProduct | string | null | undefined): string {
-  if (!p) return "";
-  if (typeof p === "string") return p;
-  return String(p._id ?? p.id ?? "");
-}
 
 function productLabel(ref: ProductKitComponent["individual"]): {
   name: string;
@@ -72,17 +59,15 @@ function productLabel(ref: ProductKitComponent["individual"]): {
   };
 }
 
-function formatProductOption(p: CatalogProduct): string {
-  const name = p.product_name || productId(p) || "Product";
-  const hsn = p.hsn_code ? ` (${p.hsn_code})` : "";
-  return `${name}${hsn}`;
-}
-
 export type ProductKitItemsMappingProps = {
   kitId: string;
+  headKitName?: string;
 };
 
-export function ProductKitItemsMapping({ kitId }: ProductKitItemsMappingProps) {
+export function ProductKitItemsMapping({
+  kitId,
+  headKitName,
+}: ProductKitItemsMappingProps) {
   const {
     data: kitListRaw,
     isLoading,
@@ -91,94 +76,44 @@ export function ProductKitItemsMapping({ kitId }: ProductKitItemsMappingProps) {
   } = useListProductKitItemsQuery({ kit: kitId }, { skip: !kitId });
 
   const composition = useMemo(() => {
-    const rows = pickList(kitListRaw) as ProductKitItemRecord[];
+    const rows = pickKitList(kitListRaw);
     return rows[0] ?? null;
   }, [kitListRaw]);
 
   const mappedIds = useMemo(() => {
     const items = composition?.items ?? [];
     return items
-      .map((line) => productId(line.individual as CatalogProduct | string))
+      .map((line) =>
+        catalogProductId(line.individual as CatalogIndividualProduct | string),
+      )
       .filter(Boolean);
   }, [composition]);
 
   const mappedIdSet = useMemo(() => new Set(mappedIds), [mappedIds]);
 
-  // --- Individual product search (add form) ---
-  const [productSearch, setProductSearch] = useState("");
-  const [debouncedProductSearch, setDebouncedProductSearch] = useState("");
-  const [pickerOpen, setPickerOpen] = useState(false);
-  const [selectedProduct, setSelectedProduct] = useState<CatalogProduct | null>(
-    null,
-  );
-  const pickerRef = useRef<HTMLDivElement>(null);
+  const [selectedProduct, setSelectedProduct] =
+    useState<CatalogIndividualProduct | null>(null);
 
-  useEffect(() => {
-    const t = setTimeout(() => {
-      setDebouncedProductSearch(productSearch.trim());
-    }, 300);
-    return () => clearTimeout(t);
-  }, [productSearch]);
-
-  const catalogQuery = useMemo(
-    () => ({
-      product_type: "individual",
-      status: "active",
-      paginate: "true",
-      page: "1",
-      limit: "100",
-      ...(debouncedProductSearch
-        ? { search: debouncedProductSearch }
-        : {}),
-    }),
-    [debouncedProductSearch],
-  );
-
-  const { data: catalogRaw, isFetching: isCatalogFetching, isError: isCatalogError } =
-    useListProductsQuery(catalogQuery, { skip: !kitId });
-
-  const individualOptions = useMemo(() => {
-    const list = pickList(catalogRaw) as CatalogProduct[];
-    return list.filter((p) => {
-      const id = productId(p);
-      if (!id || p.is_active === false) return false;
-      // Exclude kits; treat missing product_type as individual
-      if (String(p.product_type || "individual").toLowerCase() === "kit") {
-        return false;
-      }
-      if (mappedIdSet.has(id)) return false;
-      return true;
-    });
-  }, [catalogRaw, mappedIdSet]);
-
-  useEffect(() => {
-    const onDoc = (e: MouseEvent) => {
-      if (!pickerRef.current?.contains(e.target as Node)) {
-        setPickerOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
-  }, []);
-
-  // Clear selection when that product becomes mapped
-  useEffect(() => {
-    if (selectedProduct && mappedIdSet.has(productId(selectedProduct))) {
-      setSelectedProduct(null);
-      setProductSearch("");
-    }
+  const activeSelectedProduct = useMemo(() => {
+    if (!selectedProduct) return null;
+    return mappedIdSet.has(catalogProductId(selectedProduct))
+      ? null
+      : selectedProduct;
   }, [mappedIdSet, selectedProduct]);
 
   const [createKit, { isLoading: isCreating }] =
     useCreateProductKitItemMutation();
+  const [patchKit, { isLoading: isPatchingKit }] =
+    usePatchProductKitItemMutation();
   const [addLine, { isLoading: isAdding }] = useAddProductKitItemLineMutation();
   const [patchLine, { isLoading: isPatching }] =
     usePatchProductKitItemLineMutation();
   const [deleteLine, { isLoading: isDeleting }] =
     useDeleteProductKitItemLineMutation();
 
+  const [headKit, setHeadKit] = useState<HeadKitConfig>(DEFAULT_HEAD_KIT);
   const [percentage, setPercentage] = useState("100");
-  const [quantity, setQuantity] = useState("");
+  const [quantity, setQuantity] = useState("1");
   const [remarks, setRemarks] = useState("");
   const [lineDrafts, setLineDrafts] = useState<
     Record<string, { percentage: string; quantity: string }>
@@ -190,14 +125,17 @@ export function ProductKitItemsMapping({ kitId }: ProductKitItemsMappingProps) {
   } | null>(null);
 
   useEffect(() => {
+    const nextHead = compositionToHeadKit(composition);
+    setHeadKit(nextHead);
     const next: Record<string, { percentage: string; quantity: string }> = {};
     for (const line of composition?.items ?? []) {
       if (line._id) {
+        const pctStr = String(line.percentage ?? 0);
         next[line._id] = {
-          percentage: String(line.percentage ?? 0),
+          percentage: pctStr,
           quantity:
             line.quantity === null || line.quantity === undefined
-              ? ""
+              ? computeQtyFromPercentage(pctStr, nextHead)
               : String(line.quantity),
         };
       }
@@ -212,27 +150,107 @@ export function ProductKitItemsMapping({ kitId }: ProductKitItemsMappingProps) {
     );
   }, [composition]);
 
-  const busy = isCreating || isAdding || isPatching || isDeleting;
-  const selectedIndividualId = productId(selectedProduct);
+  const busy = isCreating || isPatchingKit || isAdding || isPatching || isDeleting;
+  const selectedIndividualId = catalogProductId(activeSelectedProduct);
 
-  const handleSelectProduct = (p: CatalogProduct) => {
-    setSelectedProduct(p);
-    setProductSearch(formatProductOption(p));
-    setPickerOpen(false);
+  const resolvedHeadKitName = useMemo(() => {
+    if (headKitName?.trim()) return headKitName.trim();
+    const k = composition?.kit;
+    if (k && typeof k === "object" && "product_name" in k && k.product_name) {
+      return String(k.product_name);
+    }
+    return "Kit Product";
+  }, [headKitName, composition]);
+
+  const headDirty = useMemo(() => {
+    if (!composition?._id) return false;
+    return headKitKey(headKit) !== headKitKey(compositionToHeadKit(composition));
+  }, [composition, headKit]);
+
+  const handleHeadKitChange = (nextHead: HeadKitConfig) => {
+    setHeadKit(nextHead);
+    const hq = Number(nextHead.quantity);
+    const hp = Number(nextHead.percentage);
+    if (Number.isFinite(hq) && hq > 0 && Number.isFinite(hp) && hp > 0) {
+      if (percentage.trim() !== "" && Number.isFinite(Number(percentage))) {
+        setQuantity(computeQtyFromPercentage(percentage, nextHead));
+      }
+      setLineDrafts((prev) => {
+        const next = { ...prev };
+        for (const [id, d] of Object.entries(next)) {
+          if (d.percentage.trim() !== "" && Number.isFinite(Number(d.percentage))) {
+            next[id] = {
+              ...d,
+              quantity: computeQtyFromPercentage(d.percentage, nextHead),
+            };
+          }
+        }
+        return next;
+      });
+    }
   };
 
-  const clearSelectedProduct = () => {
-    setSelectedProduct(null);
-    setProductSearch("");
-    setPickerOpen(false);
+  const handleSaveHeadKit = async () => {
+    if (!composition?._id) return;
+    const headErr = validateHeadKitConfig(headKit);
+    if (headErr) {
+      toast.error(headErr);
+      return;
+    }
+    try {
+      await patchKit({
+        id: composition._id,
+        patch: {
+          head_quantity: Number(headKit.quantity),
+          head_percentage: Number(headKit.percentage),
+          items: (composition.items ?? []).map((line, idx) => {
+            const lineId = line._id ?? "";
+            const draft = lineDrafts[lineId];
+            const pct = Number(draft?.percentage ?? line.percentage ?? 0);
+            const qty = draft
+              ? parseOptionalKitQuantity(draft.quantity) ?? null
+              : line.quantity ?? null;
+            return {
+              individual: catalogProductId(
+                line.individual as CatalogIndividualProduct | string,
+              ),
+              percentage: pct,
+              quantity: qty,
+              sort_order: idx,
+              is_active: line.is_active !== false,
+              remarks: line.remarks ?? "",
+            };
+          }),
+        },
+      }).unwrap();
+      toast.success("Head kit settings saved");
+    } catch (err) {
+      toast.error(mutationRejectedMessage(err));
+    }
   };
 
-  const parseOptionalQuantity = (raw: string): number | null | undefined => {
-    const trimmed = raw.trim();
-    if (trimmed === "") return null;
-    const n = Number(trimmed);
-    if (!Number.isFinite(n) || n < 0) return undefined;
-    return n;
+  const handleAddPercentageChange = (raw: string) => {
+    setPercentage(raw);
+    if (raw.trim() === "") {
+      setQuantity("");
+      return;
+    }
+    const n = Number(raw);
+    if (Number.isFinite(n) && n >= 0) {
+      setQuantity(computeQtyFromPercentage(raw, headKit));
+    }
+  };
+
+  const handleAddQuantityChange = (raw: string) => {
+    setQuantity(raw);
+    if (raw.trim() === "") {
+      setPercentage("");
+      return;
+    }
+    const n = Number(raw);
+    if (Number.isFinite(n) && n >= 0) {
+      setPercentage(computePercentageFromQty(raw, headKit));
+    }
   };
 
   const handleAdd = async () => {
@@ -240,21 +258,21 @@ export function ProductKitItemsMapping({ kitId }: ProductKitItemsMappingProps) {
       toast.error("Search and select an individual product");
       return;
     }
-    const pct = Number(percentage);
-    if (!Number.isFinite(pct) || pct < 0 || pct > 1000) {
-      toast.error("Percentage must be between 0 and 1000");
+    const headErr = validateHeadKitConfig(headKit);
+    if (headErr) {
+      toast.error(headErr);
       return;
     }
-    const qty = parseOptionalQuantity(quantity);
-    if (qty === undefined) {
-      toast.error("Quantity must be a non-negative number when provided");
+    const check = validateKitLineNumbers(percentage, quantity);
+    if ("error" in check) {
+      toast.error(check.error);
       return;
     }
 
     const lineBody = {
       individual: selectedIndividualId,
-      percentage: pct,
-      quantity: qty,
+      percentage: check.percentage,
+      quantity: check.quantity,
       remarks: remarks.trim() || undefined,
     };
 
@@ -262,6 +280,8 @@ export function ProductKitItemsMapping({ kitId }: ProductKitItemsMappingProps) {
       if (!composition?._id) {
         await createKit({
           kit: kitId,
+          head_quantity: Number(headKit.quantity),
+          head_percentage: Number(headKit.percentage),
           items: [lineBody],
         }).unwrap();
         toast.success(mutationSuccessCopy("createProductKitItem"));
@@ -272,10 +292,10 @@ export function ProductKitItemsMapping({ kitId }: ProductKitItemsMappingProps) {
         }).unwrap();
         toast.success("Item mapped to kit");
       }
-      setPercentage("100");
-      setQuantity("");
+      setPercentage(headKit.percentage || "100");
+      setQuantity(headKit.quantity || "1");
       setRemarks("");
-      clearSelectedProduct();
+      setSelectedProduct(null);
     } catch (err) {
       toast.error(mutationRejectedMessage(err));
     }
@@ -286,16 +306,12 @@ export function ProductKitItemsMapping({ kitId }: ProductKitItemsMappingProps) {
     const draft = lineDrafts[itemId];
     if (!draft) return;
 
-    const pct = Number(draft.percentage);
-    if (!Number.isFinite(pct) || pct < 0 || pct > 1000) {
-      toast.error("Percentage must be between 0 and 1000");
+    const check = validateKitLineNumbers(draft.percentage, draft.quantity);
+    if ("error" in check) {
+      toast.error(check.error);
       return;
     }
-    const qty = parseOptionalQuantity(draft.quantity);
-    if (qty === undefined) {
-      toast.error("Quantity must be a non-negative number when provided");
-      return;
-    }
+    const { percentage: pct, quantity: qty } = check;
 
     const current = composition.items.find((i) => i._id === itemId);
     const currentQty =
@@ -351,8 +367,6 @@ export function ProductKitItemsMapping({ kitId }: ProductKitItemsMappingProps) {
     });
   }, [lines, mappedQuery]);
 
-  const showPickerResults = pickerOpen && !selectedProduct;
-
   return (
     <div className="rounded-xl border border-slate-200/90 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-slate-900 space-y-6">
       <ConfirmRemoveKitItemModal
@@ -376,7 +390,8 @@ export function ProductKitItemsMapping({ kitId }: ProductKitItemsMappingProps) {
         </div>
         <div className="flex items-center gap-2">
           <span className="text-xs font-semibold tabular-nums text-slate-600 dark:text-slate-300 bg-slate-50 dark:bg-white/5 px-2.5 py-1 rounded-lg ring-1 ring-inset ring-slate-200/80 dark:ring-white/10">
-            Total: {totalPercentage}
+            Buckets: {formatKitNumber(totalPercentage)}% vs Head{" "}
+            {headKit.percentage || "—"}%
           </span>
           <button
             type="button"
@@ -392,120 +407,39 @@ export function ProductKitItemsMapping({ kitId }: ProductKitItemsMappingProps) {
         </div>
       </div>
 
+      {/* Head Kit comparison baseline */}
+      <HeadKitTopBar
+        headKitName={resolvedHeadKitName}
+        headKit={headKit}
+        onChange={handleHeadKitChange}
+        disabled={busy}
+        showSaveButton={Boolean(composition?._id)}
+        saveDisabled={!headDirty}
+        saving={isPatchingKit}
+        onSave={() => void handleSaveHeadKit()}
+      />
+
       {/* Add mapping */}
       <div className="rounded-xl border border-dashed border-violet-200/80 bg-violet-50/40 p-4 dark:border-violet-500/20 dark:bg-violet-500/5 space-y-3">
-        <div className="text-xs font-semibold uppercase tracking-wide text-violet-700 dark:text-violet-300">
-          Add individual item
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-semibold uppercase tracking-wide text-violet-700 dark:text-violet-300">
+            Add individual item
+          </span>
+          <span className="text-2xs tabular-nums text-slate-500 dark:text-slate-400">
+            Compare vs Head ({headKit.quantity || "—"} qty @{" "}
+            {headKit.percentage || "—"}%): {quantity || "0"} qty ={" "}
+            {percentage || "0"}%
+          </span>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-          <div className="md:col-span-4 space-y-1" ref={pickerRef}>
-            <label className={labelClass}>Search individual product</label>
-            <div className="relative">
-              <div className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3">
-                <Search className="h-4 w-4 text-slate-400" />
-              </div>
-              <input
-                type="text"
-                className={`${inputClass} pl-9 pr-9`}
-                placeholder="Search by name, generic, HSN code…"
-                value={productSearch}
-                onChange={(e) => {
-                  setProductSearch(e.target.value);
-                  setSelectedProduct(null);
-                  setPickerOpen(true);
-                }}
-                onFocus={() => setPickerOpen(true)}
-                disabled={busy}
-                autoComplete="off"
-              />
-              {(productSearch || selectedProduct) && (
-                <button
-                  type="button"
-                  className="absolute inset-y-0 right-0 flex items-center pr-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
-                  onClick={clearSelectedProduct}
-                  aria-label="Clear product"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              )}
-
-              {showPickerResults && (
-                <div className="absolute left-0 right-0 z-50 mt-1 max-h-64 overflow-y-auto rounded-lg border border-slate-200 bg-white py-1 shadow-lg dark:border-white/15 dark:bg-slate-950">
-                  {isCatalogError ? (
-                    <div className="px-3 py-2.5 text-xs text-rose-600 dark:text-rose-400">
-                      Failed to load products. Try again.
-                    </div>
-                  ) : isCatalogFetching ? (
-                    <div className="px-3 py-2.5 text-xs text-slate-500">
-                      Searching individual products…
-                    </div>
-                  ) : individualOptions.length === 0 ? (
-                    <div className="px-3 py-2.5 text-xs text-slate-500">
-                      {debouncedProductSearch
-                        ? `No individual products match “${debouncedProductSearch}”`
-                        : "No available individual products"}
-                    </div>
-                  ) : (
-                    individualOptions.map((p) => {
-                      const id = productId(p);
-                      const isSelected = id === selectedIndividualId;
-                      return (
-                        <button
-                          key={id}
-                          type="button"
-                          onClick={() => handleSelectProduct(p)}
-                          className={`flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left text-xs transition hover:bg-violet-50 dark:hover:bg-violet-500/10 border-b border-slate-100 last:border-0 dark:border-white/5 ${
-                            isSelected
-                              ? "bg-violet-50 dark:bg-violet-500/10"
-                              : ""
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <div className="font-semibold text-slate-900 dark:text-slate-100 truncate">
-                              {p.product_name || id}
-                            </div>
-                            <div className="mt-0.5 flex flex-wrap gap-x-2 text-2xs text-slate-500 dark:text-slate-400">
-                              {p.hsn_code ? (
-                                <span className="font-mono uppercase">
-                                  HSN: {p.hsn_code}
-                                </span>
-                              ) : null}
-                              {p.generic_name ? (
-                                <span className="truncate">
-                                  {p.generic_name}
-                                </span>
-                              ) : null}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-2 shrink-0">
-                            {Number.isFinite(Number(p.base_price)) ? (
-                              <span className="font-mono text-slate-500">
-                                ₹{Number(p.base_price).toFixed(2)}
-                              </span>
-                            ) : null}
-                            {isSelected ? (
-                              <Check className="h-3.5 w-3.5 text-violet-600 dark:text-violet-400" />
-                            ) : null}
-                          </div>
-                        </button>
-                      );
-                    })
-                  )}
-                </div>
-              )}
-            </div>
-            {selectedProduct ? (
-              <p className="text-2xs text-violet-700 dark:text-violet-300">
-                Selected:{" "}
-                <span className="font-semibold">
-                  {formatProductOption(selectedProduct)}
-                </span>
-              </p>
-            ) : (
-              <p className="text-2xs text-slate-500 dark:text-slate-400">
-                Type to search active individual products (already mapped items are hidden).
-              </p>
-            )}
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-start">
+          <div className="md:col-span-4">
+            <KitIndividualProductPicker
+              excludedIds={mappedIdSet}
+              selectedProduct={activeSelectedProduct}
+              onSelect={setSelectedProduct}
+              disabled={busy}
+              skipQuery={!kitId}
+            />
           </div>
 
           <div className="md:col-span-2 space-y-1">
@@ -517,22 +451,20 @@ export function ProductKitItemsMapping({ kitId }: ProductKitItemsMappingProps) {
               step="any"
               className={inputClass}
               value={percentage}
-              onChange={(e) => setPercentage(e.target.value)}
+              onChange={(e) => handleAddPercentageChange(e.target.value)}
               disabled={busy}
             />
           </div>
           <div className="md:col-span-2 space-y-1">
-            <label className={labelClass}>
-              Quantity <span className="font-normal text-slate-400">(optional)</span>
-            </label>
+            <label className={labelClass}>Quantity</label>
             <input
               type="number"
               min={0}
               step="any"
               className={inputClass}
-              placeholder="—"
+              placeholder="0"
               value={quantity}
-              onChange={(e) => setQuantity(e.target.value)}
+              onChange={(e) => handleAddQuantityChange(e.target.value)}
               disabled={busy}
             />
           </div>
@@ -654,15 +586,22 @@ export function ProductKitItemsMapping({ kitId }: ProductKitItemsMappingProps) {
                             step="any"
                             className={`${inputClass} max-w-[7rem]`}
                             value={draft.percentage}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              const nextQty =
+                                raw.trim() === ""
+                                  ? ""
+                                  : Number.isFinite(Number(raw)) && Number(raw) >= 0
+                                    ? computeQtyFromPercentage(raw, headKit)
+                                    : draft.quantity;
                               setLineDrafts((prev) => ({
                                 ...prev,
                                 [lineId]: {
-                                  ...draft,
-                                  percentage: e.target.value,
+                                  percentage: raw,
+                                  quantity: nextQty,
                                 },
-                              }))
-                            }
+                              }));
+                            }}
                             disabled={busy || !lineId}
                           />
                         </td>
@@ -672,17 +611,24 @@ export function ProductKitItemsMapping({ kitId }: ProductKitItemsMappingProps) {
                             min={0}
                             step="any"
                             className={`${inputClass} max-w-[6rem]`}
-                            placeholder="—"
+                            placeholder="0"
                             value={draft.quantity}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              const nextPct =
+                                raw.trim() === ""
+                                  ? ""
+                                  : Number.isFinite(Number(raw)) && Number(raw) >= 0
+                                    ? computePercentageFromQty(raw, headKit)
+                                    : draft.percentage;
                               setLineDrafts((prev) => ({
                                 ...prev,
                                 [lineId]: {
-                                  ...draft,
-                                  quantity: e.target.value,
+                                  percentage: nextPct,
+                                  quantity: raw,
                                 },
-                              }))
-                            }
+                              }));
+                            }}
                             disabled={busy || !lineId}
                           />
                         </td>

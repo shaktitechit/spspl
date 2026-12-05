@@ -853,6 +853,8 @@ function registerModels() {
       taxable_amount: { type: Number, default: 0 },
       gst_amount: { type: Number, default: 0 },
       total_amount: { type: Number, default: 0 },
+      kit_parent_product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', default: null },
+      manual_price_override: { type: Boolean, default: false },
       remarks: String,
     },
     { _id: true, timestamps: true, strict: false }

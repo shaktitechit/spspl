@@ -48,7 +48,8 @@ const DEFAULT_VALIDATION_CONFIG = Object.freeze({
 
 const KEY_REGEX = /^lm_(live|test)_[a-f0-9]{8}_[a-f0-9]{48}$/;
 
-const REDIS_KEY_PREFIX = 'lm:extapi';
+const { PREFIX } = require('../../services/cache.service');
+const REDIS_KEY_PREFIX = `${PREFIX}:extapi`;
 
 const SENSITIVE_HEADERS = Object.freeze([
   'x-api-key',

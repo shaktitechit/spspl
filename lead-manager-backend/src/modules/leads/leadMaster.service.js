@@ -16,7 +16,7 @@ const {
  * -------------------------------------------------- */
 
 async function listSources() {
-  return await cacheService.getOrSet('lm:masters:sources', async () => {
+  return await cacheService.getOrSet(`${cacheService.PREFIX}:masters:sources`, async () => {
     const { LeadSource } = getModels();
     const rows = await LeadSource.find({ deletedAt: null }).sort({ is_system: -1, name: 1 }).lean();
     return rows.map(toPlain);
@@ -46,7 +46,7 @@ async function createSource(body, user) {
     updated_by: user._id,
   });
 
-  await cacheService.del('lm:masters:sources');
+  await cacheService.del(`${cacheService.PREFIX}:masters:sources`);
   return toPlain(doc.toObject());
 }
 
@@ -71,7 +71,7 @@ async function updateSource(id, body, user) {
   doc.updated_by = user._id;
 
   await doc.save();
-  await cacheService.del('lm:masters:sources');
+  await cacheService.del(`${cacheService.PREFIX}:masters:sources`);
   return toPlain(doc.toObject());
 }
 
@@ -80,7 +80,7 @@ async function deleteSource(id, user) {
   const doc = await softDeleteActiveById(LeadSource, id, {
     notFoundMessage: 'Lead source not found',
   });
-  await cacheService.del('lm:masters:sources');
+  await cacheService.del(`${cacheService.PREFIX}:masters:sources`);
   return toPlain(doc.toObject());
 }
 
@@ -89,7 +89,7 @@ async function deleteSource(id, user) {
  * -------------------------------------------------- */
 
 async function listLostReasons() {
-  return await cacheService.getOrSet('lm:masters:lost_reasons', async () => {
+  return await cacheService.getOrSet(`${cacheService.PREFIX}:masters:lost_reasons`, async () => {
     const { LeadLostReason } = getModels();
     const rows = await LeadLostReason.find({ deletedAt: null }).sort({ is_system: -1, name: 1 }).lean();
     return rows.map(toPlain);
@@ -119,7 +119,7 @@ async function createLostReason(body, user) {
     updated_by: user._id,
   });
 
-  await cacheService.del('lm:masters:lost_reasons');
+  await cacheService.del(`${cacheService.PREFIX}:masters:lost_reasons`);
   return toPlain(doc.toObject());
 }
 
@@ -144,7 +144,7 @@ async function updateLostReason(id, body, user) {
   doc.updated_by = user._id;
 
   await doc.save();
-  await cacheService.del('lm:masters:lost_reasons');
+  await cacheService.del(`${cacheService.PREFIX}:masters:lost_reasons`);
   return toPlain(doc.toObject());
 }
 
@@ -153,7 +153,7 @@ async function deleteLostReason(id, user) {
   const doc = await softDeleteActiveById(LeadLostReason, id, {
     notFoundMessage: 'Lost reason not found',
   });
-  await cacheService.del('lm:masters:lost_reasons');
+  await cacheService.del(`${cacheService.PREFIX}:masters:lost_reasons`);
   return toPlain(doc.toObject());
 }
 
@@ -196,7 +196,7 @@ async function ensureDefaultDepartments() {
 }
 
 async function listDepartments() {
-  return await cacheService.getOrSet('lm:masters:departments', async () => {
+  return await cacheService.getOrSet(`${cacheService.PREFIX}:masters:departments`, async () => {
     const { LeadDepartment } = getModels();
     await ensureDefaultDepartments();
     const rows = await LeadDepartment.find({ deletedAt: null })
@@ -234,7 +234,7 @@ async function createDepartment(body, user) {
     updated_by: user._id,
   });
 
-  await cacheService.del('lm:masters:departments');
+  await cacheService.del(`${cacheService.PREFIX}:masters:departments`);
   return toPlain(doc.toObject());
 }
 
@@ -262,7 +262,7 @@ async function updateDepartment(id, body, user) {
   doc.updated_by = user._id;
 
   await doc.save();
-  await cacheService.del('lm:masters:departments');
+  await cacheService.del(`${cacheService.PREFIX}:masters:departments`);
   return toPlain(doc.toObject());
 }
 
@@ -271,7 +271,7 @@ async function deleteDepartment(id) {
   const doc = await softDeleteActiveById(LeadDepartment, id, {
     notFoundMessage: 'Department not found',
   });
-  await cacheService.del('lm:masters:departments');
+  await cacheService.del(`${cacheService.PREFIX}:masters:departments`);
   return toPlain(doc.toObject());
 }
 
@@ -308,7 +308,7 @@ async function ensureDefaultGstRates() {
 }
 
 async function listGstRates() {
-  return await cacheService.getOrSet('lm:masters:gst_rates', async () => {
+  return await cacheService.getOrSet(`${cacheService.PREFIX}:masters:gst_rates`, async () => {
     const { LeadGstRate } = getModels();
     await ensureDefaultGstRates();
     const rows = await LeadGstRate.find({ deletedAt: null })
@@ -343,7 +343,7 @@ async function createGstRate(body, user) {
     softDeleted.description = description;
     softDeleted.updated_by = user._id;
     await softDeleted.save();
-    await cacheService.del('lm:masters:gst_rates');
+    await cacheService.del(`${cacheService.PREFIX}:masters:gst_rates`);
     return toPlain(softDeleted.toObject());
   }
 
@@ -357,7 +357,7 @@ async function createGstRate(body, user) {
     updated_by: user._id,
   });
 
-  await cacheService.del('lm:masters:gst_rates');
+  await cacheService.del(`${cacheService.PREFIX}:masters:gst_rates`);
   return toPlain(doc.toObject());
 }
 
@@ -383,7 +383,7 @@ async function updateGstRate(id, body, user) {
   doc.updated_by = user._id;
 
   await doc.save();
-  await cacheService.del('lm:masters:gst_rates');
+  await cacheService.del(`${cacheService.PREFIX}:masters:gst_rates`);
   return toPlain(doc.toObject());
 }
 
@@ -392,7 +392,7 @@ async function deleteGstRate(id) {
   const doc = await softDeleteActiveById(LeadGstRate, id, {
     notFoundMessage: 'GST rate not found',
   });
-  await cacheService.del('lm:masters:gst_rates');
+  await cacheService.del(`${cacheService.PREFIX}:masters:gst_rates`);
   return toPlain(doc.toObject());
 }
 

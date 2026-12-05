@@ -30,7 +30,7 @@ async function getVisibleLeadUserIds(user) {
   const uid = String(userId(user) || '');
   if (!uid) return [];
 
-  const cacheKey = `lm:team:visible:${uid}`;
+  const cacheKey = `${cacheService.PREFIX}:team:visible:${uid}`;
   const cached = await cacheService.get(cacheKey);
   if (Array.isArray(cached)) {
     return cached;
@@ -96,7 +96,7 @@ async function getTeamDownlineUserIds(user) {
     return [uid];
   }
 
-  const cacheKey = `lm:team:downline:${uid}`;
+  const cacheKey = `${cacheService.PREFIX}:team:downline:${uid}`;
   const cached = await cacheService.get(cacheKey);
   if (Array.isArray(cached) && cached.length > 0) {
     return cached;

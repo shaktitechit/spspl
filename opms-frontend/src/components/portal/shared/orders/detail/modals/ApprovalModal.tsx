@@ -43,6 +43,10 @@ import {
 import { ConfirmRemoveKitItemModal } from "@/components/portal/shared/products/modals/ConfirmRemoveKitItemModal";
 import { LargeModalPortal } from "@/components/portal/shared/ui/modals/LargeModalPortal";
 import {
+  kitBucketItemQty,
+  resolveHeadPercentage,
+} from "@/components/portal/shared/lib/kitBucketExpand";
+import {
   WorkflowEmailControls,
   type WorkflowEmailOptions,
 } from "@/components/portal/shared/orders/modals/WorkflowEmailControls";
@@ -110,16 +114,6 @@ function pickList(raw: unknown): unknown[] {
     if (Array.isArray(o.data)) return o.data;
   }
   return [];
-}
-
-/** Kit component qty from kit line qty using percentage scale (÷ 100). */
-function kitBucketItemQty(kitQty: number, percentage: number): number {
-  const k = Number(kitQty);
-  const pct = Number(percentage);
-  if (!Number.isFinite(k) || k <= 0 || !Number.isFinite(pct) || pct <= 0) {
-    return 0;
-  }
-  return Math.round((k * pct) / 100);
 }
 
 function kitComponentLabel(ref: unknown): {
@@ -519,6 +513,7 @@ export function ApprovalModal({
         if (!line.product || line.approved_quantity <= 0) continue;
         if (!isKitProduct(line.product)) continue;
         const composition = kitCompositionByProductId.get(line.product);
+        const headPct = resolveHeadPercentage(composition?.head_percentage);
         const comps = (composition?.items ?? []).filter((c) => c.is_active !== false);
         for (const comp of comps) {
           const individualId = idFromRef(comp.individual);
@@ -528,9 +523,9 @@ export function ApprovalModal({
             itemId && bucketPctDrafts[itemId] != null
               ? Number(bucketPctDrafts[itemId])
               : Number(comp.percentage) || 0;
-          const qty = kitBucketItemQty(line.approved_quantity, pct);
+          const qty = kitBucketItemQty(line.approved_quantity, pct, headPct);
           if (qty < 1) continue;
-          const freeQty = kitBucketItemQty(line.free_quantity, pct);
+          const freeQty = kitBucketItemQty(line.free_quantity, pct, headPct);
           const label = kitComponentLabel(comp.individual);
           const existing = orderItems.find((oi) => {
             return (
@@ -1749,10 +1744,14 @@ export function ApprovalModal({
                             itemId && bucketPctDrafts[itemId] != null
                               ? bucketPctDrafts[itemId]
                               : String(comp.percentage ?? 0);
+                          const headPct = resolveHeadPercentage(
+                            kitComposition?.head_percentage,
+                          );
                           const pctNum = Number(pctDraft) || 0;
                           const calculatedQty = kitBucketItemQty(
                             line.approved_quantity,
                             pctNum,
+                            headPct,
                           );
                           const qtyDraft =
                             itemId && bucketQtyDrafts[itemId] != null
@@ -1762,6 +1761,7 @@ export function ApprovalModal({
                           const bucketFreeQty = kitBucketItemQty(
                             line.free_quantity,
                             pctNum,
+                            headPct,
                           );
                           const pctDirty =
                             itemId &&
@@ -1974,6 +1974,9 @@ export function ApprovalModal({
                                               kitBucketItemQty(
                                                 line.approved_quantity,
                                                 Number(bucketAddPct) || 0,
+                                                resolveHeadPercentage(
+                                                  kitComposition?.head_percentage,
+                                                ),
                                               ),
                                             )
                                       }
@@ -1984,7 +1987,12 @@ export function ApprovalModal({
                                         const val = Number(rawVal);
                                         const parentQty = Number(line.approved_quantity) || 0;
                                         if (parentQty > 0 && Number.isFinite(val) && val >= 0) {
-                                          const calcPct = Number(((val / parentQty) * 100).toFixed(2));
+                                          const headPct = resolveHeadPercentage(
+                                            kitComposition?.head_percentage,
+                                          );
+                                          const calcPct = Number(
+                                            ((val / parentQty) * headPct).toFixed(2),
+                                          );
                                           setBucketAddPct(String(calcPct));
                                         }
                                       }}

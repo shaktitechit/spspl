@@ -9,12 +9,23 @@ import {
 import { toast } from "@/lib/toast";
 import {
   useListPartiesQuery,
+  useListProductKitItemsQuery,
   useListProductsQuery,
   usePatchOrderMutation,
   useGetOrderPerformaQuery,
   useUpdateOrderPerformaMutation,
   useCreateAttachmentMutation,
 } from "@/store/api";
+import {
+  buildKitCompositionMap,
+  buildProductTypeMap,
+  expandKitBucketLines,
+  hasKitParent,
+  isKitProductId,
+  toOrderItemBucketPayload,
+} from "@/components/portal/shared/lib/kitBucketExpand";
+import { KitBucketPreviewCard } from "@/components/portal/shared/orders/components/KitBucketPreviewSubRow";
+import { ProductDetailModal } from "@/components/portal/shared/products/modals/ProductDetailModal";
 import {
   PerformaInvoiceFields,
   type PerformaFormValues,
@@ -108,8 +119,11 @@ function isLikelyObjectId(s: string): boolean {
 
 function linesFromDetail(raw: unknown): LineRow[] {
   const items = Array.isArray(raw) ? raw : [];
-  if (items.length === 0) return [newLine()];
-  return items.map((item, idx) => {
+  const editable = items.filter(
+    (item) => !hasKitParent((item as Record<string, unknown>).kit_parent_product),
+  );
+  if (editable.length === 0) return [newLine()];
+  return editable.map((item, idx) => {
     const l = item as Record<string, unknown>;
     const prod = l.product;
     const productId =
@@ -364,11 +378,24 @@ export default function EditOrderModal({
 
   const partiesQ = useListPartiesQuery({ status: "active" }, { skip: !isOpen });
   const productsQ = useListProductsQuery({}, { skip: !isOpen });
+  const kitItemsQ = useListProductKitItemsQuery(
+    { paginate: "false" },
+    { skip: !isOpen },
+  );
 
   const [patchOrder, { isLoading: isPatching }] = usePatchOrderMutation();
 
   const parties = useMemo(() => pickList(partiesQ.data), [partiesQ.data]);
   const products = useMemo(() => pickList(productsQ.data), [productsQ.data]);
+  const kitCompositionByProductId = useMemo(
+    () => buildKitCompositionMap(kitItemsQ.data),
+    [kitItemsQ.data],
+  );
+  const productTypeById = useMemo(
+    () => buildProductTypeMap(products),
+    [products],
+  );
+  const [configureKitId, setConfigureKitId] = useState<string | null>(null);
 
   const selectedParty = useMemo(() => {
     return parties.find((p: Record<string, unknown>) => String(p._id ?? p.id ?? "") === String(partyId));
@@ -489,11 +516,31 @@ export default function EditOrderModal({
       e?.preventDefault();
       if (!orderId) return;
       if (!validateForm()) return;
+      const commercialItems = buildPatchItems(lines);
+      const kitBuckets = expandKitBucketLines(
+        commercialItems.map((l) => ({
+          product: String(l.product ?? ""),
+          product_name: String(l.product_name ?? ""),
+          ordered_quantity: Number(l.ordered_quantity ?? 0),
+          free_quantity: Number(l.free_quantity ?? 0),
+        })),
+        kitCompositionByProductId,
+        {
+          orderItems: Array.isArray(detail?.order_items)
+            ? (detail.order_items as Record<string, unknown>[])
+            : [],
+          productTypeById,
+        },
+      );
+      const orderItemsWithKits = [
+        ...commercialItems,
+        ...kitBuckets.map((b) => toOrderItemBucketPayload(b)),
+      ];
       const patch = itemsOnly
-        ? { order_items: buildPatchItems(lines), performa: performaValues }
+        ? { order_items: orderItemsWithKits, performa: performaValues }
         : {
             party: partyId,
-            order_items: buildPatchItems(lines),
+            order_items: orderItemsWithKits,
             discount_amount: 0,
             priority,
             remarks: remarks.trim() || "",
@@ -651,6 +698,9 @@ export default function EditOrderModal({
       updateOrderPerforma,
       modalFiles,
       createAttachment,
+      detail,
+      kitCompositionByProductId,
+      productTypeById,
     ]
   );
 
@@ -869,6 +919,11 @@ export default function EditOrderModal({
               </div>
               <div className="space-y-3">
                 {lines.map((row) => {
+                  const rowIsKit = isKitProductId(
+                    row.productId,
+                    kitCompositionByProductId,
+                    productTypeById,
+                  );
                   return (
                     <div
                       key={row.key}
@@ -891,7 +946,11 @@ export default function EditOrderModal({
                                   (p as { id?: unknown }).id ??
                                   ""
                               );
-                              const plab = `${(p as { product_name?: string }).product_name ?? id}${(p as { sku?: string }).sku ? ` · ${(p as { sku: string }).sku}` : ""}`;
+                              const isKitOpt =
+                                String(
+                                  (p as { product_type?: string }).product_type || "",
+                                ).toLowerCase() === "kit";
+                              const plab = `${(p as { product_name?: string }).product_name ?? id}${(p as { sku?: string }).sku ? ` · ${(p as { sku: string }).sku}` : ""}${isKitOpt ? " · [Kit]" : ""}`;
                               return (
                                 <option key={id || plab} value={id}>
                                   {plab}
@@ -1056,6 +1115,16 @@ export default function EditOrderModal({
                           </div>
                         </div>
                       </div>
+
+                      {rowIsKit && (
+                        <KitBucketPreviewCard
+                          kitProductId={row.productId}
+                          quantity={row.quantity}
+                          freeQuantity={row.free_qty}
+                          compositionByKitId={kitCompositionByProductId}
+                          onConfigureKit={(kitId) => setConfigureKitId(kitId)}
+                        />
+                      )}
                     </div>
                   );
                 })}
@@ -1169,6 +1238,13 @@ export default function EditOrderModal({
         </div>
       </div>
     </div>
+
+    <ProductDetailModal
+      open={Boolean(configureKitId)}
+      productId={configureKitId}
+      initialTab="kit_items"
+      onClose={() => setConfigureKitId(null)}
+    />
     </LargeModalPortal>
   );
 }

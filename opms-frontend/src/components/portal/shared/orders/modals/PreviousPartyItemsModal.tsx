@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { History, Search, X } from "lucide-react";
 
 import { LargeModalPortal } from "@/components/portal/shared/ui/modals/LargeModalPortal";
+import { hasKitParent } from "@/components/portal/shared/lib/kitBucketExpand";
 import { useLazyListOrdersQuery } from "@/store/api";
 
 type Entity = Record<string, unknown>;
@@ -116,6 +117,7 @@ function aggregatePreviousItems(orders: Entity[]): PreviousPartyOrderItem[] {
       ? (order.order_items as Entity[])
       : [];
     for (const item of items) {
+      if (hasKitParent(item.kit_parent_product)) continue;
       const mapped = mapOrderItem(item, order);
       if (!mapped) continue;
       const existing = byKey.get(mapped.key);

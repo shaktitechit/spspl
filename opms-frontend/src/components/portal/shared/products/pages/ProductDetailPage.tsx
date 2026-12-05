@@ -445,7 +445,9 @@ export default function ProductDetailPage({ id, portalHome }: ProductDetailPageP
           </div>
         )}
 
-        {isKit && tab === "items" && <ProductKitItemsMapping kitId={id} />}
+        {isKit && tab === "items" && (
+          <ProductKitItemsMapping kitId={id} headKitName={p.product_name} />
+        )}
         {tab === "orders" && (
           <ProductOrdersTab productId={id} portalHome={portalHome} />
         )}

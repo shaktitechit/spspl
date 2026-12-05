@@ -70,11 +70,28 @@ function assertItemsArray(items, { allowEmpty = true } = {}) {
   });
 }
 
+function assertHeadFields(body) {
+  if (body.head_quantity !== undefined && body.head_quantity !== null && body.head_quantity !== '') {
+    const hq = Number(body.head_quantity);
+    if (!Number.isFinite(hq) || hq <= 0) {
+      throw new ApiError(400, 'head_quantity must be a positive number');
+    }
+  }
+  if (body.head_percentage !== undefined && body.head_percentage !== null && body.head_percentage !== '') {
+    const hp = Number(body.head_percentage);
+    if (!Number.isFinite(hp) || hp <= 0 || hp > 1000) {
+      throw new ApiError(400, 'head_percentage must be a positive number up to 1000');
+    }
+  }
+}
+
 function assertCreate(body) {
   if (!body || typeof body !== 'object') throw new ApiError(400, 'JSON body required');
 
   if (!body.kit) throw new ApiError(400, 'kit (ObjectId) is required');
   if (!isObjectId(body.kit)) throw new ApiError(400, 'Invalid kit ObjectId');
+
+  assertHeadFields(body);
 
   if (body.items !== undefined) {
     assertItemsArray(body.items, { allowEmpty: true });
@@ -88,6 +105,8 @@ function assertUpdate(body) {
   if (body.kit !== undefined) {
     throw new ApiError(400, 'kit cannot be changed; create a new kit composition instead');
   }
+
+  assertHeadFields(body);
 
   if (body.items !== undefined) {
     assertItemsArray(body.items, { allowEmpty: true });
@@ -123,6 +142,7 @@ function assertUpdateItem(body) {
 module.exports = {
   assertCreate,
   assertUpdate,
+  assertHeadFields,
   assertAddItem,
   assertUpdateItem,
   assertItemsArray,

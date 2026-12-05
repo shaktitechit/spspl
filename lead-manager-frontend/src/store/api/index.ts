@@ -9,6 +9,7 @@ export * from "./slices/catalogsApi";
 export * from "./slices/partiesApi";
 export * from "./slices/partyProductsApi";
 export * from "./slices/productsApi";
+export * from "./slices/productKitItemsApi";
 export * from "./slices/usersApi";
 export * from "./slices/companyInfoApi";
 export * from "./slices/attachmentsApi";

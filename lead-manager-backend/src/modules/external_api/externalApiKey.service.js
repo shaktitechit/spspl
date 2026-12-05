@@ -145,7 +145,7 @@ async function resolveOrCreateLeadSource(sourceName, sourceCode, actorId = null)
         created_by: actorId || undefined,
         updated_by: actorId || undefined,
       });
-      await cacheService.del('lm:masters:sources');
+      await cacheService.del(`${cacheService.PREFIX}:masters:sources`);
     } catch (err) {
       if (err.code === 11000) {
         source = await LeadSource.findOne({

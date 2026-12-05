@@ -28,10 +28,16 @@ import { LargeModalPortal } from "@/components/portal/shared/LargeModalPortal";
 import { ModalOverlay } from "@/components/portal/shared/ModalOverlay";
 import {
   useListLeadsQuery,
+  useListProductKitItemsQuery,
   type LeadRecord,
   type LeadSalesPerformance,
   type LeadStatus,
 } from "@/store/api";
+import {
+  buildKitCompositionMap,
+  idFromRef,
+  isKitProductId,
+} from "@/components/portal/shared/lib/kitBucketExpand";
 import { useAppSelector } from "@/store/hooks";
 import {
   formatLeadDate,
@@ -94,6 +100,14 @@ export function ExecutiveLeadDetailsModal({
       paginate: "false",
     },
     { skip: !open || !executive?.user_id }
+  );
+  const { data: kitItemsData } = useListProductKitItemsQuery(
+    { paginate: "false" },
+    { skip: !open },
+  );
+  const kitCompositionByProductId = useMemo(
+    () => buildKitCompositionMap(kitItemsData),
+    [kitItemsData],
   );
 
   const rawLeads: LeadRecord[] = useMemo(() => {
@@ -682,20 +696,35 @@ export function ExecutiveLeadDetailsModal({
                             <span className="text-[11px] font-bold text-slate-500 mr-1 flex items-center gap-1">
                               <Package className="h-3 w-3 text-blue-500" /> Products Demanded:
                             </span>
-                            {lead.products.map((p, pIdx) => (
-                              <span
-                                key={pIdx}
-                                className="inline-flex items-center gap-1 rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-semibold text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700"
-                              >
-                                <span>{p.product_name}</span>
-                                <span className="text-emerald-600 dark:text-emerald-400 font-bold">
-                                  - {p.quantity} {p.unit || "pcs"}
-                                  {showPricing && leadLineValue(p) > 0
-                                    ? ` · ${formatCurrencyINR(leadLineValue(p))}`
-                                    : ""}
+                            {lead.products.map((p, pIdx) => {
+                              const prodId = idFromRef(p.product);
+                              const prodType =
+                                typeof p.product === "object" && p.product !== null
+                                  ? String((p.product as { product_type?: unknown }).product_type || "").toLowerCase()
+                                  : "";
+                              const isKit =
+                                prodType === "kit" ||
+                                isKitProductId(prodId, kitCompositionByProductId);
+                              return (
+                                <span
+                                  key={pIdx}
+                                  className="inline-flex items-center gap-1 rounded-md bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-semibold text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700"
+                                >
+                                  <span>{p.product_name}</span>
+                                  {isKit && (
+                                    <span className="rounded bg-violet-100 px-1 py-0.2 text-[9px] font-bold text-violet-700 dark:bg-violet-500/20 dark:text-violet-300">
+                                      KIT
+                                    </span>
+                                  )}
+                                  <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                                    - {p.quantity} {p.unit || "pcs"}
+                                    {showPricing && leadLineValue(p) > 0
+                                      ? ` · ${formatCurrencyINR(leadLineValue(p))}`
+                                      : ""}
+                                  </span>
                                 </span>
-                              </span>
-                            ))}
+                              );
+                            })}
                           </div>
                         )}
 

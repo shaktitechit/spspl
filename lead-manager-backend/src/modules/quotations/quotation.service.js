@@ -420,7 +420,7 @@ function getDefaultTermsAndConditions(company) {
  * Retrieve default quotation terms & conditions directly from CompanyInfo.
  */
 async function getDefaultTerms() {
-  return await cacheService.getOrSet('lm:quot:default_terms', async () => {
+  return await cacheService.getOrSet(`${cacheService.PREFIX}:quot:default_terms`, async () => {
     const { TermsAndConditions, TermsText } = getModels();
 
     // 1. Try fetching from TermsAndConditions & TermsText
@@ -1152,7 +1152,7 @@ async function listAll(query = {}, user) {
 
   const quotations = await cacheService.mgetWithDbFallback(
     ids,
-    'lm:quot:list:',
+    `${cacheService.PREFIX}:quot:list:`,
     async (missingIds) => {
       let missingQuery = LeadQuotation.find({ _id: { $in: missingIds } });
       if (!query.include_revisions) {
@@ -1192,7 +1192,7 @@ async function listByLead(leadId, user) {
     await assertCanAccessLead(lead, user, 'view quotations for');
   }
 
-  const cacheKey = `lm:quot:by_lead:${lead._id}`;
+  const cacheKey = `${cacheService.PREFIX}:quot:by_lead:${lead._id}`;
   const cached = await cacheService.get(cacheKey);
   if (cached) {
     return cached;
@@ -1533,7 +1533,7 @@ async function refreshCatalogUrls(catalogs) {
 }
 
 async function getById(id, user) {
-  const cacheKey = `lm:quot:detail:${id}`;
+  const cacheKey = `${cacheService.PREFIX}:quot:detail:${id}`;
   const cached = await cacheService.get(cacheKey);
   if (cached) {
     await assertQuotationVisible(id, user);
@@ -2592,7 +2592,7 @@ async function reviseQuotation(quotationId, user) {
 async function getDashboardStats(query = {}, user) {
   const crypto = require('crypto');
   const hash = crypto.createHash('md5').update(JSON.stringify({ query, uid: user?._id || 'all' })).digest('hex');
-  const cacheKey = `lm:reports:quot:dashboard:${hash}`;
+  const cacheKey = `${cacheService.PREFIX}:reports:quot:dashboard:${hash}`;
   const cached = await cacheService.get(cacheKey);
   if (cached) return cached;
 
@@ -2851,10 +2851,15 @@ async function convert(id, body = {}, user) {
 
   if (sourceItems.length > 0) {
     for (const prodItem of sourceItems) {
+      const kitParentProduct =
+        prodItem.kit_parent_product && mongoose.Types.ObjectId.isValid(prodItem.kit_parent_product)
+          ? prodItem.kit_parent_product
+          : undefined;
+      const isKitBucket = Boolean(kitParentProduct);
       let pName = prodItem.product_name || 'Product';
-      const rateType = prodItem.applied_rate_type || 'SR';
+      const rateType = isKitBucket ? 'MANUAL' : (prodItem.applied_rate_type || 'SR');
       let unitPrice = 0;
-      let gstPct = 18;
+      let gstPct = isKitBucket ? 0 : 18;
       const qty = Number(prodItem.quantity || prodItem.ordered_quantity || 1);
 
       let productId = prodItem.product || prodItem.productId;
@@ -2873,18 +2878,20 @@ async function convert(id, body = {}, user) {
       if (pDoc) {
         productId = pDoc._id;
         pName = prodItem.product_name || pDoc.product_name || pName;
-        if (rateType === 'SR') {
-          unitPrice = Number(pDoc.base_price || 0);
-        } else if (rateType === 'SRA') {
-          unitPrice = Number(pDoc.minimum_sale_rate || pDoc.base_price || 0);
-        } else if (rateType === 'CR') {
-          unitPrice = Number(pDoc.mrp || pDoc.base_price || 0);
-        } else {
-          unitPrice = Number(pDoc.base_price || 0);
-        }
+        if (!isKitBucket) {
+          if (rateType === 'SR') {
+            unitPrice = Number(pDoc.base_price || 0);
+          } else if (rateType === 'SRA') {
+            unitPrice = Number(pDoc.minimum_sale_rate || pDoc.base_price || 0);
+          } else if (rateType === 'CR') {
+            unitPrice = Number(pDoc.mrp || pDoc.base_price || 0);
+          } else {
+            unitPrice = Number(pDoc.base_price || 0);
+          }
 
-        if (pDoc.gst_percent !== undefined) {
-          gstPct = Number(pDoc.gst_percent);
+          if (pDoc.gst_percent !== undefined) {
+            gstPct = Number(pDoc.gst_percent);
+          }
         }
       }
 
@@ -2954,7 +2961,8 @@ async function convert(id, body = {}, user) {
         pricing_reference: prodItem.pricing_reference || undefined,
         pricing_validity_start: prodItem.pricing_validity_start ? new Date(prodItem.pricing_validity_start) : undefined,
         pricing_validity_end: prodItem.pricing_validity_end ? new Date(prodItem.pricing_validity_end) : undefined,
-        manual_price_override: Boolean(prodItem.manual_price_override),
+        manual_price_override: isKitBucket || Boolean(prodItem.manual_price_override),
+        ...(kitParentProduct ? { kit_parent_product: kitParentProduct } : {}),
         approval_required: Boolean(prodItem.approval_required),
         approval_reason: prodItem.approval_reason || undefined,
         discount_percent: discPct,
@@ -3104,8 +3112,9 @@ async function convert(id, body = {}, user) {
         approved_total_amount: Number(line.total_amount || 0),
         applied_rate_type: line.applied_rate_type || 'SR',
         pricing_reference: line.pricing_reference || undefined,
-        manual_price_override: Boolean(line.manual_price_override),
-        rate_mapped: Boolean(line.pricing_reference),
+        manual_price_override: Boolean(line.manual_price_override || line.kit_parent_product),
+        rate_mapped: Boolean(line.pricing_reference || line.kit_parent_product),
+        ...(line.kit_parent_product ? { kit_parent_product: line.kit_parent_product, approval_status: 'fully_approved' } : {}),
         discount_percent: Number(line.discount_percent || 0),
         discount_amount: Number(line.discount_amount || 0),
         gst_percent: Number(line.gst_percent || 0),

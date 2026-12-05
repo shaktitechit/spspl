@@ -35,6 +35,7 @@ import {
   Eye,
   Printer,
   MapPin,
+  Pencil,
 } from "lucide-react";
 import {
   useCreateLeadQuotationMutation,
@@ -42,6 +43,7 @@ import {
   useGetLeadQuotationQuery,
   useGetLeadQuery,
   useListTermsAndConditionsQuery,
+  useListProductKitItemsQuery,
   useListProductsQuery,
   useListPartiesQuery,
   useCreatePartyMutation,
@@ -104,6 +106,12 @@ import { isAdmin, isManager, readSessionFromStorage } from "@/utils/authStorage"
 import { useLeadManagerTeamScope } from "@/hooks/useLeadManagerTeamScope";
 import { PartyDetailModal } from "@/components/portal/shared/parties/modals/PartyDetailModal";
 import { ProductDetailModal } from "@/components/portal/shared/products/modals/ProductDetailModal";
+import {
+  buildKitCompositionMap,
+  buildProductTypeMap,
+  isKitProductId,
+} from "@/components/portal/shared/lib/kitBucketExpand";
+import { KitBucketPreviewCard } from "@/components/portal/shared/orders/components/KitBucketPreviewSubRow";
 import PartyCountryDetailModal from "@/components/portal/shared/parties/modals/PartyCountryDetailModal";
 import PartyStateDetailModal from "@/components/portal/shared/parties/modals/PartyStateDetailModal";
 import PartyDistrictDetailModal from "@/components/portal/shared/parties/modals/PartyDistrictDetailModal";
@@ -136,6 +144,7 @@ type ItemState = {
 export type CatalogProduct = {
   _id: string;
   product_name: unknown;
+  product_type?: unknown;
   sku?: unknown;
   hsn_code?: unknown;
   base_price?: number;
@@ -284,6 +293,7 @@ function QuickProductSearchAndAdd({
                 const hsnStr = getFieldText(p.hsn_code);
                 const unitStr = getFieldText(p.unit);
                 const groupStr = getFieldText(p.product_group);
+                const isKit = getFieldText(p.product_type).toLowerCase() === "kit";
                 return (
                   <button
                     key={p._id}
@@ -296,6 +306,11 @@ function QuickProductSearchAndAdd({
                         <span className="font-bold text-slate-900 dark:text-white truncate">
                           {prodName}
                         </span>
+                        {isKit && (
+                          <span className="shrink-0 rounded bg-violet-100 px-1.5 py-0.2 text-[10px] font-bold text-violet-700 dark:bg-violet-500/20 dark:text-violet-300">
+                            Kit
+                          </span>
+                        )}
                         {hsnStr && (
                           <span className="rounded bg-slate-100 px-1.5 py-0.2 font-mono text-[10px] text-slate-600 dark:bg-slate-800 dark:text-slate-300">
                             HSN: {hsnStr}
@@ -475,6 +490,7 @@ function ProductRowAutocomplete({
                 const price = p.base_price ?? p.minimum_sale_rate ?? p.mrp ?? 0;
                 const prodName = getFieldText(p.product_name);
                 const hsnStr = getFieldText(p.hsn_code);
+                const isKit = getFieldText(p.product_type).toLowerCase() === "kit";
                 return (
                   <button
                     key={p._id}
@@ -490,9 +506,16 @@ function ProductRowAutocomplete({
                         : "text-slate-700 dark:text-slate-200"
                     }`}
                   >
-                    <span className="truncate pr-2">
-                      {prodName}
-                      {hsnStr && <span className="text-[10px] text-slate-400 ml-1 font-mono">(HSN: {hsnStr})</span>}
+                    <span className="flex min-w-0 items-center gap-1.5 truncate pr-2">
+                      <span className="truncate">
+                        {prodName}
+                        {hsnStr && <span className="text-[10px] text-slate-400 ml-1 font-mono">(HSN: {hsnStr})</span>}
+                      </span>
+                      {isKit && (
+                        <span className="shrink-0 rounded bg-violet-100 px-1.5 py-0.2 text-[9px] font-bold text-violet-700 dark:bg-violet-500/20 dark:text-violet-300">
+                          Kit
+                        </span>
+                      )}
                     </span>
                     <span className="shrink-0 font-semibold text-slate-600 dark:text-slate-300">
                       ₹{price.toLocaleString("en-IN")}
@@ -572,13 +595,16 @@ export function QuotationFormPage({
 
   const { data: linkedLead } = useGetLeadQuery(leadId || "", { skip: !leadId });
 
-  const { data: productsData } = useListProductsQuery({ limit: "500" });
+  const { data: productsData, refetch: refetchProducts } = useListProductsQuery({ paginate: "false" });
+  const { data: kitItemsData } = useListProductKitItemsQuery({ paginate: "false" });
   const [locallyAddedProducts, setLocallyAddedProducts] = useState<CatalogProduct[]>([]);
   const products = useMemo(() => {
     const raw = (
       Array.isArray(productsData)
         ? productsData
-        : (productsData as { items?: unknown[] })?.items || []
+        : (productsData as { items?: unknown[] })?.items ||
+          (productsData as { data?: unknown[] })?.data ||
+          []
     ) as CatalogProduct[];
     if (locallyAddedProducts.length === 0) return raw;
     const seen = new Set<string>();
@@ -592,6 +618,16 @@ export function QuotationFormPage({
     }
     return combined;
   }, [productsData, locallyAddedProducts]);
+
+  const kitCompositionByProductId = useMemo(
+    () => buildKitCompositionMap(kitItemsData),
+    [kitItemsData],
+  );
+  const productTypeById = useMemo(
+    () =>
+      buildProductTypeMap(products as unknown as Record<string, unknown>[]),
+    [products],
+  );
 
   const { data: partiesData } = useListPartiesQuery({ limit: "500" });
   const [locallyAddedParties, setLocallyAddedParties] = useState<PartyItem[]>([]);
@@ -617,6 +653,9 @@ export function QuotationFormPage({
   const [quickProductModalOpen, setQuickProductModalOpen] = useState(false);
   const [quickProductInitialName, setQuickProductInitialName] = useState("");
   const [quickProductTargetRowIdx, setQuickProductTargetRowIdx] = useState<number | null>(null);
+  const [editingProductId, setEditingProductId] = useState<string | null>(null);
+  const [editingProductInitialTab, setEditingProductInitialTab] = useState<"basic" | "commercial" | "kit_items">("basic");
+  const [editingProductRowIdx, setEditingProductRowIdx] = useState<number | null>(null);
   const [countryModalOpen, setCountryModalOpen] = useState(false);
   const [stateModalOpen, setStateModalOpen] = useState(false);
   const [districtModalOpen, setDistrictModalOpen] = useState(false);
@@ -1973,6 +2012,46 @@ export function QuotationFormPage({
     }
     setQuickProductModalOpen(false);
     setQuickProductTargetRowIdx(null);
+  };
+
+  const handleProductUpdated = (updated: Record<string, unknown>) => {
+    const rawProd =
+      updated && typeof updated === "object" && "data" in updated && updated.data && typeof updated.data === "object"
+        ? (updated.data as Record<string, unknown>)
+        : updated;
+    const pId = String(rawProd._id ?? rawProd.id ?? editingProductId ?? "");
+    if (!pId) return;
+    const normalizedProd: CatalogProduct = {
+      ...(rawProd as unknown as CatalogProduct),
+      _id: pId,
+    };
+    setLocallyAddedProducts((prev) => [
+      normalizedProd,
+      ...prev.filter((p) => String(p._id) !== pId),
+    ]);
+    void refetchProducts();
+
+    const prodName = getFieldText(normalizedProd.product_name);
+    const prodHsn = getFieldText(normalizedProd.hsn_code);
+    const prodUnit = getFieldText(normalizedProd.unit);
+    setItems((prev) =>
+      prev.map((row, idx) => {
+        if (String(row.product || "") !== pId && idx !== editingProductRowIdx) {
+          return row;
+        }
+        return {
+          ...row,
+          product: pId,
+          product_name: prodName || row.product_name,
+          hsn_code: prodHsn || row.hsn_code,
+          unit: prodUnit || row.unit,
+          mrp: normalizedProd.mrp != null ? Number(normalizedProd.mrp) : row.mrp,
+        };
+      }),
+    );
+    setEditingProductId(null);
+    setEditingProductRowIdx(null);
+    setEditingProductInitialTab("basic");
   };
 
   const handleQuickAddProduct = (p: CatalogProduct) => {
@@ -3420,6 +3499,12 @@ export function QuotationFormPage({
                   (it.product && String(p._id) === String(it.product)) ||
                   getFieldText(p.product_name).trim().toLowerCase() === it.product_name.trim().toLowerCase()
               );
+              const linkedProductId = String(it.product || matchedProduct?._id || "");
+              const rowIsKit = isKitProductId(
+                linkedProductId,
+                kitCompositionByProductId,
+                productTypeById,
+              );
               const resolvedMrp =
                 it.mrp != null && it.mrp > 0
                   ? it.mrp
@@ -3443,17 +3528,39 @@ export function QuotationFormPage({
                   <div className="grid grid-cols-12 gap-2 items-end">
                     {/* Sr & Product Selector */}
                     <div className={`col-span-12 ${prodColClass}`}>
-                      <div className="flex items-center gap-1.5 mb-1 flex-wrap">
-                        <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-white">
-                          {idx + 1}
-                        </span>
-                        <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
-                          Product Description <span className="text-rose-500">*</span>
-                        </label>
-                        {showMrp && resolvedMrp != null && resolvedMrp > 0 && (
-                          <span className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400">
-                            MRP: ₹{formatCurrencyINR(resolvedMrp)}
+                      <div className="flex items-center justify-between gap-1.5 mb-1 flex-wrap">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-primary text-[10px] font-bold text-white">
+                            {idx + 1}
                           </span>
+                          <label className="text-[11px] font-bold text-slate-700 dark:text-slate-300">
+                            Product Description <span className="text-rose-500">*</span>
+                          </label>
+                          {rowIsKit && (
+                            <span className="rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold text-violet-700 dark:bg-violet-500/20 dark:text-violet-300">
+                              Kit Product
+                            </span>
+                          )}
+                          {showMrp && resolvedMrp != null && resolvedMrp > 0 && (
+                            <span className="text-[10px] font-bold text-indigo-600 dark:text-indigo-400">
+                              MRP: ₹{formatCurrencyINR(resolvedMrp)}
+                            </span>
+                          )}
+                        </div>
+                        {linkedProductId && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingProductInitialTab("basic");
+                              setEditingProductId(linkedProductId);
+                              setEditingProductRowIdx(idx);
+                            }}
+                            title="Update Product in Master"
+                            className="inline-flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-900/50 dark:bg-indigo-950/40 dark:text-indigo-300 cursor-pointer"
+                          >
+                            <Pencil className="h-2.5 w-2.5" />
+                            Update Product
+                          </button>
                         )}
                       </div>
 
@@ -3805,6 +3912,21 @@ export function QuotationFormPage({
                       </span>
                     </div>
                   </div>
+                  {rowIsKit && linkedProductId && (
+                    <div className="mt-2.5">
+                      <KitBucketPreviewCard
+                        kitProductId={linkedProductId}
+                        quantity={Number(it.quantity) || 1}
+                        compositionByKitId={kitCompositionByProductId}
+                        headerLabel="Kit bucket items"
+                        onConfigureKit={(kitId) => {
+                          setEditingProductInitialTab("kit_items");
+                          setEditingProductId(kitId);
+                          setEditingProductRowIdx(idx);
+                        }}
+                      />
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -4639,6 +4761,20 @@ export function QuotationFormPage({
           setQuickProductModalOpen(false);
           setQuickProductInitialName("");
           setQuickProductTargetRowIdx(null);
+        }}
+      />
+
+      {/* Update / Configure Kit Product Modal */}
+      <ProductDetailModal
+        productId={editingProductId}
+        create={false}
+        open={Boolean(editingProductId)}
+        initialTab={editingProductInitialTab}
+        onSuccess={handleProductUpdated}
+        onClose={() => {
+          setEditingProductId(null);
+          setEditingProductRowIdx(null);
+          setEditingProductInitialTab("basic");
         }}
       />
 

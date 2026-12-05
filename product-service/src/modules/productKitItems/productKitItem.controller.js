@@ -29,6 +29,7 @@ exports.create = asyncHandler(async (req, res) => {
 
 exports.upsertByKit = asyncHandler(async (req, res) => {
   const body = req.body || {};
+  validation.assertHeadFields(body);
   if (body.items !== undefined) {
     validation.assertItemsArray(body.items, { allowEmpty: true });
   }

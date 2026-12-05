@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useMemo, useEffect, useRef, useCallback } from "react";
+import { Fragment, useState, useMemo, useEffect, useRef, useCallback } from "react";
 import {
   useListPartiesQuery,
+  useListProductKitItemsQuery,
   useListProductsQuery,
   useListUsersQuery,
   useCheckPartyLineRatesQuery,
@@ -65,6 +66,14 @@ import {
   resolveRateDisplayStatus,
 } from "@/components/portal/shared/orders/lib/orderLineRateDisplay";
 import { usePortalSettings } from "@/hooks/usePortalSettings";
+import {
+  buildKitCompositionMap,
+  buildProductTypeMap,
+  expandKitBucketLines,
+  isKitProductId,
+  toOrderItemBucketPayload,
+} from "@/components/portal/shared/lib/kitBucketExpand";
+import { KitBucketPreviewSubRow } from "@/components/portal/shared/orders/components/KitBucketPreviewSubRow";
 
 function formatMoney(v: unknown): string {
   const n = Number(v);
@@ -666,6 +675,7 @@ export function ConvertQuotationModal({
   const currentUser = useAppSelector((s) => s.auth.user);
   const { data: partiesRaw, refetch: refetchParties } = useListPartiesQuery({ paginate: "false" });
   const { data: productsRaw, refetch: refetchProducts } = useListProductsQuery({ paginate: "false" });
+  const kitItemsQ = useListProductKitItemsQuery({ paginate: "false" }, { skip: !open });
   const { data: usersRaw } = useListUsersQuery();
 
   const [convertQuotation, { isLoading: isConverting }] =
@@ -691,6 +701,15 @@ export function ConvertQuotationModal({
     const added = extraProducts.filter((p) => !existingIds.has(String(p._id ?? p.id)));
     return [...added, ...raw];
   }, [productsRaw, extraProducts]);
+
+  const kitCompositionByProductId = useMemo(
+    () => buildKitCompositionMap(kitItemsQ.data),
+    [kitItemsQ.data],
+  );
+  const productTypeById = useMemo(
+    () => buildProductTypeMap(products),
+    [products],
+  );
 
   const salesUsers = useMemo(() => {
     const all = asRecordArray(usersRaw);
@@ -733,6 +752,8 @@ export function ConvertQuotationModal({
   const showPriceColumn = !isSales || canSalesMapVolume || canSalesMapPrice;
   const canEditPrice = !isSales || canSalesMapPrice;
   const showFinancialTotals = !isSales || canSalesMapVolume;
+  const tableColSpan =
+    5 + (showPriceColumn ? 1 : 0) + (showFinancialTotals ? 3 : 0);
 
   const [step, setStep] = useState<1 | 2>(1);
 
@@ -749,6 +770,7 @@ export function ConvertQuotationModal({
     number | null
   >(null);
   const [quickProductInitialName, setQuickProductInitialName] = useState("");
+  const [configureKitId, setConfigureKitId] = useState<string | null>(null);
   const [mapPriceModalTarget, setMapPriceModalTarget] =
     useState<MapOrderLinePriceTarget | null>(null);
   const [mapPriceLineIndex, setMapPriceLineIndex] = useState<number | null>(
@@ -1462,6 +1484,54 @@ export function ConvertQuotationModal({
           ? quotation.lead?._id
           : quotation.lead;
 
+      const commercialOrderItems = validLines.map((l) => {
+        const p = products.find(
+          (x) => String(x._id ?? x.id) === l.productId,
+        );
+        const gross = l.quantity * l.unit_price;
+        const discAmt =
+          l.discount_percent > 0
+            ? (gross * l.discount_percent) / 100
+            : l.discount_amount;
+        return {
+          product: l.productId,
+          product_name:
+            l.product_name || String(p?.product_name ?? p?.name ?? ""),
+          sku: l.sku || String(p?.sku ?? ""),
+          hsn_code: l.hsn_code || String(p?.hsn_code ?? ""),
+          brand: l.brand,
+          manufacturer: l.manufacturer,
+          product_group: l.product_group,
+          unit: l.unit || String(p?.unit ?? "pcs"),
+          quantity: l.quantity,
+          ordered_quantity: l.quantity,
+          free_quantity: l.free_qty || 0,
+          unit_price: l.unit_price,
+          applied_rate_type: l.rate_type,
+          pricing_reference: l.pricing_reference,
+          pricing_validity_start: l.pricing_validity_start,
+          pricing_validity_end: l.pricing_validity_end,
+          manual_price_override: l.manual_price_override,
+          approval_required: l.approval_required,
+          approval_reason: l.approval_reason,
+          discount_percent: l.discount_percent,
+          discount_amount: discAmt,
+          gst_percent: l.gst_percent,
+          remarks: l.remarks,
+        };
+      });
+
+      const kitBuckets = expandKitBucketLines(
+        commercialOrderItems.map((item) => ({
+          product: item.product,
+          product_name: item.product_name,
+          ordered_quantity: item.ordered_quantity,
+          free_quantity: item.free_quantity,
+        })),
+        kitCompositionByProductId,
+        { productTypeById },
+      );
+
       const res = await convertQuotation({
         quotationId: quotation._id,
         leadId: leadId || undefined,
@@ -1479,42 +1549,10 @@ export function ConvertQuotationModal({
             remarks: remarks || undefined,
             assigned_sales_user: assignedSales,
           },
-          order_items: validLines.map((l) => {
-            const p = products.find(
-              (x) => String(x._id ?? x.id) === l.productId,
-            );
-            const gross = l.quantity * l.unit_price;
-            const discAmt =
-              l.discount_percent > 0
-                ? (gross * l.discount_percent) / 100
-                : l.discount_amount;
-            return {
-              product: l.productId,
-              product_name:
-                l.product_name || String(p?.product_name ?? p?.name ?? ""),
-              sku: l.sku || String(p?.sku ?? ""),
-              hsn_code: l.hsn_code || String(p?.hsn_code ?? ""),
-              brand: l.brand,
-              manufacturer: l.manufacturer,
-              product_group: l.product_group,
-              unit: l.unit || String(p?.unit ?? "pcs"),
-              quantity: l.quantity,
-              ordered_quantity: l.quantity,
-              free_quantity: l.free_qty || 0,
-              unit_price: l.unit_price,
-              applied_rate_type: l.rate_type,
-              pricing_reference: l.pricing_reference,
-              pricing_validity_start: l.pricing_validity_start,
-              pricing_validity_end: l.pricing_validity_end,
-              manual_price_override: l.manual_price_override,
-              approval_required: l.approval_required,
-              approval_reason: l.approval_reason,
-              discount_percent: l.discount_percent,
-              discount_amount: discAmt,
-              gst_percent: l.gst_percent,
-              remarks: l.remarks,
-            };
-          }),
+          order_items: [
+            ...commercialOrderItems,
+            ...kitBuckets.map(toOrderItemBucketPayload),
+          ],
           performa: {
             sales_person: performa.sales_person,
             freight_charges: performa.freight_charges,
@@ -2064,10 +2102,15 @@ export function ConvertQuotationModal({
                               rateItem,
                               line.unit_price,
                             );
+                            const rowIsKit = isKitProductId(
+                              line.productId,
+                              kitCompositionByProductId,
+                              productTypeById,
+                            );
 
                             return (
+                              <Fragment key={i}>
                               <tr
-                                key={i}
                                 className="align-top hover:bg-slate-50/50"
                               >
                                 <td className="px-3 py-2.5">
@@ -2087,6 +2130,11 @@ export function ConvertQuotationModal({
                                   />
                                   {line.productId && (
                                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                                      {rowIsKit && (
+                                        <span className="inline-flex items-center rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700">
+                                          Kit Product
+                                        </span>
+                                      )}
                                       <LineRateStatusBadge
                                         status={rateUiState}
                                         rateItem={rateItem}
@@ -2313,6 +2361,17 @@ export function ConvertQuotationModal({
                                   </button>
                                 </td>
                               </tr>
+                              {rowIsKit && (
+                                <KitBucketPreviewSubRow
+                                  colSpan={tableColSpan}
+                                  kitProductId={line.productId}
+                                  quantity={line.quantity}
+                                  freeQuantity={line.free_qty}
+                                  compositionByKitId={kitCompositionByProductId}
+                                  onConfigureKit={(kitId) => setConfigureKitId(kitId)}
+                                />
+                              )}
+                              </Fragment>
                             );
                           })}
                         </tbody>
@@ -2621,6 +2680,15 @@ export function ConvertQuotationModal({
           }}
         />
       )}
+
+      {/* Configure Kit Bucket Items Modal */}
+      <ProductDetailModal
+        open={Boolean(configureKitId)}
+        productId={configureKitId}
+        initialTab="kit_items"
+        overlayClassName="fixed inset-0 z-[120] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]"
+        onClose={() => setConfigureKitId(null)}
+      />
 
       {/* Quick Add Product Modal */}
       {quickAddProductLineIndex !== null && (

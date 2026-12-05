@@ -606,7 +606,7 @@ function cachedReport(reportName, fn, ttlSec = 90) {
       .createHash('md5')
       .update(JSON.stringify({ query, uid: user?._id || 'all' }))
       .digest('hex');
-    const cacheKey = `lm:reports:quot:${reportName}:${hash}`;
+    const cacheKey = `${cacheService.PREFIX}:reports:quot:${reportName}:${hash}`;
     return await cacheService.getOrSet(cacheKey, () => fn(query, user), ttlSec);
   };
 }

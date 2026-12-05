@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import {
   mutationRejectedMessage,
@@ -9,9 +9,13 @@ import {
 import { toast } from "@/lib/toast";
 import {
   useCreateProductMutation,
+  useDeleteProductKitItemMutation,
   useGetProductQuery,
+  useListProductKitItemsQuery,
   usePatchProductMutation,
   useGetProductMetaOptionsQuery,
+  useUpsertProductKitItemByKitMutation,
+  type ProductKitItemRecord,
 } from "@/store/api";
 import { productRefLabel } from "@/lib/productRefLabel";
 import { LargeModalPortal } from "@/components/portal/shared/LargeModalPortal";
@@ -20,7 +24,20 @@ import {
   normalizeRichHtml,
   sanitizeRichHtml,
 } from "@/components/quotations/shared/richText";
-import { Plus } from "lucide-react";
+import { ArrowRight, Link2, Plus } from "lucide-react";
+import {
+  compositionToDraftItems,
+  compositionToHeadKit,
+  DEFAULT_HEAD_KIT,
+  draftItemsKey,
+  draftItemsToWritePayload,
+  headKitKey,
+  KitBucketItemsEditor,
+  validateDraftKitItems,
+  validateHeadKitConfig,
+  type DraftKitBucketItem,
+  type HeadKitConfig,
+} from "../components/KitBucketItemsEditor";
 import ProductGroupDetailModal from "./ProductGroupDetailModal";
 import ProductBrandDetailModal from "./ProductBrandDetailModal";
 import ProductManufacturerDetailModal from "./ProductManufacturerDetailModal";
@@ -31,6 +48,7 @@ export type ProductDetailModalProps = {
   create?: boolean;
   open?: boolean;
   initialName?: string;
+  initialTab?: "basic" | "commercial" | "kit_items";
   /** When creating, load this product's fields into the form (new record on save). */
   duplicateFromId?: string | null;
   onSuccess?: (product: Record<string, unknown>) => void;
@@ -45,6 +63,16 @@ const btnSecondaryClass =
   "rounded-lg border border-slate-200/95 px-3 py-2 text-sm font-medium text-slate-800 transition hover:bg-slate-50 disabled:opacity-50 dark:border-white/15 dark:text-slate-100 dark:hover:bg-white/5";
 
 const PRODUCT_TYPE_OPTIONS = ["individual", "kit"] as const;
+
+function pickKitList(raw: unknown): ProductKitItemRecord[] {
+  if (Array.isArray(raw)) return raw as ProductKitItemRecord[];
+  if (raw && typeof raw === "object") {
+    const o = raw as Record<string, unknown>;
+    if (Array.isArray(o.items)) return o.items as ProductKitItemRecord[];
+    if (Array.isArray(o.data)) return o.data as ProductKitItemRecord[];
+  }
+  return [];
+}
 
 function stringField(v: unknown): string {
   return typeof v === "string" ? v : "";
@@ -152,6 +180,7 @@ export function ProductDetailModal({
   create = false,
   open,
   initialName,
+  initialTab,
   duplicateFromId = null,
   onSuccess,
   onClose,
@@ -170,36 +199,90 @@ export function ProductDetailModal({
   const { data: rawProduct, isFetching } = useGetProductQuery(sourceProductId, {
     skip: !sourceProductId,
   });
+  const { data: kitListRaw, isFetching: isFetchingKitItems } =
+    useListProductKitItemsQuery(
+      { kit: sourceProductId },
+      { skip: !show || !sourceProductId },
+    );
+
+  const existingKitComposition = useMemo(
+    () => pickKitList(kitListRaw)[0] ?? null,
+    [kitListRaw],
+  );
 
   const [createProduct, { isLoading: isCreating }] = useCreateProductMutation();
   const [patchProduct, { isLoading: isPatching }] = usePatchProductMutation();
+  const [upsertKitByKit, { isLoading: isUpsertingKit }] =
+    useUpsertProductKitItemByKitMutation();
+  const [deleteKitComposition, { isLoading: isDeletingKit }] =
+    useDeleteProductKitItemMutation();
   const { data: metaOptions } = useGetProductMetaOptionsQuery(undefined, { skip: !show });
-  const isSaving = isCreating || isPatching;
+  const isSaving = isCreating || isPatching || isUpsertingKit || isDeletingKit;
 
   // Local Form state
   const [form, setForm] = useState<ProductState>(defaultProductState());
-  const [activeTab, setActiveTab] = useState<"basic" | "commercial">("basic");
+  const [activeTab, setActiveTab] = useState<"basic" | "commercial" | "kit_items">("basic");
+  const [draftKitItems, setDraftKitItems] = useState<DraftKitBucketItem[]>([]);
+  const [initialKitKey, setInitialKitKey] = useState<string>("[]");
+  const [headKit, setHeadKit] = useState<HeadKitConfig>(DEFAULT_HEAD_KIT);
+  const [initialHeadKitKey, setInitialHeadKitKey] = useState<string>(() =>
+    headKitKey(DEFAULT_HEAD_KIT),
+  );
+  const [pendingCreatedProduct, setPendingCreatedProduct] = useState<{
+    id: string;
+    record: Record<string, unknown>;
+  } | null>(null);
   const [quickGroupOpen, setQuickGroupOpen] = useState(false);
   const [quickBrandOpen, setQuickBrandOpen] = useState(false);
   const [quickManufacturerOpen, setQuickManufacturerOpen] = useState(false);
   const [quickUnitOpen, setQuickUnitOpen] = useState(false);
   const [editorOverlayOpen, setEditorOverlayOpen] = useState(false);
 
+  // Render-time hydration of kit composition & reset on close (avoids effect setState)
+  const kitHydrationKey = !show
+    ? "closed"
+    : sourceProductId
+      ? isFetchingKitItems
+        ? `loading:${sourceProductId}`
+        : `ready:${sourceProductId}:${isDuplicating ? "dup" : "edit"}`
+      : "create";
+  const [lastKitHydrationKey, setLastKitHydrationKey] = useState("closed");
+  if (kitHydrationKey !== lastKitHydrationKey) {
+    setLastKitHydrationKey(kitHydrationKey);
+    if (kitHydrationKey === "closed") {
+      setDraftKitItems([]);
+      setInitialKitKey("[]");
+      setHeadKit(DEFAULT_HEAD_KIT);
+      setInitialHeadKitKey(headKitKey(DEFAULT_HEAD_KIT));
+      setPendingCreatedProduct(null);
+    } else if (kitHydrationKey.startsWith("ready:")) {
+      const items = compositionToDraftItems(existingKitComposition);
+      const nextHead = compositionToHeadKit(existingKitComposition);
+      setDraftKitItems(items);
+      setInitialKitKey(draftItemsKey(items));
+      setHeadKit(nextHead);
+      setInitialHeadKitKey(headKitKey(nextHead));
+    }
+  }
+
   // Sync details to form state (edit or duplicate-create)
   useEffect(() => {
+    if (!show) return;
     if (rawProduct && typeof rawProduct === "object" && sourceProductId) {
-      setForm(
-        productToFormState(rawProduct as Record<string, unknown>, {
-          asCopy: isDuplicating,
-        }),
-      );
+      const nextForm = productToFormState(rawProduct as Record<string, unknown>, {
+        asCopy: isDuplicating,
+      });
+      setForm(nextForm);
+      if (initialTab === "kit_items" && nextForm.product_type === "kit") {
+        setActiveTab("kit_items");
+      }
     } else if (create && !isDuplicating) {
       setForm({
         ...defaultProductState(),
         ...(initialName ? { product_name: initialName } : {}),
       });
     }
-  }, [rawProduct, create, isDuplicating, sourceProductId, initialName]);
+  }, [show, rawProduct, create, isDuplicating, sourceProductId, initialName, initialTab]);
 
   // Clean form when modal closes or prefill initialName on open
   useEffect(() => {
@@ -215,6 +298,11 @@ export function ProductDetailModal({
       }
     }
   }, [show, create, isDuplicating, initialName]);
+
+  const effectiveTab =
+    form.product_type !== "kit" && activeTab === "kit_items"
+      ? "basic"
+      : activeTab;
 
   // Keyboard shortcut escape
   useEffect(() => {
@@ -235,16 +323,63 @@ export function ProductDetailModal({
   const handleSave = useCallback(async () => {
     if (!form.product_name.trim()) {
       toast.error("Product name is required");
+      setActiveTab("basic");
       return;
     }
     const bp = Number(form.base_price);
     if (form.base_price === "" || isNaN(bp) || bp < 0) {
       toast.error("Valid base price is required");
+      setActiveTab("commercial");
       return;
     }
     const msr = Number(form.minimum_sale_rate);
     if (form.minimum_sale_rate === "" || isNaN(msr) || msr < 0) {
       toast.error("Valid minimum sale rate is required");
+      setActiveTab("commercial");
+      return;
+    }
+
+    if (form.product_type === "kit") {
+      const headErr = validateHeadKitConfig(headKit);
+      if (headErr) {
+        toast.error(headErr);
+        setActiveTab("kit_items");
+        return;
+      }
+      const kitValidationError = validateDraftKitItems(draftKitItems, {
+        requireAtLeastOne: true,
+      });
+      if (kitValidationError) {
+        toast.error(kitValidationError);
+        setActiveTab("kit_items");
+        return;
+      }
+    }
+
+    // Retry path: product was created in a prior attempt, only bucket items failed.
+    if (create && pendingCreatedProduct) {
+      const { id: createdId, record: createdRes } = pendingCreatedProduct;
+      try {
+        if (form.product_type === "kit") {
+          await upsertKitByKit({
+            kitId: createdId,
+            body: {
+              head_quantity: Number(headKit.quantity),
+              head_percentage: Number(headKit.percentage),
+              items: draftItemsToWritePayload(draftKitItems),
+              is_active: true,
+            },
+          }).unwrap();
+        }
+        setPendingCreatedProduct(null);
+        onSuccess?.(createdRes);
+        onClose();
+      } catch (err) {
+        toast.error(
+          `Product created, but bucket items failed to save: ${mutationRejectedMessage(err)}`,
+        );
+        setActiveTab("kit_items");
+      }
       return;
     }
 
@@ -286,6 +421,7 @@ export function ProductDetailModal({
       const uw = Number(form.unit_weight_kg);
       if (!Number.isFinite(uw) || uw < 0) {
         toast.error("Unit weight must be a non-negative number");
+        setActiveTab("commercial");
         return;
       }
       payload.unit_weight_kg = uw;
@@ -294,6 +430,7 @@ export function ProductDetailModal({
       const upb = Number(form.units_per_box);
       if (!Number.isFinite(upb) || upb < 1 || Math.floor(upb) !== upb) {
         toast.error("Units per box must be a whole number of at least 1");
+        setActiveTab("commercial");
         return;
       }
       payload.units_per_box = upb;
@@ -302,7 +439,27 @@ export function ProductDetailModal({
     try {
       if (create) {
         const createdRes = (await createProduct(payload).unwrap()) as Record<string, unknown>;
-        toast.success(mutationSuccessCopy("createProduct"));
+        const createdId = String(createdRes?._id ?? createdRes?.id ?? "");
+        if (form.product_type === "kit" && createdId) {
+          try {
+            await upsertKitByKit({
+              kitId: createdId,
+              body: {
+                head_quantity: Number(headKit.quantity),
+                head_percentage: Number(headKit.percentage),
+                items: draftItemsToWritePayload(draftKitItems),
+                is_active: true,
+              },
+            }).unwrap();
+          } catch (kitErr) {
+            setPendingCreatedProduct({ id: createdId, record: createdRes });
+            toast.error(
+              `Product created, but bucket items failed to save: ${mutationRejectedMessage(kitErr)}`,
+            );
+            setActiveTab("kit_items");
+            return;
+          }
+        }
         onSuccess?.(createdRes);
         onClose();
       } else if (productId) {
@@ -375,21 +532,71 @@ export function ProductDetailModal({
             : null;
         }
 
-        if (Object.keys(patch).length === 0) {
+        const kitItemsChanged =
+          form.product_type === "kit" &&
+          (draftItemsKey(draftKitItems) !== initialKitKey ||
+            headKitKey(headKit) !== initialHeadKitKey ||
+            !existingKitComposition?._id);
+        const downgradedFromKit =
+          oldType === "kit" &&
+          form.product_type === "individual" &&
+          Boolean(existingKitComposition?._id);
+
+        if (
+          Object.keys(patch).length === 0 &&
+          !kitItemsChanged &&
+          !downgradedFromKit
+        ) {
           toast.info("No modifications detected");
           onClose();
           return;
         }
 
-        const updatedRes = (await patchProduct({ id: productId, patch }).unwrap()) as Record<string, unknown>;
-        toast.success(mutationSuccessCopy("patchProduct"));
+        let updatedRes = rawProduct as Record<string, unknown>;
+        const patchedProduct = Object.keys(patch).length > 0;
+        if (patchedProduct) {
+          updatedRes = (await patchProduct({ id: productId, patch }).unwrap()) as Record<string, unknown>;
+        }
+        if (kitItemsChanged) {
+          await upsertKitByKit({
+            kitId: productId,
+            body: {
+              head_quantity: Number(headKit.quantity),
+              head_percentage: Number(headKit.percentage),
+              items: draftItemsToWritePayload(draftKitItems),
+              is_active: true,
+            },
+          }).unwrap();
+        } else if (downgradedFromKit && existingKitComposition?._id) {
+          await deleteKitComposition(existingKitComposition._id).unwrap();
+        }
+        if (!patchedProduct) {
+          toast.success(mutationSuccessCopy("patchProduct"));
+        }
         onSuccess?.(updatedRes);
         onClose();
       }
     } catch (err) {
       toast.error(mutationRejectedMessage(err));
     }
-  }, [form, create, productId, rawProduct, createProduct, patchProduct, onClose, onSuccess]);
+  }, [
+    form,
+    headKit,
+    initialHeadKitKey,
+    draftKitItems,
+    initialKitKey,
+    existingKitComposition,
+    create,
+    productId,
+    rawProduct,
+    pendingCreatedProduct,
+    createProduct,
+    patchProduct,
+    upsertKitByKit,
+    deleteKitComposition,
+    onClose,
+    onSuccess,
+  ]);
 
   if (!show) return null;
 
@@ -406,7 +613,9 @@ export function ProductDetailModal({
       <div
         role="dialog"
         aria-modal="true"
-        className="flex max-h-[min(92dvh,820px)] w-full max-w-3xl flex-col overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-xl dark:border-white/10 dark:bg-slate-900"
+        className={`flex max-h-[min(92dvh,820px)] w-full ${
+          form.product_type === "kit" ? "max-w-4xl" : "max-w-3xl"
+        } flex-col overflow-hidden rounded-xl border border-slate-200/90 bg-white shadow-xl dark:border-white/10 dark:bg-slate-900`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -443,12 +652,12 @@ export function ProductDetailModal({
         </div>
 
         {/* Tabs */}
-        <div className="flex border-b border-slate-200/90 px-5 dark:border-white/10">
+        <div className="flex flex-wrap border-b border-slate-200/90 px-5 dark:border-white/10">
           <button
             type="button"
             onClick={() => setActiveTab("basic")}
             className={`border-b-2 px-4 py-2.5 text-sm font-semibold transition ${
-              activeTab === "basic"
+              effectiveTab === "basic"
                 ? "border-b-blue-600 text-blue-600 dark:border-b-blue-500 dark:text-blue-500"
                 : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
             }`}
@@ -459,20 +668,57 @@ export function ProductDetailModal({
             type="button"
             onClick={() => setActiveTab("commercial")}
             className={`border-b-2 px-4 py-2.5 text-sm font-semibold transition ${
-              activeTab === "commercial"
+              effectiveTab === "commercial"
                 ? "border-b-blue-600 text-blue-600 dark:border-b-blue-500 dark:text-blue-500"
                 : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
             }`}
           >
             Commercial & Compliance
           </button>
+          {form.product_type === "kit" && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("kit_items")}
+              className={`border-b-2 px-4 py-2.5 text-sm font-semibold transition inline-flex items-center gap-1.5 ${
+                effectiveTab === "kit_items"
+                  ? "border-b-violet-600 text-violet-600 dark:border-b-violet-500 dark:text-violet-400"
+                  : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+              }`}
+            >
+              <Link2 className="h-3.5 w-3.5" />
+              <span>Bucket Items</span>
+              <span
+                className={`rounded-full px-1.5 py-0.5 text-2xs font-bold tabular-nums ${
+                  draftKitItems.length === 0
+                    ? "bg-amber-100 text-amber-800 dark:bg-amber-500/20 dark:text-amber-300"
+                    : "bg-violet-100 text-violet-700 dark:bg-violet-500/20 dark:text-violet-300"
+                }`}
+              >
+                {draftKitItems.length}
+              </span>
+            </button>
+          )}
         </div>
 
         {/* Content */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-6 min-h-0">
+        <div
+          className={`flex-1 overflow-y-auto p-5 space-y-6 min-h-0 ${
+            effectiveTab === "kit_items" ? "pb-24" : ""
+          }`}
+        >
           {isFetching && !create ? (
             <p className="text-sm text-slate-500 dark:text-slate-400">Loading catalog files...</p>
-          ) : activeTab === "basic" ? (
+          ) : effectiveTab === "kit_items" && form.product_type === "kit" ? (
+            <KitBucketItemsEditor
+              headKitName={form.product_name}
+              headKit={headKit}
+              onHeadKitChange={setHeadKit}
+              items={draftKitItems}
+              onChange={setDraftKitItems}
+              disabled={isSaving}
+              loading={Boolean(sourceProductId) && isFetchingKitItems}
+            />
+          ) : effectiveTab === "basic" ? (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-1 md:col-span-2">
                 <label className={labelClass}>Product Name *</label>
@@ -491,13 +737,17 @@ export function ProductDetailModal({
                 <select
                   className={inputClass}
                   value={form.product_type}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const nextType = e.target.value as ProductState["product_type"];
                     setForm((f) => ({
                       ...f,
-                      product_type: e.target.value as ProductState["product_type"],
-                    }))
-                  }
-                  disabled={isSaving}
+                      product_type: nextType,
+                    }));
+                    if (nextType !== "kit" && activeTab === "kit_items") {
+                      setActiveTab("basic");
+                    }
+                  }}
+                  disabled={isSaving || Boolean(pendingCreatedProduct)}
                 >
                   {PRODUCT_TYPE_OPTIONS.map((opt) => (
                     <option key={opt} value={opt}>
@@ -505,6 +755,35 @@ export function ProductDetailModal({
                     </option>
                   ))}
                 </select>
+                {form.product_type === "kit" && (
+                  <div className="mt-1.5 flex items-center justify-between gap-2 rounded-lg border border-violet-200/80 bg-violet-50/70 px-2.5 py-1.5 text-2xs dark:border-violet-500/25 dark:bg-violet-500/10">
+                    <span
+                      className={
+                        draftKitItems.length === 0
+                          ? "font-medium text-amber-800 dark:text-amber-300"
+                          : "font-medium text-violet-800 dark:text-violet-200"
+                      }
+                    >
+                      {draftKitItems.length === 0
+                        ? "Add bucket items required for this kit."
+                        : `${draftKitItems.length} bucket ${
+                            draftKitItems.length === 1 ? "item" : "items"
+                          } configured.`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab("kit_items")}
+                      className="inline-flex items-center gap-1 font-semibold text-violet-700 hover:underline dark:text-violet-300 shrink-0"
+                    >
+                      <span>
+                        {draftKitItems.length === 0
+                          ? "Add Bucket Items"
+                          : "Manage"}
+                      </span>
+                      <ArrowRight className="h-3 w-3" />
+                    </button>
+                  </div>
+                )}
               </div>
 
               <div className="space-y-1">

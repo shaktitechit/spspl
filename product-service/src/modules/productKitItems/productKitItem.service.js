@@ -22,6 +22,18 @@ function isObjectId(val) {
   return mongoose.Types.ObjectId.isValid(val);
 }
 
+function resolveHeadQuantity(raw, fallback = 1) {
+  if (raw === undefined || raw === null || raw === '') return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+}
+
+function resolveHeadPercentage(raw, fallback = 100) {
+  if (raw === undefined || raw === null || raw === '') return fallback;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 && n <= 1000 ? n : fallback;
+}
+
 function normalizeItems(items) {
   if (!Array.isArray(items)) return [];
   return items.map((item, index) => {
@@ -155,6 +167,8 @@ async function create(body, user) {
   }
 
   const fields = {
+    head_quantity: resolveHeadQuantity(body.head_quantity, 1),
+    head_percentage: resolveHeadPercentage(body.head_percentage, 100),
     items,
     is_active: body.is_active !== false,
     remarks: body.remarks != null ? String(body.remarks).trim() : '',
@@ -211,6 +225,8 @@ async function upsertByKit(kitId, body, user) {
   }
 
   const fields = {
+    head_quantity: resolveHeadQuantity(body.head_quantity, 1),
+    head_percentage: resolveHeadPercentage(body.head_percentage, 100),
     items,
     is_active: body.is_active !== false,
     remarks: body.remarks != null ? String(body.remarks).trim() : '',
@@ -244,6 +260,13 @@ async function update(id, patch, user) {
   const { ProductKitItem } = getModels();
   const doc = await ProductKitItem.findOne({ _id: id, deletedAt: null });
   if (!doc) throw new ApiError(404, nf);
+
+  if (Object.prototype.hasOwnProperty.call(patch, 'head_quantity')) {
+    doc.head_quantity = resolveHeadQuantity(patch.head_quantity, 1);
+  }
+  if (Object.prototype.hasOwnProperty.call(patch, 'head_percentage')) {
+    doc.head_percentage = resolveHeadPercentage(patch.head_percentage, 100);
+  }
 
   if (Object.prototype.hasOwnProperty.call(patch, 'items')) {
     const items = normalizeItems(patch.items || []);

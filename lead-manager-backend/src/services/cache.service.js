@@ -4,14 +4,35 @@
  * and automatic cache invalidation helpers with fail-open resilience.
  * @module services/cache.service
  */
+const crypto = require('crypto');
 const { redisClient, isRedisReady } = require('../config/redis');
 const { REDIS_DEFAULT_TTL_SEC } = require('../config/env');
 const { logger } = require('../utils/logger');
 
 /**
- * Prefix constant for all Lead Manager cache keys.
+ * Resolve a deployment/database-specific namespace so co-located stacks (e.g. SPSPL & Medica)
+ * never collide even if they ever point to a shared Redis instance.
+ * @returns {string}
  */
-const PREFIX = 'lm';
+function resolveCacheNamespace() {
+  const explicit = (process.env.CACHE_KEY_PREFIX || process.env.COMPOSE_PROJECT_NAME || '').trim();
+  if (explicit) {
+    return explicit.replace(/[^a-zA-Z0-9_-]/g, '_');
+  }
+  const mongoUri = (process.env.MONGODB_URI || process.env.MONGO_URI || process.env.DATABASE_URL || '').trim();
+  if (mongoUri) {
+    const hash = crypto.createHash('sha1').update(mongoUri).digest('hex').slice(0, 8);
+    const dbMatch = mongoUri.match(/\/([^/?]+)(?:\?|$)/);
+    const dbName = dbMatch ? dbMatch[1].replace(/[^a-zA-Z0-9_-]/g, '_') : 'db';
+    return `${dbName}_${hash}`;
+  }
+  return 'default';
+}
+
+/**
+ * Prefix constant for all Lead Manager cache keys (scoped per tenant/deployment).
+ */
+const PREFIX = `lm:${resolveCacheNamespace()}`;
 
 /**
  * Check if caching is currently available.

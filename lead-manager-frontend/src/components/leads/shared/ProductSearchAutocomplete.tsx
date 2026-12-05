@@ -28,6 +28,7 @@ export function getFieldText(val: unknown): string {
 export type CatalogProduct = {
   _id: string;
   product_name: unknown;
+  product_type?: unknown;
   hsn_code?: unknown;
   brand?: unknown;
   base_price?: number;
@@ -160,6 +161,7 @@ export function ProductSearchAutocomplete({
                 const hsn = hsnStr ? ` (HSN: ${hsnStr})` : "";
                 const brand = brandStr ? ` • ${brandStr}` : "";
                 const price = showPrice && p.base_price ? ` • ₹${p.base_price}` : "";
+                const isKit = getFieldText(p.product_type).toLowerCase() === "kit";
                 return (
                   <button
                     key={id}
@@ -168,15 +170,22 @@ export function ProductSearchAutocomplete({
                       onChange(id, p);
                       setIsOpen(false);
                     }}
-                    className="flex w-full items-center justify-between px-3 py-1.5 text-left text-xs hover:bg-blue-50 dark:hover:bg-blue-950/40"
+                    className="flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs hover:bg-blue-50 dark:hover:bg-blue-950/40"
                   >
-                    <div className="font-semibold text-slate-800 dark:text-slate-200">
-                      {name}
-                      <span className="font-normal text-slate-500 dark:text-slate-400">
-                        {hsn}
-                        {brand}
-                        {price}
+                    <div className="flex min-w-0 items-center gap-1.5 font-semibold text-slate-800 dark:text-slate-200">
+                      <span className="truncate">
+                        {name}
+                        <span className="font-normal text-slate-500 dark:text-slate-400">
+                          {hsn}
+                          {brand}
+                          {price}
+                        </span>
                       </span>
+                      {isKit && (
+                        <span className="shrink-0 rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold text-violet-700 dark:bg-violet-500/20 dark:text-violet-300">
+                          Kit
+                        </span>
+                      )}
                     </div>
                     {String(selectedId) === id && (
                       <Check className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />

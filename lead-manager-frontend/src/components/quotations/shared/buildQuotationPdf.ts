@@ -4,9 +4,19 @@
  * @module components/portal/shared/quotations/buildQuotationPdf
  */
 
-import type { LeadQuotationRecord } from "@/store/api";
+import type { LeadQuotationRecord, ProductKitItemRecord } from "@/store/api";
 import { formatCompanyAddress } from "@/components/portal/shared/pdfCompanyLetterhead";
-import { resolvePublicAssetUrl, LEAD_MANAGER_SERVICE_URL } from "@/lib/env";
+import {
+  resolvePublicAssetUrl,
+  LEAD_MANAGER_SERVICE_URL,
+  PRODUCT_SERVICE_URL,
+} from "@/lib/env";
+import { readSessionFromStorage } from "@/utils/authStorage";
+import {
+  buildKitCompositionMap,
+  idFromRef,
+  previewKitBuckets,
+} from "@/components/portal/shared/lib/kitBucketExpand";
 import { numberToIndianWords } from "../quotationLineMath";
 import { isNonEmptyRichText } from "./RichTextDisplay";
 
@@ -39,6 +49,7 @@ export type BuildQuotationPdfInput = {
   company?: QuotationCompanyInfo;
   portalLabel?: string;
   downloadedBy?: string;
+  kitCompositionByProductId?: Map<string, ProductKitItemRecord>;
 };
 
 // Brand Color Palette (RGB)
@@ -507,6 +518,34 @@ export async function buildQuotationPdf(input: BuildQuotationPdfInput): Promise<
   });
 
   const { quotation, company, portalLabel = "Lead Manager", downloadedBy } = input;
+
+  let kitCompositionByProductId = input.kitCompositionByProductId;
+  if (!kitCompositionByProductId && typeof window !== "undefined") {
+    const hasLinkedProducts = (quotation.items || []).some((it) =>
+      Boolean(idFromRef((it as { product?: unknown }).product)),
+    );
+    if (hasLinkedProducts) {
+      try {
+        const token = readSessionFromStorage()?.token;
+        const headers: Record<string, string> = {};
+        if (token) headers.Authorization = `Bearer ${token}`;
+        const res = await fetch(
+          `${PRODUCT_SERVICE_URL}/api/product-kit-items?paginate=false`,
+          { headers, credentials: "include" },
+        );
+        if (res.ok) {
+          const json = (await res.json()) as { data?: unknown; items?: unknown };
+          kitCompositionByProductId = buildKitCompositionMap(
+            json?.data ?? json?.items ?? json,
+          );
+        }
+      } catch {
+        // Non-blocking fallback
+      }
+    }
+  }
+  const resolvedKitMap =
+    kitCompositionByProductId ?? new Map<string, ProductKitItemRecord>();
 
   const companyName =
     quotation.company_name ||
@@ -1102,6 +1141,22 @@ export async function buildQuotationPdf(input: BuildQuotationPdfInput): Promise<
     }
     if (it.discount_percent && it.discount_percent > 0) {
       descLines.unshift(`Disc: ${it.discount_percent}% (-Rs. ${formatCurrency(it.discount_amount || 0)})`);
+    }
+    const prodId = idFromRef((it as { product?: unknown }).product);
+    const kitBuckets = prodId
+      ? previewKitBuckets(
+          prodId,
+          Math.abs(Number(it.quantity) || 0),
+          0,
+          resolvedKitMap,
+        )
+      : [];
+    if (kitBuckets.length > 0) {
+      descLines.push("Included Kit Items:");
+      for (const b of kitBuckets) {
+        const line = `  • ${b.name}${b.sku ? ` (${b.sku})` : ""} - Qty: ${b.quantity}`;
+        descLines.push(...pdf.splitTextToSize(line, 51));
+      }
     }
 
     const isItemGstUnticked = quotation.gst_enabled === false || it.gst_enabled === false;

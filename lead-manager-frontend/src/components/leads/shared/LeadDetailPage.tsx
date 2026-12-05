@@ -66,6 +66,7 @@ import {
   useRejectLeadQuotationMutation,
   useUpdateLeadQuotationMutation,
   useGetCompanyInfoQuery,
+  useListProductKitItemsQuery,
   type LeadRecord,
   type LeadFollowUpRecord,
   type LeadQuotationRecord,
@@ -75,6 +76,12 @@ import { toast } from "@/lib/toast";
 import { mutationRejectedMessage } from "@/lib/mutationMessages";
 import { PortalBusyOverlay } from "@/components/portal/shared/PortalBusyOverlay";
 import { FilePreviewModal, useFilePreview } from "@/components/portal/shared/FilePreviewModal";
+import {
+  buildKitCompositionMap,
+  idFromRef,
+  isKitProductId,
+} from "@/components/portal/shared/lib/kitBucketExpand";
+import { KitBucketPreviewSubRow } from "@/components/portal/shared/orders/components/KitBucketPreviewSubRow";
 import {
   formatCurrencyINR,
   formatLeadDate,
@@ -169,6 +176,11 @@ export function LeadDetailPage({ leadId, portalHome = "/dashboard" }: Props) {
   const [uploadRemarks, setUploadRemarks] = useState<string>("");
 
   const { data: lead, isLoading, isFetching, refetch } = useGetLeadQuery(leadId);
+  const { data: kitItemsData } = useListProductKitItemsQuery({ paginate: "false" });
+  const kitCompositionByProductId = useMemo(
+    () => buildKitCompositionMap(kitItemsData),
+    [kitItemsData],
+  );
   const { data: attachments = [], refetch: refetchAttachments } = useListAttachmentsQuery({
     entity_type: "lead",
     entity_id: leadId,
@@ -340,6 +352,7 @@ export function LeadDetailPage({ leadId, portalHome = "/dashboard" }: Props) {
         company: companyData as any,
         portalLabel: "Lead Manager",
         downloadedBy: downloadedBy || q.signatory_name || "User",
+        kitCompositionByProductId,
       });
       const fileName = `Quotation_${q.ref_no || q.quotation_no || "Document"}.pdf`;
       pdf.save(fileName);
@@ -1173,31 +1186,59 @@ export function LeadDetailPage({ leadId, portalHome = "/dashboard" }: Props) {
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border/60">
-                        {lead.products.map((p, idx) => (
-                          <tr key={idx} className="hover:bg-surface-muted/40 transition">
-                            <td className="px-3.5 py-2.5 font-bold text-foreground">
-                              {p.product_name}
-                            </td>
-                            <td className="px-3.5 py-2.5 text-center font-mono font-bold">
-                              {p.quantity} {p.unit || "pcs"}
-                            </td>
-                            {showPricing && (
-                              <td className="px-3.5 py-2.5 text-right font-mono text-muted">
-                                {Number(p.target_price || 0) > 0
-                                  ? formatCurrencyINR(p.target_price)
-                                  : "—"}
-                              </td>
-                            )}
-                            {showPricing && (
-                              <td className="px-3.5 py-2.5 text-right font-mono font-bold text-foreground">
-                                {leadLineValue(p) > 0 ? formatCurrencyINR(leadLineValue(p)) : "—"}
-                              </td>
-                            )}
-                            <td className="px-3.5 py-2.5 text-muted text-[11px]">
-                              {p.remarks || "—"}
-                            </td>
-                          </tr>
-                        ))}
+                        {lead.products.map((p, idx) => {
+                          const prodId = idFromRef(p.product);
+                          const prodType =
+                            typeof p.product === "object" && p.product !== null
+                              ? String((p.product as { product_type?: unknown }).product_type || "").toLowerCase()
+                              : "";
+                          const rowIsKit =
+                            prodType === "kit" ||
+                            isKitProductId(prodId, kitCompositionByProductId);
+                          return (
+                            <React.Fragment key={idx}>
+                              <tr className="hover:bg-surface-muted/40 transition">
+                                <td className="px-3.5 py-2.5 font-bold text-foreground">
+                                  <span className="inline-flex items-center gap-1.5 flex-wrap">
+                                    <span>{p.product_name}</span>
+                                    {rowIsKit && (
+                                      <span className="rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold text-violet-700 dark:bg-violet-500/20 dark:text-violet-300">
+                                        KIT
+                                      </span>
+                                    )}
+                                  </span>
+                                </td>
+                                <td className="px-3.5 py-2.5 text-center font-mono font-bold">
+                                  {p.quantity} {p.unit || "pcs"}
+                                </td>
+                                {showPricing && (
+                                  <td className="px-3.5 py-2.5 text-right font-mono text-muted">
+                                    {Number(p.target_price || 0) > 0
+                                      ? formatCurrencyINR(p.target_price)
+                                      : "—"}
+                                  </td>
+                                )}
+                                {showPricing && (
+                                  <td className="px-3.5 py-2.5 text-right font-mono font-bold text-foreground">
+                                    {leadLineValue(p) > 0 ? formatCurrencyINR(leadLineValue(p)) : "—"}
+                                  </td>
+                                )}
+                                <td className="px-3.5 py-2.5 text-muted text-[11px]">
+                                  {p.remarks || "—"}
+                                </td>
+                              </tr>
+                              {rowIsKit && prodId && (
+                                <KitBucketPreviewSubRow
+                                  colSpan={showPricing ? 5 : 3}
+                                  kitProductId={prodId}
+                                  quantity={Number(p.quantity) || 1}
+                                  compositionByKitId={kitCompositionByProductId}
+                                  headerLabel="Kit bucket items"
+                                />
+                              )}
+                            </React.Fragment>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -1304,33 +1345,58 @@ export function LeadDetailPage({ leadId, portalHome = "/dashboard" }: Props) {
                     ) : (
                       lead.products.map((p, idx) => {
                         const catalog = typeof p.product === "object" ? p.product : null;
+                        const prodId = idFromRef(p.product);
+                        const prodType = catalog
+                          ? String((catalog as { product_type?: unknown }).product_type || "").toLowerCase()
+                          : "";
+                        const rowIsKit =
+                          prodType === "kit" ||
+                          isKitProductId(prodId, kitCompositionByProductId);
                         return (
-                          <tr key={idx} className="hover:bg-surface-muted/40 transition">
-                            <td className="px-4 py-3 font-bold text-foreground">
-                              {p.product_name}
-                            </td>
-                            <td className="px-4 py-3 font-mono text-muted text-[11px]">
-                              {catalog?.hsn_code || "—"}
-                            </td>
-                            <td className="px-4 py-3 text-center font-mono font-bold">
-                              {p.quantity} {p.unit || "pcs"}
-                            </td>
-                            {showPricing && (
-                              <td className="px-4 py-3 text-right font-mono text-muted">
-                                {Number(p.target_price || 0) > 0
-                                  ? formatCurrencyINR(p.target_price)
-                                  : "—"}
+                          <React.Fragment key={idx}>
+                            <tr className="hover:bg-surface-muted/40 transition">
+                              <td className="px-4 py-3 font-bold text-foreground">
+                                <span className="inline-flex items-center gap-1.5 flex-wrap">
+                                  <span>{p.product_name}</span>
+                                  {rowIsKit && (
+                                    <span className="rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold text-violet-700 dark:bg-violet-500/20 dark:text-violet-300">
+                                      KIT
+                                    </span>
+                                  )}
+                                </span>
                               </td>
-                            )}
-                            {showPricing && (
-                              <td className="px-4 py-3 text-right font-mono font-bold text-foreground">
-                                {leadLineValue(p) > 0 ? formatCurrencyINR(leadLineValue(p)) : "—"}
+                              <td className="px-4 py-3 font-mono text-muted text-[11px]">
+                                {catalog?.hsn_code || "—"}
                               </td>
+                              <td className="px-4 py-3 text-center font-mono font-bold">
+                                {p.quantity} {p.unit || "pcs"}
+                              </td>
+                              {showPricing && (
+                                <td className="px-4 py-3 text-right font-mono text-muted">
+                                  {Number(p.target_price || 0) > 0
+                                    ? formatCurrencyINR(p.target_price)
+                                    : "—"}
+                                </td>
+                              )}
+                              {showPricing && (
+                                <td className="px-4 py-3 text-right font-mono font-bold text-foreground">
+                                  {leadLineValue(p) > 0 ? formatCurrencyINR(leadLineValue(p)) : "—"}
+                                </td>
+                              )}
+                              <td className="px-4 py-3 text-muted text-[11px]">
+                                {p.remarks || "—"}
+                              </td>
+                            </tr>
+                            {rowIsKit && prodId && (
+                              <KitBucketPreviewSubRow
+                                colSpan={showPricing ? 6 : 4}
+                                kitProductId={prodId}
+                                quantity={Number(p.quantity) || 1}
+                                compositionByKitId={kitCompositionByProductId}
+                                headerLabel="Kit bucket items"
+                              />
                             )}
-                            <td className="px-4 py-3 text-muted text-[11px]">
-                              {p.remarks || "—"}
-                            </td>
-                          </tr>
+                          </React.Fragment>
                         );
                       })
                     )}

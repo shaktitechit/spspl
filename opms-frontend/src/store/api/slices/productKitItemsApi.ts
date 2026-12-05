@@ -34,6 +34,8 @@ export type ProductKitComponent = Omit<ProductKitComponentWrite, "individual"> &
 export type ProductKitItemRecord = {
   _id: string;
   kit: ProductKitComponentRef;
+  head_quantity?: number;
+  head_percentage?: number;
   items: ProductKitComponent[];
   is_active?: boolean;
   remarks?: string;
@@ -44,12 +46,16 @@ export type ProductKitItemRecord = {
 
 export type ProductKitItemWriteBody = {
   kit: string;
+  head_quantity?: number;
+  head_percentage?: number;
   items?: ProductKitComponentWrite[];
   is_active?: boolean;
   remarks?: string;
 };
 
 export type ProductKitItemPatchBody = {
+  head_quantity?: number;
+  head_percentage?: number;
   items?: ProductKitComponentWrite[];
   is_active?: boolean;
   remarks?: string;

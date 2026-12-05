@@ -69,6 +69,22 @@ const productKitItemSchema = new mongoose.Schema(
     },
 
     /**
+     * Head kit baseline qty & percentage used for bucket item comparison
+     */
+    head_quantity: {
+      type: Number,
+      default: 1,
+      min: 0.0001,
+    },
+
+    head_percentage: {
+      type: Number,
+      default: 100,
+      min: 0.0001,
+      max: 1000,
+    },
+
+    /**
      * Multiple individual products that make up this kit
      */
     items: {

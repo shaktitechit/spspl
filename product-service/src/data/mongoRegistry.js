@@ -391,6 +391,17 @@ function registerModels() {
         unique: true,
         index: true,
       },
+      head_quantity: {
+        type: Number,
+        default: 1,
+        min: 0.0001,
+      },
+      head_percentage: {
+        type: Number,
+        default: 100,
+        min: 0.0001,
+        max: 1000,
+      },
       items: {
         type: [kitComponentSchema],
         default: [],

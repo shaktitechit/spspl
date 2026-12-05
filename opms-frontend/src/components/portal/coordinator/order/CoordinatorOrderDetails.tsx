@@ -68,6 +68,11 @@ import { mobileTabIcon } from "@/components/portal/shared/orders/detail/orderDet
 import { formatDateShort, detailRefId } from "@/components/portal/shared/orders/detail/orderDetailUtils";
 import type { WorkflowEmailOptions } from "@/components/portal/shared/orders/modals/WorkflowEmailControls";
 import { usePortalSettings } from "@/hooks/usePortalSettings";
+import {
+  hasKitParent,
+  serializeSubmitApprovalItem,
+  serializeSubmitOrderItem,
+} from "@/components/portal/shared/lib/kitBucketExpand";
 
 const btnSecondaryClass =
   "rounded-lg border border-slate-200/95 px-3 py-2 text-sm font-medium text-slate-800 transition hover:bg-slate-50 disabled:opacity-50 dark:border-white/15 dark:text-slate-100 dark:hover:bg-white/5";
@@ -718,27 +723,9 @@ export default function CoordinatorOrderDetails({ orderId }: { orderId: string }
   ]);
 
   const buildSubmitPayload = useCallback(() => {
-    const orderItemsPayload = readOnlyItems.map((line) => {
-      const item: Record<string, unknown> = {
-        product: detailRefId(line.product),
-        product_name: String(line.product_name ?? "—"),
-        sku: typeof line.sku === "string" ? line.sku : "",
-        ordered_quantity: Number(line.ordered_quantity ?? line.quantity ?? 0),
-        free_quantity: Number(line.free_quantity ?? line.free_qty ?? 0),
-        unit_price: Number(line.unit_price ?? 0),
-        discount_percent: Number(line.discount_percent ?? 0),
-        discount_amount: Number(line.discount_amount ?? 0),
-        gst_percent: Number(line.gst_percent ?? 18),
-        applied_rate_type:
-          !line.applied_rate_type || line.applied_rate_type === "MANUAL"
-            ? "SR"
-            : String(line.applied_rate_type),
-        remarks: typeof line.remarks === "string" ? line.remarks.trim() : "",
-      };
-      const id = line._id ?? line.id;
-      if (id) item._id = String(id);
-      return item;
-    });
+    const orderItemsPayload = readOnlyItems.map((line) =>
+      serializeSubmitOrderItem(line),
+    );
 
     const getLineTotal = (line: Record<string, unknown>) => {
       const qty = Number(line.ordered_quantity ?? line.quantity ?? 0);
@@ -753,33 +740,14 @@ export default function CoordinatorOrderDetails({ orderId }: { orderId: string }
     };
 
     const approvedTotal = readOnlyItems.reduce(
-      (sum, line) => sum + getLineTotal(line),
+      (sum, line) =>
+        hasKitParent(line.kit_parent_product) ? sum : sum + getLineTotal(line),
       0,
     );
 
-    const approvalItems = readOnlyItems.map((line) => {
-      const item: Record<string, unknown> = {
-        product: detailRefId(line.product),
-        ordered_quantity: Number(line.ordered_quantity ?? line.quantity ?? 0),
-        approved_quantity: Number(line.ordered_quantity ?? line.quantity ?? 0),
-        approved_unit_price: Number(line.unit_price ?? 0),
-        ordered_unit_price: Number(line.unit_price ?? 0),
-        free_quantity: Number(line.free_quantity ?? line.free_qty ?? 0),
-        discount_percent: Number(line.discount_percent ?? 0),
-        discount_amount: Number(line.discount_amount ?? 0),
-        gst_percent: Number(line.gst_percent ?? 18),
-        applied_rate_type:
-          !line.applied_rate_type || line.applied_rate_type === "MANUAL"
-            ? "SR"
-            : String(line.applied_rate_type),
-        approved_total_amount: getLineTotal(line),
-        approval_status: "fully_approved",
-        remarks: typeof line.remarks === "string" ? line.remarks.trim() : "",
-      };
-      const id = line._id ?? line.id;
-      if (id) item.order_item_id = String(id);
-      return item;
-    });
+    const approvalItems = readOnlyItems.map((line) =>
+      serializeSubmitApprovalItem(line, getLineTotal(line)),
+    );
 
     const partyContacts = contactsFromParty(partyDetailQ.data);
     const selectedContacts: string[] = [];

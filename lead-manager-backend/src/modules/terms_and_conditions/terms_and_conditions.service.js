@@ -81,7 +81,7 @@ async function listTermsAndConditions(query = {}) {
       return acc;
     }, {});
   const hash = crypto.createHash('md5').update(JSON.stringify(normalizedQuery)).digest('hex');
-  const cacheKey = `lm:tc:list:v2:${hash}`;
+  const cacheKey = `${cacheService.PREFIX}:tc:list:v2:${hash}`;
 
   return await cacheService.getOrSet(cacheKey, async () => {
     const { TermsAndConditions, TermsText } = getModels();
@@ -158,7 +158,7 @@ async function listTermsAndConditions(query = {}) {
  * Get single TermsAndConditions by ID with its terms_text list.
  */
 async function getTermsAndConditionsById(id) {
-  const cacheKey = `lm:tc:view:${id}`;
+  const cacheKey = `${cacheService.PREFIX}:tc:view:${id}`;
 
   return await cacheService.getOrSet(cacheKey, async () => {
     const { TermsAndConditions, TermsText } = getModels();
@@ -334,7 +334,7 @@ async function deleteTermsText(textId, user) {
  * Fetch active default TermsAndConditions with text items for a specified type (e.g. 'quotation').
  */
 async function getDefaultTermsByType(type = 'quotation') {
-  const cacheKey = `lm:tc:default:${type}`;
+  const cacheKey = `${cacheService.PREFIX}:tc:default:${type}`;
 
   return await cacheService.getOrSet(cacheKey, async () => {
     const { TermsAndConditions, TermsText } = getModels();

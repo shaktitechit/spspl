@@ -145,7 +145,7 @@ async function create(body = {}, file = null, user = {}) {
  */
 async function list(query = {}) {
   const hash = crypto.createHash('md5').update(JSON.stringify(query)).digest('hex');
-  const cacheKey = `lm:catalog:list:${hash}`;
+  const cacheKey = `${cacheService.PREFIX}:catalog:list:${hash}`;
 
   return await cacheService.getOrSet(cacheKey, async () => {
     const { CatalogDocument } = getModels();

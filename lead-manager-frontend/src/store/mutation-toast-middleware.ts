@@ -10,10 +10,20 @@ import { toast } from "../lib/toast";
 const RP = medicaApi.reducerPath;
 
 /** Mutations that should not show a success toast (handled locally or too noisy). */
-const SKIP_SUCCESS = new Set(["login", "markNotificationRead"]);
+const SKIP_SUCCESS = new Set([
+  "login",
+  "markNotificationRead",
+  "upsertProductKitItemByKit",
+  "deleteProductKitItem",
+]);
 
 /** Mutations that should not show the global error toast (handled in UI). */
-const SKIP_ERROR = new Set(["login", "markNotificationRead"]);
+const SKIP_ERROR = new Set([
+  "login",
+  "markNotificationRead",
+  "upsertProductKitItemByKit",
+  "deleteProductKitItem",
+]);
 
 function endpointNameFromAction(action: {
   meta?: { arg?: { endpointName?: string } };

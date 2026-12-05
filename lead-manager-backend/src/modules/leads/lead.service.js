@@ -687,7 +687,7 @@ async function list(query = {}, user) {
     const ids = matchingDocs.map((d) => d._id);
     const enriched = await cacheService.mgetWithDbFallback(
       ids,
-      'lm:lead:view:',
+      `${cacheService.PREFIX}:lead:view:`,
       async (missingIds) => {
         const missingItems = await Lead.find({ _id: { $in: missingIds } })
           .populate(LEAD_POPULATE)
@@ -713,7 +713,7 @@ async function list(query = {}, user) {
   const ids = matchingDocs.map((d) => d._id);
   const enriched = await cacheService.mgetWithDbFallback(
     ids,
-    'lm:lead:view:',
+    `${cacheService.PREFIX}:lead:view:`,
     async (missingIds) => {
       const missingItems = await Lead.find({ _id: { $in: missingIds } })
         .populate(LEAD_POPULATE)
@@ -793,7 +793,7 @@ async function attachLastActionToLeads(plainItems) {
  * Get single lead by ID with populated references.
  */
 async function get(id, user) {
-  const cacheKey = `lm:lead:view:${id}`;
+  const cacheKey = `${cacheService.PREFIX}:lead:view:${id}`;
   const cached = await cacheService.get(cacheKey);
   if (cached) {
     await assertCanAccessLead(cached, user, 'view');
@@ -1439,10 +1439,15 @@ async function convert(id, body = {}, user) {
 
     if (sourceItems.length > 0) {
       for (const prodItem of sourceItems) {
+        const kitParentProduct =
+          prodItem.kit_parent_product && mongoose.Types.ObjectId.isValid(prodItem.kit_parent_product)
+            ? prodItem.kit_parent_product
+            : undefined;
+        const isKitBucket = Boolean(kitParentProduct);
         let pName = prodItem.product_name || 'Product';
-        const rateType = prodItem.applied_rate_type || 'SR';
+        const rateType = isKitBucket ? 'MANUAL' : (prodItem.applied_rate_type || 'SR');
         let unitPrice = 0;
-        let gstPct = 18;
+        let gstPct = isKitBucket ? 0 : 18;
         const qty = Number(prodItem.quantity || prodItem.ordered_quantity || 1);
 
         let productId = prodItem.product || prodItem.productId;
@@ -1461,18 +1466,20 @@ async function convert(id, body = {}, user) {
         if (pDoc) {
           productId = pDoc._id;
           pName = prodItem.product_name || pDoc.product_name || pName;
-          if (rateType === 'SR') {
-            unitPrice = Number(pDoc.base_price || 0);
-          } else if (rateType === 'SRA') {
-            unitPrice = Number(pDoc.minimum_sale_rate || pDoc.base_price || 0);
-          } else if (rateType === 'CR') {
-            unitPrice = Number(pDoc.mrp || pDoc.base_price || 0);
-          } else {
-            unitPrice = Number(pDoc.base_price || 0);
-          }
+          if (!isKitBucket) {
+            if (rateType === 'SR') {
+              unitPrice = Number(pDoc.base_price || 0);
+            } else if (rateType === 'SRA') {
+              unitPrice = Number(pDoc.minimum_sale_rate || pDoc.base_price || 0);
+            } else if (rateType === 'CR') {
+              unitPrice = Number(pDoc.mrp || pDoc.base_price || 0);
+            } else {
+              unitPrice = Number(pDoc.base_price || 0);
+            }
 
-          if (pDoc.gst_percent !== undefined) {
-            gstPct = Number(pDoc.gst_percent);
+            if (pDoc.gst_percent !== undefined) {
+              gstPct = Number(pDoc.gst_percent);
+            }
           }
         }
 
@@ -1540,6 +1547,7 @@ async function convert(id, body = {}, user) {
           taxable_amount: taxable,
           gst_amount: gst,
           total_amount: total,
+          ...(isKitBucket ? { kit_parent_product: kitParentProduct, manual_price_override: true } : {}),
           remarks: prodItem.remarks || undefined,
           line_status: 'active',
         });

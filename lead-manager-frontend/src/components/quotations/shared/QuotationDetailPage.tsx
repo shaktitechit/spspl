@@ -59,6 +59,7 @@ import {
   useGetCompanyInfoQuery,
   useListTermsAndConditionsQuery,
   useTrackCatalogDownloadMutation,
+  useListProductKitItemsQuery,
   type LeadQuotationRecord,
   type LeadRecord,
   type CatalogDocumentRecord,
@@ -80,6 +81,13 @@ import { buildQuotationPdf } from "./buildQuotationPdf";
 import { numberToIndianWords } from "../quotationLineMath";
 import { RichTextEditor } from "./RichTextEditor";
 import { RichTextDisplay, isNonEmptyRichText } from "./RichTextDisplay";
+import { ProductDetailModal } from "@/components/portal/shared/products/modals/ProductDetailModal";
+import {
+  buildKitCompositionMap,
+  idFromRef,
+  isKitProductId,
+} from "@/components/portal/shared/lib/kitBucketExpand";
+import { KitBucketPreviewSubRow } from "@/components/portal/shared/orders/components/KitBucketPreviewSubRow";
 import {
   formatCurrencyINR,
   isAssignedSignatory,
@@ -148,6 +156,12 @@ export default function QuotationDetailPage({ quotationId, portalHome = "/dashbo
   const [rejectQuotation, { isLoading: isRejecting }] = useRejectLeadQuotationMutation();
   const [updateQuotation, { isLoading: isUpdating }] = useUpdateLeadQuotationMutation();
   const { data: companyData } = useGetCompanyInfoQuery();
+  const { data: kitItemsData } = useListProductKitItemsQuery({ paginate: "false" });
+  const kitCompositionByProductId = useMemo(
+    () => buildKitCompositionMap(kitItemsData),
+    [kitItemsData],
+  );
+  const [configureKitId, setConfigureKitId] = useState<string | null>(null);
 
   // Dialog & Modal States
   const [emailModalOpen, setEmailModalOpen] = useState(false);
@@ -285,6 +299,7 @@ export default function QuotationDetailPage({ quotationId, portalHome = "/dashbo
         company: companyData as any,
         portalLabel: "Lead Manager",
         downloadedBy,
+        kitCompositionByProductId,
       });
       const fileName = `Quotation_${displayedQuotation.ref_no || displayedQuotation.quotation_no || "Document"}${isViewingArchive ? `_v${displayedQuotation.version}` : ""}.pdf`;
       pdf.save(fileName);
@@ -1600,14 +1615,28 @@ export default function QuotationDetailPage({ quotationId, portalHome = "/dashbo
                       : `${item.gst_rate || 0}%`;
                     const gstAmount = (item.cgst_amount || 0) + (item.sgst_amount || 0) + (item.igst_amount || 0);
                     const itemTotal = (item.taxable_amount || 0) + (isItemGstOff ? 0 : gstAmount);
+                    const prodId = idFromRef(item.product);
+                    const prodType =
+                      typeof item.product === "object" && item.product !== null
+                        ? String((item.product as { product_type?: unknown }).product_type || "").toLowerCase()
+                        : "";
+                    const rowIsKit =
+                      prodType === "kit" ||
+                      isKitProductId(prodId, kitCompositionByProductId);
                     return (
-                      <tr key={item._id || idx} className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 align-top transition-colors">
+                      <React.Fragment key={item._id || idx}>
+                      <tr className="hover:bg-slate-50/60 dark:hover:bg-slate-800/40 align-top transition-colors">
                         <td className="py-3.5 px-3 text-center font-bold text-slate-400 text-xs">
                           {idx + 1}
                         </td>
                         <td className="py-3.5 px-4 min-w-[340px]">
-                          <div className="font-bold text-slate-900 dark:text-white text-xs leading-snug">
-                            {item.product_name}
+                          <div className="flex items-center gap-1.5 flex-wrap font-bold text-slate-900 dark:text-white text-xs leading-snug">
+                            <span>{item.product_name}</span>
+                            {rowIsKit && (
+                              <span className="rounded bg-violet-100 px-1.5 py-0.5 text-[10px] font-bold text-violet-700 dark:bg-violet-500/20 dark:text-violet-300">
+                                KIT
+                              </span>
+                            )}
                           </div>
                           {item.description ? (
                             <div className="mt-2 w-full max-w-xl overflow-hidden rounded-xl border border-slate-200/80 bg-slate-50/70 p-3 dark:border-white/10 dark:bg-slate-800/40">
@@ -1655,6 +1684,21 @@ export default function QuotationDetailPage({ quotationId, portalHome = "/dashbo
                           {formatCurrencyINR(itemTotal)}
                         </td>
                       </tr>
+                      {rowIsKit && prodId && (
+                        <KitBucketPreviewSubRow
+                          colSpan={9}
+                          kitProductId={prodId}
+                          quantity={Number(item.quantity) || 1}
+                          compositionByKitId={kitCompositionByProductId}
+                          headerLabel="Kit bucket items"
+                          onConfigureKit={
+                            canEdit && isCurrentVersion
+                              ? (kitId) => setConfigureKitId(kitId)
+                              : undefined
+                          }
+                        />
+                      )}
+                      </React.Fragment>
                     );
                   })}
                 </tbody>
@@ -2424,6 +2468,15 @@ export default function QuotationDetailPage({ quotationId, portalHome = "/dashbo
           onClose={() => setPreviewingCatalogDoc(null)}
         />
       )}
+
+      {/* Configure Kit Bucket Items Modal */}
+      <ProductDetailModal
+        open={Boolean(configureKitId)}
+        productId={configureKitId}
+        create={false}
+        initialTab="kit_items"
+        onClose={() => setConfigureKitId(null)}
+      />
     </div>
   );
 }

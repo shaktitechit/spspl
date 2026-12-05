@@ -11,6 +11,8 @@ import {
   WorkflowEmailControls,
   type WorkflowEmailOptions,
 } from "@/components/portal/shared/orders/modals/WorkflowEmailControls";
+import { partitionOrderItemsWithKitBuckets } from "@/components/portal/shared/lib/kitBucketExpand";
+import { SubmitOrderItemsTable } from "@/components/portal/shared/orders/components/SubmitOrderItemsTable";
 
 type SubmitIssue = {
   kind: "submit" | "approval";
@@ -93,6 +95,11 @@ export default function SubmitOrderPreviewModal({
     return detail.order_items as Record<string, unknown>[];
   }, [detail.order_items]);
 
+  const { parentItems, bucketsByParent, orphanBuckets } = useMemo(
+    () => partitionOrderItemsWithKitBuckets(items),
+    [items],
+  );
+
   const totals = useMemo(() => {
     let subtotal = 0;
     let discount = 0;
@@ -100,7 +107,7 @@ export default function SubmitOrderPreviewModal({
     let gst = 0;
     let total = 0;
 
-    for (const item of items) {
+    for (const item of parentItems) {
       subtotal += lineGross(item);
       discount += lineDiscount(item);
       taxable += lineTaxable(item);
@@ -116,7 +123,7 @@ export default function SubmitOrderPreviewModal({
     );
 
     return { subtotal, discount, taxable, gst, grandTotal };
-  }, [items, detail]);
+  }, [parentItems, detail]);
 
   const needsRetry = Boolean(submitIssue);
 
@@ -198,85 +205,13 @@ export default function SubmitOrderPreviewModal({
             </div>
           </dl>
 
-          <div className="mt-5 overflow-x-auto rounded-lg ring-1 ring-slate-200/90 dark:ring-white/10">
-            <table className="w-full min-w-[720px] text-left text-xs">
-              <thead className="bg-slate-50 text-slate-500 dark:bg-slate-950/50">
-                <tr>
-                  <th className="px-3 py-2 font-medium">Product</th>
-                  <th className="px-3 py-2 font-medium text-right">Qty</th>
-                  <th className="px-3 py-2 font-medium text-right">Free</th>
-                  <th className="px-3 py-2 font-medium text-right">Rate Type</th>
-                  {canSalesMapPrice && <th className="px-3 py-2 font-medium text-right">Unit Price</th>}
-                  {canSalesMapPrice && <th className="px-3 py-2 font-medium text-right">Discount</th>}
-                  {canSalesMapVolume && <th className="px-3 py-2 font-medium text-right">GST</th>}
-                  {canSalesMapVolume && <th className="px-3 py-2 font-medium text-right">Line Total</th>}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-200/80 dark:divide-white/10">
-                {items.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="px-3 py-6 text-center text-slate-500">
-                      No line items on this order.
-                    </td>
-                  </tr>
-                ) : (
-                  items.map((line, idx) => {
-                    const qty = Number(line.ordered_quantity ?? line.quantity ?? 0);
-                    const name =
-                      typeof line.product_name === "string"
-                        ? line.product_name
-                        : "—";
-                    const key = line._id != null ? String(line._id) : `line-${idx}`;
-                    return (
-                      <tr key={key} className="bg-white dark:bg-slate-900">
-                        <td className="max-w-[200px] px-3 py-2">
-                          <span className="line-clamp-2 font-semibold text-slate-800 dark:text-slate-200">
-                            {name}
-                          </span>
-                          {typeof line.sku === "string" && line.sku ? (
-                            <span className="mt-0.5 block font-mono text-2xs text-slate-500">
-                              SKU {line.sku}
-                            </span>
-                          ) : null}
-                        </td>
-                        <td className="px-3 py-2 text-right tabular-nums">{qty}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">
-                          {Number(line.free_qty ?? line.free_quantity ?? 0)}
-                        </td>
-                        <td className="px-3 py-2 text-right">
-                          {typeof line.applied_rate_type === "string" ? line.applied_rate_type : "—"}
-                        </td>
-                        {canSalesMapPrice && (
-                          <td className="px-3 py-2 text-right tabular-nums">
-                            ₹{formatMoney(line.unit_price ?? 0)}
-                          </td>
-                        )}
-                        {canSalesMapPrice && (
-                          <td className="px-3 py-2 text-right tabular-nums">
-                            {Number(line.discount_percent ?? 0) > 0
-                              ? `${line.discount_percent}%`
-                              : Number(line.discount_amount ?? 0) > 0
-                                ? `₹${formatMoney(line.discount_amount)}`
-                                : "—"}
-                          </td>
-                        )}
-                        {canSalesMapVolume && (
-                          <td className="px-3 py-2 text-right tabular-nums">
-                            {Number(line.gst_percent ?? 0)}%
-                          </td>
-                        )}
-                        {canSalesMapVolume && (
-                          <td className="px-3 py-2 text-right font-semibold tabular-nums text-slate-800 dark:text-slate-100">
-                            ₹{formatMoney(lineTotal(line))}
-                          </td>
-                        )}
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
+          <SubmitOrderItemsTable
+            parentItems={parentItems}
+            bucketsByParent={bucketsByParent}
+            orphanBuckets={orphanBuckets}
+            showPriceColumns={canSalesMapPrice}
+            showVolumeColumns={canSalesMapVolume}
+          />
 
           {/* Financial Breakdown */}
           {canSalesMapVolume && (
