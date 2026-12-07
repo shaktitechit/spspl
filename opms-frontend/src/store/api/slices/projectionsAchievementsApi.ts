@@ -9,6 +9,7 @@ import type {
   ProjectionMode,
   ProjectionDataType,
   ProjectionGstMode,
+  ReportDateFilterMeta,
 } from "@/components/portal/shared/reports/types/projectionsAchievements.types";
 import type {
   Party3DProjectionMatrix,
@@ -25,6 +26,7 @@ export interface PartyPerformanceApiResponse {
   projectionMode: ProjectionMode;
   dataType: ProjectionDataType;
   gstMode: ProjectionGstMode;
+  dateFilter?: ReportDateFilterMeta;
   activeMonthKey: string;
   months: MonthColumn[];
   productGroups: ProductGroupColumn[];
@@ -47,6 +49,7 @@ export interface RepPerformanceApiResponse {
   projectionMode: ProjectionMode;
   dataType: ProjectionDataType;
   gstMode: ProjectionGstMode;
+  dateFilter?: ReportDateFilterMeta;
   activeMonthKey: string;
   months: MonthColumn[];
   productGroups: ProductGroupColumn[];
@@ -167,6 +170,8 @@ export const projectionsAchievementsApi = medicaApi.injectEndpoints({
         salesPersonId?: string;
         activeMonth?: string;
         search?: string;
+        dateFrom?: string;
+        dateTo?: string;
       }
     >({
       query: (params) => ({
@@ -180,6 +185,8 @@ export const projectionsAchievementsApi = medicaApi.injectEndpoints({
               : undefined,
           active_month: params.activeMonth,
           search: params.search || undefined,
+          date_from: params.dateFrom || undefined,
+          date_to: params.dateTo || undefined,
         },
       }),
       transformResponse: (raw: ApiEnvelope<PartyPerformanceApiResponse>) =>
@@ -373,7 +380,13 @@ export const projectionsAchievementsApi = medicaApi.injectEndpoints({
     // Sheet 3: Sales Rep Performance
     getRepPerformanceReport: build.query<
       RepPerformanceApiResponse,
-      { financialYear?: string; search?: string; activeMonth?: string }
+      {
+        financialYear?: string;
+        search?: string;
+        activeMonth?: string;
+        dateFrom?: string;
+        dateTo?: string;
+      }
     >({
       query: (params) => ({
         url: "reports/projections-and-achievements/rep-performance",
@@ -381,6 +394,8 @@ export const projectionsAchievementsApi = medicaApi.injectEndpoints({
           financial_year: params.financialYear,
           search: params.search || undefined,
           active_month: params.activeMonth,
+          date_from: params.dateFrom || undefined,
+          date_to: params.dateTo || undefined,
         },
       }),
       transformResponse: (raw: ApiEnvelope<RepPerformanceApiResponse>) =>

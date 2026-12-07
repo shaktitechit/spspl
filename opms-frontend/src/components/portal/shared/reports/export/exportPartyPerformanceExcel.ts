@@ -38,6 +38,7 @@ export interface ExportPartyPerformanceParams {
   selectedMonths: readonly string[];
   selectedCity?: string;
   selectedRep?: string;
+  dateFilterLabel?: string;
 }
 
 export async function buildPartyPerformanceWorkbook({
@@ -51,6 +52,7 @@ export async function buildPartyPerformanceWorkbook({
   selectedMonths,
   selectedCity,
   selectedRep,
+  dateFilterLabel,
 }: ExportPartyPerformanceParams): Promise<ExcelJS.Workbook> {
   const workbook = await createWorkbook();
   const ws = workbook.addWorksheet("Party Performance");
@@ -97,6 +99,7 @@ export async function buildPartyPerformanceWorkbook({
     `Metric: ${modeLabel}`,
     `Data Type: ${dataTypeLabel}`,
     isValue ? `GST: ${gstLabel}` : null,
+    dateFilterLabel || null,
     `PG Breakdown: ${monthsSummary.label}`,
     selectedCity && selectedCity !== "all" ? `City: ${selectedCity}` : null,
     selectedRep && selectedRep !== "all" ? `Sales Rep: ${selectedRep}` : null,

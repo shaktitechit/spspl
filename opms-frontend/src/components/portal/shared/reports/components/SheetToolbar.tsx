@@ -17,8 +17,10 @@ import type {
   ProjectionGstMode,
   GridDensity,
   MonthColumn,
+  ReportDateFilterPreset,
 } from "../types/projectionsAchievements.types";
 import { MultiMonthSelector } from "./MultiMonthSelector";
+import { PerformanceDateFilter } from "./PerformanceDateFilter";
 
 interface SheetToolbarProps {
   searchTerm: string;
@@ -31,6 +33,12 @@ interface SheetToolbarProps {
   availableReps: string[];
   selectedYear: string;
   onYearChange: (val: string) => void;
+  dateFilter: ReportDateFilterPreset;
+  onDateFilterChange: (val: ReportDateFilterPreset) => void;
+  customDateFrom: string;
+  onCustomDateFromChange: (val: string) => void;
+  customDateTo: string;
+  onCustomDateToChange: (val: string) => void;
   selectedMonths: readonly string[];
   onToggleMonth: (monthKey: string) => void;
   onSetSelectedMonths: (monthKeys: string[]) => void;
@@ -60,6 +68,12 @@ export function SheetToolbar({
   availableReps,
   selectedYear,
   onYearChange,
+  dateFilter,
+  onDateFilterChange,
+  customDateFrom,
+  onCustomDateFromChange,
+  customDateTo,
+  onCustomDateToChange,
   selectedMonths,
   onToggleMonth,
   onSetSelectedMonths,
@@ -102,6 +116,18 @@ export function SheetToolbar({
             selectedMonths={selectedMonths}
             onToggleMonth={onToggleMonth}
             onSetSelectedMonths={onSetSelectedMonths}
+          />
+
+          {/* Date Filter (Order Date for Approved, Billing Date for Billed) */}
+          <PerformanceDateFilter
+            dateFilter={dateFilter}
+            onDateFilterChange={onDateFilterChange}
+            customDateFrom={customDateFrom}
+            onCustomDateFromChange={onCustomDateFromChange}
+            customDateTo={customDateTo}
+            onCustomDateToChange={onCustomDateToChange}
+            dataType={dataType}
+            financialYear={selectedYear}
           />
 
           {/* Search Box */}

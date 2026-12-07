@@ -3,6 +3,20 @@ export type ProjectionDataType = "approved" | "billed";
 export type ProjectionGstMode = "with_gst" | "without_gst";
 export type MetricViewMode = "both" | "value" | "quantity" | "comparison";
 export type GridDensity = "compact" | "standard";
+export type ReportDateFilterPreset =
+  | "all"
+  | "today"
+  | "yesterday"
+  | "last_week"
+  | "this_month"
+  | "last_month"
+  | "custom";
+
+export interface ReportDateFilterMeta {
+  dateFrom: string | null;
+  dateTo: string | null;
+  dateField: "order_date" | "billing_date";
+}
 
 export interface CellMetric {
   quantity: number;

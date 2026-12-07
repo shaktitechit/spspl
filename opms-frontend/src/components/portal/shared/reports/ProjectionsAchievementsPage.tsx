@@ -31,6 +31,7 @@ import type {
   GridDensity,
   SelectedCellInfo,
   ProductGroupColumn,
+  ReportDateFilterPreset,
 } from "./types/projectionsAchievements.types";
 import {
   FINANCIAL_MONTHS,
@@ -45,6 +46,10 @@ import type {
   Rep3DProjectionMatrix,
 } from "./types/repReports.types";
 import { SheetToolbar } from "./components/SheetToolbar";
+import {
+  resolveDateFilterBounds,
+  formatDateFilterSummary,
+} from "./components/PerformanceDateFilter";
 import { SheetTable } from "./components/SheetTable";
 import { SheetStatusBar } from "./components/SheetStatusBar";
 import { formatINR } from "./components/SheetCell";
@@ -138,6 +143,10 @@ export default function ProjectionsAchievementsPage({
   const [selectedRep, setSelectedRep] = useState("all");
   const [selectedYear, setSelectedYear] = useState("2026-2027");
   const [selectedMonths, setSelectedMonths] = useState<string[]>([]);
+  const [partyDateFilter, setPartyDateFilter] =
+    useState<ReportDateFilterPreset>("all");
+  const [partyCustomDateFrom, setPartyCustomDateFrom] = useState("");
+  const [partyCustomDateTo, setPartyCustomDateTo] = useState("");
   const [density, setDensity] = useState<GridDensity>("compact");
   const [selectedCell, setSelectedCell] = useState<SelectedCellInfo | null>(null);
 
@@ -151,6 +160,16 @@ export default function ProjectionsAchievementsPage({
     setSelectedMonths([]);
   }, []);
 
+  const partyDateBounds = useMemo(
+    () =>
+      resolveDateFilterBounds(
+        partyDateFilter,
+        partyCustomDateFrom,
+        partyCustomDateTo,
+      ),
+    [partyDateFilter, partyCustomDateFrom, partyCustomDateTo],
+  );
+
   const { data: partyPerfApiData, isFetching: isPartyPerfFetching } =
     useGetPartyPerformanceReportQuery(
       {
@@ -158,6 +177,8 @@ export default function ProjectionsAchievementsPage({
         city: selectedCity,
         activeMonth: "all",
         search: searchTerm,
+        dateFrom: partyDateBounds.dateFrom,
+        dateTo: partyDateBounds.dateTo,
       },
       { skip: activeTab !== "party-performance" },
     );
@@ -621,6 +642,10 @@ export default function ProjectionsAchievementsPage({
   // ==========================================
   const [repPerfSearch, setRepPerfSearch] = useState("");
   const [repPerfYear, setRepPerfYear] = useState("2026-2027");
+  const [repPerfDateFilter, setRepPerfDateFilter] =
+    useState<ReportDateFilterPreset>("all");
+  const [repPerfCustomDateFrom, setRepPerfCustomDateFrom] = useState("");
+  const [repPerfCustomDateTo, setRepPerfCustomDateTo] = useState("");
   const [repPerfSelectedMonths, setRepPerfSelectedMonths] = useState<string[]>([]);
   const [repPerfDensity, setRepPerfDensity] = useState<GridDensity>("compact");
   const [selectedRepPerfCell, setSelectedRepPerfCell] =
@@ -636,12 +661,24 @@ export default function ProjectionsAchievementsPage({
     setRepPerfSelectedMonths([]);
   }, []);
 
+  const repDateBounds = useMemo(
+    () =>
+      resolveDateFilterBounds(
+        repPerfDateFilter,
+        repPerfCustomDateFrom,
+        repPerfCustomDateTo,
+      ),
+    [repPerfDateFilter, repPerfCustomDateFrom, repPerfCustomDateTo],
+  );
+
   const { data: repPerfApiData, isFetching: isRepPerfFetching } =
     useGetRepPerformanceReportQuery(
       {
         financialYear: repPerfYear,
         search: repPerfSearch,
         activeMonth: "all",
+        dateFrom: repDateBounds.dateFrom,
+        dateTo: repDateBounds.dateTo,
       },
       { skip: activeTab !== "rep-performance" },
     );
@@ -1134,6 +1171,12 @@ export default function ProjectionsAchievementsPage({
         selectedMonths,
         selectedCity,
         selectedRep,
+        dateFilterLabel: formatDateFilterSummary(
+          partyDateFilter,
+          partyCustomDateFrom,
+          partyCustomDateTo,
+          partyPerfDataType,
+        ),
       });
     } catch {
       toast.error("Failed to export Party Performance to Excel.");
@@ -1150,6 +1193,9 @@ export default function ProjectionsAchievementsPage({
     selectedMonths,
     selectedCity,
     selectedRep,
+    partyDateFilter,
+    partyCustomDateFrom,
+    partyCustomDateTo,
   ]);
 
   const handleExportPartyPlannerExcel = useCallback(async () => {
@@ -1191,6 +1237,12 @@ export default function ProjectionsAchievementsPage({
         dataType: repPerfDataType,
         gstMode: repPerfGstMode,
         selectedMonths: repPerfSelectedMonths,
+        dateFilterLabel: formatDateFilterSummary(
+          repPerfDateFilter,
+          repPerfCustomDateFrom,
+          repPerfCustomDateTo,
+          repPerfDataType,
+        ),
       });
     } catch {
       toast.error("Failed to export Sales Rep Performance to Excel.");
@@ -1205,6 +1257,9 @@ export default function ProjectionsAchievementsPage({
     repPerfDataType,
     repPerfGstMode,
     repPerfSelectedMonths,
+    repPerfDateFilter,
+    repPerfCustomDateFrom,
+    repPerfCustomDateTo,
   ]);
 
   const handleExportRepPlannerExcel = useCallback(async () => {
@@ -1473,6 +1528,12 @@ export default function ProjectionsAchievementsPage({
             availableReps={availableReps}
             selectedYear={selectedYear}
             onYearChange={setSelectedYear}
+            dateFilter={partyDateFilter}
+            onDateFilterChange={setPartyDateFilter}
+            customDateFrom={partyCustomDateFrom}
+            onCustomDateFromChange={setPartyCustomDateFrom}
+            customDateTo={partyCustomDateTo}
+            onCustomDateToChange={setPartyCustomDateTo}
             selectedMonths={selectedMonths}
             onToggleMonth={handleTogglePartyMonth}
             onSetSelectedMonths={setSelectedMonths}
@@ -1509,7 +1570,8 @@ export default function ProjectionsAchievementsPage({
             hasActiveFilters={
               searchTerm.trim().length > 0 ||
               selectedCity !== "all" ||
-              selectedRep !== "all"
+              selectedRep !== "all" ||
+              partyDateFilter !== "all"
             }
             onGoToAddParties={() => {
               setPlannerYear(selectedYear);
@@ -1606,6 +1668,12 @@ export default function ProjectionsAchievementsPage({
             onSearchChange={setRepPerfSearch}
             selectedYear={repPerfYear}
             onYearChange={setRepPerfYear}
+            dateFilter={repPerfDateFilter}
+            onDateFilterChange={setRepPerfDateFilter}
+            customDateFrom={repPerfCustomDateFrom}
+            onCustomDateFromChange={setRepPerfCustomDateFrom}
+            customDateTo={repPerfCustomDateTo}
+            onCustomDateToChange={setRepPerfCustomDateTo}
             selectedMonths={repPerfSelectedMonths}
             onToggleMonth={handleToggleRepMonth}
             onSetSelectedMonths={setRepPerfSelectedMonths}
@@ -1639,7 +1707,9 @@ export default function ProjectionsAchievementsPage({
             onToggleMonth={handleToggleRepMonth}
             onClearMonths={handleClearRepMonths}
             financialYear={repPerfYear}
-            hasActiveSearch={repPerfSearch.trim().length > 0}
+            hasActiveSearch={
+              repPerfSearch.trim().length > 0 || repPerfDateFilter !== "all"
+            }
             onGoToAddUsers={() => {
               setRepPlannerYear(repPerfYear);
               handleTabChange("rep-planner");

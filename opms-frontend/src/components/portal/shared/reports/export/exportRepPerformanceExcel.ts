@@ -36,6 +36,7 @@ export interface ExportRepPerformanceParams {
   dataType?: ProjectionDataType;
   gstMode?: ProjectionGstMode;
   selectedMonths: readonly string[];
+  dateFilterLabel?: string;
 }
 
 export async function buildRepPerformanceWorkbook({
@@ -47,6 +48,7 @@ export async function buildRepPerformanceWorkbook({
   dataType = "approved",
   gstMode = "with_gst",
   selectedMonths,
+  dateFilterLabel,
 }: ExportRepPerformanceParams): Promise<ExcelJS.Workbook> {
   const workbook = await createWorkbook();
   const ws = workbook.addWorksheet("Sales Rep Performance");
@@ -95,6 +97,7 @@ export async function buildRepPerformanceWorkbook({
       `Metric: ${modeLabel}`,
       `Data Type: ${dataTypeLabel}`,
       isValue ? `GST: ${gstLabel}` : null,
+      dateFilterLabel || null,
       `PG Breakdown: ${monthsSummary.label}`,
       `Representatives: ${rows.length}`,
       `Exported: ${formatExportTimestamp()}`,

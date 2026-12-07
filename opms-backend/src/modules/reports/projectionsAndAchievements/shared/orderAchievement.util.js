@@ -306,12 +306,69 @@ function pruneMonthlyProductGroups(monthlyProductGroups) {
   return pruned;
 }
 
+function getDateFieldForDataType(dataType) {
+  return dataType === 'billed' ? 'billing_date' : 'order_date';
+}
+
+function parseQueryDateBoundary(raw, isEnd = false) {
+  if (!raw) return null;
+  const str = String(raw).trim();
+  if (!str) return null;
+  const ymdMatch = str.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (ymdMatch) {
+    const year = parseInt(ymdMatch[1], 10);
+    const monthIdx = parseInt(ymdMatch[2], 10) - 1;
+    const day = parseInt(ymdMatch[3], 10);
+    return isEnd
+      ? new Date(Date.UTC(year, monthIdx, day, 23, 59, 59, 999))
+      : new Date(Date.UTC(year, monthIdx, day, 0, 0, 0, 0));
+  }
+  const parsed = new Date(str);
+  return Number.isNaN(parsed.getTime()) ? null : parsed;
+}
+
+/**
+ * Resolves the effective `[startDate, endDate]` window by intersecting optional
+ * `date_from` / `date_to` (or `dateFrom` / `dateTo`) query parameters with the
+ * selected Financial Year boundaries.
+ */
+function resolveEffectiveDateRange(fyStartDate, fyEndDate, query = {}) {
+  const rawFrom = query.date_from || query.dateFrom || '';
+  const rawTo = query.date_to || query.dateTo || '';
+  const parsedFrom = parseQueryDateBoundary(rawFrom, false);
+  const parsedTo = parseQueryDateBoundary(rawTo, true);
+
+  let effectiveStartDate = fyStartDate;
+  let effectiveEndDate = fyEndDate;
+
+  if (parsedFrom && parsedFrom.getTime() > effectiveStartDate.getTime()) {
+    effectiveStartDate = parsedFrom;
+  }
+  if (parsedTo && parsedTo.getTime() < effectiveEndDate.getTime()) {
+    effectiveEndDate = parsedTo;
+  }
+
+  const isDateFiltered = Boolean(parsedFrom || parsedTo);
+  const isEmptyRange = effectiveStartDate.getTime() > effectiveEndDate.getTime();
+
+  return {
+    effectiveStartDate,
+    effectiveEndDate,
+    isDateFiltered,
+    isEmptyRange,
+    dateFrom: parsedFrom ? String(rawFrom).trim() : null,
+    dateTo: parsedTo ? String(rawTo).trim() : null,
+  };
+}
+
 module.exports = {
   ORDER_ACHIEVEMENT_SELECT,
   buildOrderDateFilter,
   shouldIncludeOrderForReport,
   resolveOrderEventDate,
   isDateWithinRange,
+  getDateFieldForDataType,
+  resolveEffectiveDateRange,
   resolveLineQuantity,
   computeOrderLineAchievement,
   sanitizeProductGroupValue,

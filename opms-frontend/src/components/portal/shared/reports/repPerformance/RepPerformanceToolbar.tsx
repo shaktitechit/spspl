@@ -17,14 +17,22 @@ import type {
   ProjectionGstMode,
   GridDensity,
   MonthColumn,
+  ReportDateFilterPreset,
 } from "../types/projectionsAchievements.types";
 import { MultiMonthSelector } from "../components/MultiMonthSelector";
+import { PerformanceDateFilter } from "../components/PerformanceDateFilter";
 
 interface RepPerformanceToolbarProps {
   searchTerm: string;
   onSearchChange: (val: string) => void;
   selectedYear: string;
   onYearChange: (val: string) => void;
+  dateFilter: ReportDateFilterPreset;
+  onDateFilterChange: (val: ReportDateFilterPreset) => void;
+  customDateFrom: string;
+  onCustomDateFromChange: (val: string) => void;
+  customDateTo: string;
+  onCustomDateToChange: (val: string) => void;
   selectedMonths: readonly string[];
   onToggleMonth: (monthKey: string) => void;
   onSetSelectedMonths: (monthKeys: string[]) => void;
@@ -48,6 +56,12 @@ export function RepPerformanceToolbar({
   onSearchChange,
   selectedYear,
   onYearChange,
+  dateFilter,
+  onDateFilterChange,
+  customDateFrom,
+  onCustomDateFromChange,
+  customDateTo,
+  onCustomDateToChange,
   selectedMonths,
   onToggleMonth,
   onSetSelectedMonths,
@@ -89,6 +103,18 @@ export function RepPerformanceToolbar({
             selectedMonths={selectedMonths}
             onToggleMonth={onToggleMonth}
             onSetSelectedMonths={onSetSelectedMonths}
+          />
+
+          {/* Date Filter (Order Date for Approved, Billing Date for Billed) */}
+          <PerformanceDateFilter
+            dateFilter={dateFilter}
+            onDateFilterChange={onDateFilterChange}
+            customDateFrom={customDateFrom}
+            onCustomDateFromChange={onCustomDateFromChange}
+            customDateTo={customDateTo}
+            onCustomDateToChange={onCustomDateToChange}
+            dataType={dataType}
+            financialYear={selectedYear}
           />
 
           {/* Search Sales Rep */}

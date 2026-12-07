@@ -18,6 +18,8 @@ const {
   shouldIncludeOrderForReport,
   resolveOrderEventDate,
   isDateWithinRange,
+  getDateFieldForDataType,
+  resolveEffectiveDateRange,
   computeOrderLineAchievement,
   resolveMatchedProductGroupId,
   pruneMonthlyProductGroups,
@@ -50,13 +52,20 @@ async function getRepPerformanceReport(query = {}) {
     getTrackedSalesReps(financialYear, query.search),
   ]);
   const { projectionMode, dataType, gstMode } = config;
+  const {
+    effectiveStartDate,
+    effectiveEndDate,
+    isEmptyRange,
+    dateFrom,
+    dateTo,
+  } = resolveEffectiveDateRange(startDate, endDate, query);
   const repIds = salesReps.map((r) => r._id);
 
   const productToGroupMap = new Map();
   const productTypeMap = new Map();
   let orders = [];
 
-  if (repIds.length > 0) {
+  if (repIds.length > 0 && !isEmptyRange) {
     const [allProducts, fetchedOrders] = await Promise.all([
       Product.find({})
         .select('_id product_name product_group product_type')
@@ -71,7 +80,7 @@ async function getRepPerformanceReport(query = {}) {
               { created_by: { $in: repIds } },
             ],
           },
-          buildOrderDateFilter(dataType, startDate, endDate),
+          buildOrderDateFilter(dataType, effectiveStartDate, effectiveEndDate),
         ],
       })
         .select(ORDER_ACHIEVEMENT_SELECT)
@@ -129,7 +138,7 @@ async function getRepPerformanceReport(query = {}) {
   orders.forEach((ord) => {
     if (!shouldIncludeOrderForReport(ord, dataType)) return;
     const eventDate = resolveOrderEventDate(ord, dataType);
-    if (!isDateWithinRange(eventDate, startDate, endDate)) return;
+    if (!isDateWithinRange(eventDate, effectiveStartDate, effectiveEndDate)) return;
 
     const repObjId = ord.assigned_sales_user || ord.created_by;
     const rId = repObjId ? String(repObjId) : null;
@@ -256,6 +265,11 @@ async function getRepPerformanceReport(query = {}) {
     projectionMode,
     dataType,
     gstMode,
+    dateFilter: {
+      dateFrom,
+      dateTo,
+      dateField: getDateFieldForDataType(dataType),
+    },
     activeMonthKey,
     months: FINANCIAL_MONTHS,
     productGroups,

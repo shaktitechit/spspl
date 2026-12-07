@@ -19,6 +19,8 @@ const {
   shouldIncludeOrderForReport,
   resolveOrderEventDate,
   isDateWithinRange,
+  getDateFieldForDataType,
+  resolveEffectiveDateRange,
   computeOrderLineAchievement,
   resolveMatchedProductGroupId,
   pruneMonthlyProductGroups,
@@ -55,18 +57,25 @@ async function getPartyPerformanceReport(query = {}) {
     }),
   ]);
   const { projectionMode, dataType, gstMode } = config;
+  const {
+    effectiveStartDate,
+    effectiveEndDate,
+    isEmptyRange,
+    dateFrom,
+    dateTo,
+  } = resolveEffectiveDateRange(startDate, endDate, query);
 
   const partyIds = trackedParties.map((p) => p._id);
   const productToGroupMap = new Map();
   const productTypeMap = new Map();
   let orders = [];
 
-  if (partyIds.length > 0) {
+  if (partyIds.length > 0 && !isEmptyRange) {
     const orderMatch = {
       deletedAt: null,
       status: { $nin: ['draft', 'cancelled'] },
       party: { $in: partyIds },
-      $and: [buildOrderDateFilter(dataType, startDate, endDate)],
+      $and: [buildOrderDateFilter(dataType, effectiveStartDate, effectiveEndDate)],
     };
 
     if (
@@ -103,7 +112,7 @@ async function getPartyPerformanceReport(query = {}) {
   orders.forEach((ord) => {
     if (!shouldIncludeOrderForReport(ord, dataType)) return;
     const eventDate = resolveOrderEventDate(ord, dataType);
-    if (!isDateWithinRange(eventDate, startDate, endDate)) return;
+    if (!isDateWithinRange(eventDate, effectiveStartDate, effectiveEndDate)) return;
 
     const pId = String(ord.party);
     if (!partyOrdersMap.has(pId)) {
@@ -337,6 +346,11 @@ async function getPartyPerformanceReport(query = {}) {
     projectionMode,
     dataType,
     gstMode,
+    dateFilter: {
+      dateFrom,
+      dateTo,
+      dateField: getDateFieldForDataType(dataType),
+    },
     activeMonthKey,
     months: FINANCIAL_MONTHS,
     productGroups,
