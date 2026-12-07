@@ -193,6 +193,12 @@ async function sendWorkflowEmail({
       subject = `Order #${orderNo} Cancelled`;
       break;
 
+    case 'rollback':
+      templateName = EMAIL_TEMPLATES.ORDER_UPDATE;
+      defaultRecipients = [salesEmail, adminEmail].filter(Boolean);
+      subject = `Order #${orderNo} Rolled Back`;
+      break;
+
     default:
       templateName = EMAIL_TEMPLATES.ORDER_UPDATE;
       defaultRecipients = [salesEmail, adminEmail].filter(Boolean);

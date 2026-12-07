@@ -46,5 +46,6 @@ router.post('/:id/close-after-full-delivery', controller.closeAfterFullDelivery)
 
 router.post('/:id/submit', controller.submit);
 router.post('/:id/transition', controller.transition);
+router.post('/:id/rollback', controller.rollback);
 
 module.exports = router;

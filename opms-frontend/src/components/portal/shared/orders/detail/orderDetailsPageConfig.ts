@@ -32,6 +32,7 @@ export type OrderDetailHeaderAction =
   | "resume"
   | "reject"
   | "cancel"
+  | "rollback"
   | "resolve_order"
   | "final_statement";
 
@@ -82,7 +83,7 @@ export const ACCOUNT_ORDER_DETAILS_CONFIG: OrderDetailsPageConfig = {
     "attachments",
     "reminders",
   ],
-  headerActions: ["hold", "reject", "cancel", "final_statement"],
+  headerActions: ["hold", "reject", "cancel", "rollback", "final_statement"],
   lifecycleCapsMode: "shared",
   approvalsMode: "account",
   dispatchesMode: "account_create",
@@ -113,7 +114,7 @@ export const ADMIN_ORDER_DETAILS_CONFIG: OrderDetailsPageConfig = {
     "reminders",
     "communication",
   ],
-  headerActions: ["hold", "resume", "reject", "cancel", "final_statement"],
+  headerActions: ["hold", "resume", "reject", "cancel", "rollback", "final_statement"],
   resumeTargetStatus: "submitted",
   lifecycleCapsMode: "shared",
   approvalsMode: "admin",
@@ -176,6 +177,7 @@ export const FINANCE_ORDER_DETAILS_CONFIG: OrderDetailsPageConfig = {
     "hold",
     "resume",
     "cancel",
+    "rollback",
     "final_statement",
   ],
   resumeTargetStatus: "finance_review",

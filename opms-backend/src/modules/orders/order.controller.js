@@ -85,6 +85,22 @@ exports.transition = asyncHandler(async (req, res) => {
   res.json({ success: true, data });
 });
 
+exports.rollback = asyncHandler(async (req, res) => {
+  validation.assertRollback(req.body || {});
+  const { reason, target_status, email_options } = req.body || {};
+  const meta = {
+    ip: req.ip,
+    ua: req.get('User-Agent'),
+  };
+  const data = await service.rollback(
+    req.params.id,
+    { reason, target_status, email_options },
+    req.user,
+    meta
+  );
+  res.json({ success: true, data });
+});
+
 exports.history = asyncHandler(async (req, res) => {
   res.json({ success: true, data: await service.history(req.params.id, req.user) });
 });

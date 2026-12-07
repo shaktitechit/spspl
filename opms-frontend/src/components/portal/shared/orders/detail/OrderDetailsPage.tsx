@@ -76,6 +76,7 @@ import {
   usePatchDispatchMutation,
   usePatchOrderMutation,
   usePatchTransportMutation,
+  useRollbackOrderMutation,
   useTransitionOrderMutation,
 } from "@/store/api";
 import { useGetOrderPerformaQuery } from "@/store/api/slices/orderPerformaApi";
@@ -208,6 +209,8 @@ export default function OrderDetailsPage({
 
   const [transitionOrder, { isLoading: isSubmitting }] =
     useTransitionOrderMutation();
+  const [rollbackOrder, { isLoading: isRollingBack }] =
+    useRollbackOrderMutation();
   const [patchOrder, { isLoading: isPatching }] = usePatchOrderMutation();
   const [patchDispatch, { isLoading: isPatchingDispatch }] =
     usePatchDispatchMutation();
@@ -219,6 +222,13 @@ export default function OrderDetailsPage({
   const [transitioningTo, setTransitioningTo] = useState<string | null>(null);
   const [transitionRemarks, setTransitionRemarks] = useState("");
   const [transitionEmailOptions, setTransitionEmailOptions] = useState<WorkflowEmailOptions>({
+    send_email: false,
+    send_to_party: false,
+    recipients: [],
+  });
+  const [rollbackModalOpen, setRollbackModalOpen] = useState(false);
+  const [rollbackReason, setRollbackReason] = useState("");
+  const [rollbackEmailOptions, setRollbackEmailOptions] = useState<WorkflowEmailOptions>({
     send_email: false,
     send_to_party: false,
     recipients: [],
@@ -747,6 +757,30 @@ export default function OrderDetailsPage({
     ],
   );
 
+  const handleRollback = useCallback(async () => {
+    const reason = rollbackReason.trim();
+    if (!reason) {
+      toast.error("Rollback reason is required.");
+      return;
+    }
+    try {
+      await rollbackOrder({
+        id: orderId,
+        body: {
+          reason,
+          email_options: rollbackEmailOptions,
+        },
+      }).unwrap();
+      toast.success("Order rolled back successfully");
+      setRollbackModalOpen(false);
+      setRollbackReason("");
+      setRollbackEmailOptions({ send_email: false, send_to_party: false, recipients: [] });
+      handleRefetch();
+    } catch (rejected) {
+      toast.error(mutationRejectedMessage(rejected));
+    }
+  }, [orderId, rollbackReason, rollbackEmailOptions, rollbackOrder, handleRefetch]);
+
   const partyNameById = useMemo(
     () => buildPartyNameById(partiesQ.data),
     [partiesQ.data],
@@ -828,14 +862,17 @@ export default function OrderDetailsPage({
   );
 
   const sharedLifecycleCaps = useMemo(
-    () => computeOrderLifecycleActionCaps({ status, dispatches }),
-    [status, dispatches],
+    () => computeOrderLifecycleActionCaps({ status, dispatches, order: detail }),
+    [status, dispatches, detail],
   );
 
   const canHold = sharedLifecycleCaps.canHold;
   const canCancel = sharedLifecycleCaps.canCancel;
   const canReject = sharedLifecycleCaps.canReject;
+  const canRollback = sharedLifecycleCaps.canRollback;
+  const isRollbackableStatus = sharedLifecycleCaps.isRollbackableStatus;
   const lockReason = sharedLifecycleCaps.lockReason;
+  const rollbackLockReason = sharedLifecycleCaps.rollbackLockReason;
 
   const adminAllowedTransitions = useMemo(() => {
     if (status === "draft") return ["submitted", "cancelled"];
@@ -878,7 +915,7 @@ export default function OrderDetailsPage({
     return "Resume";
   }, [config.approvalsMode, status]);
 
-  const busy = isSubmitting || isPatching;
+  const busy = isSubmitting || isPatching || isRollingBack;
 
   const performaRecord = performaQ.data;
   const orderPerformaField =
@@ -1286,6 +1323,72 @@ export default function OrderDetailsPage({
         </LargeModalPortal>
       )}
 
+      {rollbackModalOpen && (
+        <LargeModalPortal>
+          <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]">
+            <div className="w-full max-w-md rounded-xl border border-slate-200/90 bg-white p-5 shadow-xl dark:border-white/10 dark:bg-slate-900">
+              <h3 className="text-lg font-semibold text-slate-900 dark:text-slate-50">
+                Rollback Order
+              </h3>
+              <p className="mt-1 text-sm text-slate-600 dark:text-slate-400">
+                Restore this{" "}
+                <span className="font-semibold text-slate-800 dark:text-slate-200">
+                  {status.replace(/_/g, " ")}
+                </span>{" "}
+                order to{" "}
+                <span className="font-semibold text-indigo-700 dark:text-indigo-300">
+                  {detail?.rollback_snapshot &&
+                  typeof detail.rollback_snapshot === "object" &&
+                  typeof (detail.rollback_snapshot as Record<string, unknown>).status === "string"
+                    ? String((detail.rollback_snapshot as Record<string, unknown>).status).replace(/_/g, " ")
+                    : "its previous stage"}
+                </span>
+                .
+              </p>
+              <div className="mt-4 space-y-4">
+                <div>
+                  <label className="text-xs font-medium text-slate-700 dark:text-slate-300 font-sans">
+                    Rollback Reason (Required)
+                  </label>
+                  <textarea
+                    value={rollbackReason}
+                    onChange={(e) => setRollbackReason(e.target.value)}
+                    rows={3}
+                    className="w-full mt-1.5 rounded-lg border border-slate-200/95 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-indigo-600 focus:ring-2 focus:ring-indigo-500/25 dark:border-white/15 dark:bg-slate-955 dark:text-slate-50 font-sans"
+                    placeholder="Explain why this order is being rolled back..."
+                  />
+                </div>
+
+                <WorkflowEmailControls
+                  order={detail}
+                  scope="generic"
+                  value={rollbackEmailOptions}
+                  onChange={setRollbackEmailOptions}
+                />
+              </div>
+              <div className="mt-6 flex justify-end gap-3 font-sans font-medium">
+                <Button
+                  variant="secondary"
+                  disabled={isRollingBack}
+                  onClick={() => {
+                    setRollbackModalOpen(false);
+                    setRollbackReason("");
+                  }}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  disabled={isRollingBack || !rollbackReason.trim()}
+                  onClick={() => void handleRollback()}
+                >
+                  {isRollingBack ? "Rolling back..." : "Confirm Rollback"}
+                </Button>
+              </div>
+            </div>
+          </div>
+        </LargeModalPortal>
+      )}
+
       {confirmResolveOpen && (
         <LargeModalPortal>
           <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/45 p-4 backdrop-blur-[1px]">
@@ -1565,6 +1668,20 @@ export default function OrderDetailsPage({
                     Cancel
                   </button>
                 )}
+
+                {/* Rollback (cancelled / rejected orders without submitted dispatch) */}
+                {hasHeaderAction(config, "rollback") &&
+                  isRollbackableStatus && (
+                    <button
+                      type="button"
+                      disabled={!canRollback || busy}
+                      title={rollbackLockReason}
+                      onClick={() => setRollbackModalOpen(true)}
+                      className="rounded-md bg-indigo-600 px-2 py-1 text-2xs font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40 active:scale-[0.98] cursor-pointer"
+                    >
+                      Rollback
+                    </button>
+                  )}
 
                 {/* Final Order Statement */}
                 {hasHeaderAction(config, "final_statement") &&

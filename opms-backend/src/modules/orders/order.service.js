@@ -1464,6 +1464,20 @@ async function transition(id, body, user, reqMeta) {
   });
 }
 
+async function rollback(id, body, user, reqMeta) {
+  await getById(id, user);
+  return workflowService.rollbackOrderStatus({
+    orderId: id,
+    userId: user._id,
+    reason: body.reason,
+    targetStatus: body.target_status,
+    ip_address: reqMeta.ip,
+    user_agent: reqMeta.ua,
+    actorUser: user,
+    email_options: body.email_options,
+  });
+}
+
 async function syncOrderPrioritiesFromEdd() {
   const { Order } = getModels();
   const cursor = Order.find({
@@ -2552,6 +2566,7 @@ module.exports = {
   create,
   update,
   transition,
+  rollback,
   submitOrder,
   history,
   fulfillment,

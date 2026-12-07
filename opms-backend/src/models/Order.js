@@ -579,6 +579,30 @@ const orderSchema = new mongoose.Schema(
     remarks: String,
     internal_notes: String,
 
+    /* ----- Rollback Snapshot & Audit ----- */
+    rollback_snapshot: {
+      status: String,
+      lifecycle_status: String,
+      workflow_stage: String,
+      current_action: String,
+      process_stage: String,
+      finance_approval_status: String,
+      account_approval_status: String,
+      admin_approval_status: String,
+      dispatch_status: String,
+      pending_with_role: String,
+      current_department: String,
+      had_submitted_dispatch: { type: Boolean, default: false },
+      cancelled_dispatch_ids: [{ type: mongoose.Schema.Types.ObjectId, ref: "OrderDispatch" }],
+      captured_from_status: String,
+      captured_at: Date,
+      captured_by: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    },
+    last_rollback_at: Date,
+    last_rollback_by: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    last_rollback_reason: String,
+    rollback_count: { type: Number, default: 0 },
+
     /* ----- Performa ----- */
     order_performa: {
       type: mongoose.Schema.Types.ObjectId,

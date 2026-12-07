@@ -180,6 +180,26 @@ export const ordersApi = medicaApi.injectEndpoints({
         { type: "Order", id: arg.id },
       ],
     }),
+    rollbackOrder: build.mutation<
+      unknown,
+      { id: string; body: { reason: string; target_status?: string; email_options?: Record<string, unknown> } }
+    >({
+      query: ({ id, body }) => ({
+        url: `orders/${id}/rollback`,
+        method: "POST",
+        body,
+      }),
+      transformResponse: (raw: ApiEnvelope<unknown>) => unwrapEnvelope(raw),
+      invalidatesTags: (_r, _e, arg) => [
+        ...orderEntityTags(arg.id),
+        "Approvals",
+        "OrderApprovals",
+        "FinanceQueue",
+        "FinanceSummary",
+        "Dispatch",
+        { type: "Order", id: arg.id },
+      ],
+    }),
     submitOrder: build.mutation<
       unknown,
       { id: string; body: Record<string, unknown> }
@@ -318,6 +338,7 @@ export const {
   useDeleteOrderMutation,
   useRestoreOrderMutation,
   useTransitionOrderMutation,
+  useRollbackOrderMutation,
   useSubmitOrderMutation,
   useCloseOrderMutation,
   useReopenOrderMutation,

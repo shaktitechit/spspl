@@ -189,13 +189,50 @@ function salesMayEditPricing(orderStatus) {
   return !financeApprovalLockedStatuses().has(normalizeOrderStatus(orderStatus));
 }
 
+const ROLLBACK_ELIGIBLE_STATUSES = new Set([
+  ORDER_STATUS.CANCELLED,
+  ORDER_STATUS.FINANCE_REJECTED,
+  ORDER_STATUS.ACCOUNT_REJECTED,
+]);
+
+const ROLLBACK_BLOCKED_TARGET_STATUSES = new Set([
+  ORDER_STATUS.IN_TRANSIT,
+  ORDER_STATUS.DELIVERED,
+  ORDER_STATUS.CLOSED,
+  ORDER_STATUS.CANCELLED,
+  ORDER_STATUS.FINANCE_REJECTED,
+  ORDER_STATUS.ACCOUNT_REJECTED,
+]);
+
+const ROLLBACK_ALLOWED_ROLES = Object.freeze({
+  [ORDER_STATUS.CANCELLED]: new Set(['admin', 'super_admin', 'sales', 'coordinator']),
+  [ORDER_STATUS.FINANCE_REJECTED]: new Set(['finance', 'admin', 'super_admin']),
+  [ORDER_STATUS.ACCOUNT_REJECTED]: new Set(['account', 'admin', 'super_admin']),
+});
+
+/**
+ * True if any of the user's OPMS access_roles may roll back an order from `fromStatus`.
+ */
+function rolesAllowRollback(userRolesRaw, fromStatus) {
+  const from = normalizeOrderStatus(fromStatus);
+  const allowed = ROLLBACK_ALLOWED_ROLES[from];
+  if (!allowed) return false;
+  const roles = (Array.isArray(userRolesRaw) ? userRolesRaw : [userRolesRaw])
+    .map(normalizeDepartment)
+    .filter(Boolean);
+  return roles.some((r) => allowed.has(r));
+}
+
 module.exports = {
   normalizeDepartment,
   departmentAllowsTransition,
   rolesAllowTransition,
+  rolesAllowRollback,
   isTransitionAllowed,
   flagBlocksTransition,
   financeApprovalLockedStatuses,
   salesMayEditPricing,
   DEPT_CAN_SET_STATUS,
+  ROLLBACK_ELIGIBLE_STATUSES,
+  ROLLBACK_BLOCKED_TARGET_STATUSES,
 };

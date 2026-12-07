@@ -14,6 +14,24 @@ function assertTransition(body) {
   }
 }
 
+function assertRollback(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    throw new ApiError(400, 'JSON body required');
+  }
+  const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+  if (!reason) {
+    throw new ApiError(400, 'Rollback reason is required');
+  }
+  if (reason.length > 500) {
+    throw new ApiError(400, 'Rollback reason must be 500 characters or fewer');
+  }
+  if (body.target_status !== undefined && body.target_status !== null && body.target_status !== '') {
+    if (!ORDER_STATUS_VALUES.includes(body.target_status)) {
+      throw new ApiError(400, 'Invalid target_status');
+    }
+  }
+}
+
 function assertBulkSalesTransfer(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     throw new ApiError(400, 'JSON body required');
@@ -70,4 +88,4 @@ function assertBulkSalesTransfer(body) {
   }
 }
 
-module.exports = { assertTransition, assertBulkSalesTransfer };
+module.exports = { assertTransition, assertRollback, assertBulkSalesTransfer };

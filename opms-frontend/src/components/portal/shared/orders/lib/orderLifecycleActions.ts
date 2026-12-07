@@ -30,35 +30,75 @@ export function hasSubmittedDispatch(
   });
 }
 
+const ROLLBACK_ELIGIBLE_STATUSES = new Set([
+  "cancelled",
+  "finance_rejected",
+  "account_rejected",
+]);
+
 export type OrderLifecycleActionCaps = {
   /** No submitted dispatch yet and order is not terminal. */
   canMutateLifecycle: boolean;
   canHold: boolean;
   canCancel: boolean;
   canReject: boolean;
+  /** True when order is cancelled/rejected and had no submitted dispatch. */
+  canRollback: boolean;
+  isRollbackableStatus: boolean;
   hasSubmittedDispatch: boolean;
   lockReason: string | undefined;
+  rollbackLockReason: string | undefined;
 };
 
 /**
  * Hold / Cancel / Reject stay enabled for all portals until a dispatch is submitted.
+ * Rollback is enabled only for cancelled / rejected orders that never had a submitted dispatch.
  */
 export function computeOrderLifecycleActionCaps(options: {
   status: string;
   dispatches?: Record<string, unknown>[] | null;
+  order?: Record<string, unknown> | null;
   /** When true, Hide Hold (order already on hold). */
   alreadyOnHold?: boolean;
 }): OrderLifecycleActionCaps {
   const status = String(options.status || "").toLowerCase();
   const submitted = hasSubmittedDispatch(options.dispatches);
-  const isTerminal = TERMINAL_STATUSES.has(status);
-  const isDraft = status === "draft";
-  const canMutateLifecycle = !isTerminal && !submitted;
+  const order = options.order;
+  const snapshot =
+    order?.rollback_snapshot && typeof order.rollback_snapshot === "object"
+      ? (order.rollback_snapshot as Record<string, unknown>)
+      : null;
+  const snapshotHadSubmittedDispatch = Boolean(snapshot?.had_submitted_dispatch);
+  const orderDispatchProgress = ["partial", "completed"].includes(
+    String(order?.dispatch_status || "").toLowerCase(),
+  );
+  const orderItems = Array.isArray(order?.order_items)
+    ? (order.order_items as Record<string, unknown>[])
+    : [];
+  const hasDispatchedQty = orderItems.some(
+    (item) => Number(item?.dispatched_quantity || 0) > 0,
+  );
+  const dispatchBlocked =
+    submitted ||
+    snapshotHadSubmittedDispatch ||
+    orderDispatchProgress ||
+    hasDispatchedQty;
 
-  const lockReason = submitted
+  const isTerminal = TERMINAL_STATUSES.has(status);
+  const isRollbackableStatus = ROLLBACK_ELIGIBLE_STATUSES.has(status);
+  const isDraft = status === "draft";
+  const canMutateLifecycle = !isTerminal && !dispatchBlocked;
+
+  const lockReason = dispatchBlocked
     ? "Unavailable after a dispatch batch has been created and submitted"
     : isTerminal
       ? "Order is already closed, cancelled, or rejected"
+      : undefined;
+
+  const rollbackLockReason = !isRollbackableStatus
+    ? "Only cancelled or rejected orders can be rolled back"
+    : dispatchBlocked
+      ? "Unavailable because a dispatch batch was already created and submitted before cancel/reject"
       : undefined;
 
   const alreadyOnHold = options.alreadyOnHold ?? status === "on_hold";
@@ -68,7 +108,10 @@ export function computeOrderLifecycleActionCaps(options: {
     canHold: canMutateLifecycle && !alreadyOnHold && !isDraft,
     canCancel: canMutateLifecycle,
     canReject: canMutateLifecycle && status !== "on_hold" && !isDraft,
-    hasSubmittedDispatch: submitted,
+    canRollback: isRollbackableStatus && !dispatchBlocked,
+    isRollbackableStatus,
+    hasSubmittedDispatch: dispatchBlocked,
     lockReason,
+    rollbackLockReason,
   };
 }
