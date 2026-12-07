@@ -245,6 +245,51 @@ export const ordersApi = medicaApi.injectEndpoints({
         { type: "Order", id: "RETURN_LIST" },
       ],
     }),
+    bulkTransferSales: build.mutation<
+      {
+        matchedCount: number;
+        modifiedCount: number;
+        unbilledModifiedCount: number;
+        from_user_id: string;
+        to_user_id: string;
+        order_ids: string[];
+      },
+      {
+        from_user_id: string;
+        to_user_id: string;
+        scope: "all" | "selected";
+        order_ids?: string[];
+        include_closed_delivered?: boolean;
+        include_cancelled?: boolean;
+        include_on_hold?: boolean;
+        include_drafts?: boolean;
+        transfer_created_by?: boolean;
+        transfer_unbilled?: boolean;
+        remarks?: string;
+      }
+    >({
+      query: (body) => ({
+        url: "orders/bulk-transfer-sales",
+        method: "POST",
+        body,
+      }),
+      transformResponse: (
+        raw: ApiEnvelope<{
+          matchedCount: number;
+          modifiedCount: number;
+          unbilledModifiedCount: number;
+          from_user_id: string;
+          to_user_id: string;
+          order_ids: string[];
+        }>,
+      ) => unwrapEnvelope(raw),
+      invalidatesTags: [
+        { type: "Orders", id: "LIST" },
+        { type: "Orders", id: "STATS" },
+        "Order",
+        "UnbilledOrders",
+      ],
+    }),
   }),
 });
 
@@ -276,4 +321,5 @@ export const {
   useSubmitOrderMutation,
   useCloseOrderMutation,
   useReopenOrderMutation,
+  useBulkTransferSalesMutation,
 } = ordersApi;

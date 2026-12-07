@@ -782,6 +782,23 @@ function stageListFilter(scopeQuery, query) {
     filter.priority = String(query.priority).toLowerCase();
   }
 
+  const assignedSalesUserRaw = String(query.assigned_sales_user || '').trim();
+  if (assignedSalesUserRaw && mongoose.Types.ObjectId.isValid(assignedSalesUserRaw)) {
+    const salesUserObjId = new mongoose.Types.ObjectId(assignedSalesUserRaw);
+    const includeCreatedBy =
+      query.include_created_by === 'true' || query.include_created_by === true;
+    if (includeCreatedBy) {
+      and.push({
+        $or: [
+          { assigned_sales_user: salesUserObjId },
+          { created_by: salesUserObjId },
+        ],
+      });
+    } else {
+      filter.assigned_sales_user = salesUserObjId;
+    }
+  }
+
   const from = query.dateFrom ? new Date(query.dateFrom) : null;
   const to = query.dateTo ? new Date(query.dateTo) : null;
   const hasFrom = from && !Number.isNaN(from.getTime());

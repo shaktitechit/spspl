@@ -25,7 +25,8 @@ export type ListOrdersHeaderAction =
   | "sheet"
   | "analytics"
   | "dashboard"
-  | "createDraft";
+  | "createDraft"
+  | "salesTransfer";
 
 /** Tab ids used by list URL / bottom strip (sales adds `draft`). */
 export type ListOrdersTabId = OrderWorkflowTabCategory | "draft";
@@ -98,6 +99,10 @@ export const ADMIN_LIST_ORDERS_CONFIG: ListOrdersPageConfig = {
 export const SUPER_ADMIN_LIST_ORDERS_CONFIG: ListOrdersPageConfig = {
   ...ADMIN_LIST_ORDERS_CONFIG,
   portalHome: "/super_admin",
+  headerActions: [
+    ...ADMIN_LIST_ORDERS_CONFIG.headerActions,
+    "salesTransfer",
+  ],
   sheetPortal: "super_admin",
   allowSuperAdminEdit: true,
   useSuperAdminSheet: true,

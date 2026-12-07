@@ -20,6 +20,7 @@ router.get('/workflow-context', controller.getWorkflowContext);
 router.post('/', controller.create);
 
 router.get('/deleted', controller.listDeleted);
+router.post('/bulk-transfer-sales', controller.bulkTransferSales);
 
 router.get('/:id/history', controller.history);
 router.get('/:id/fulfillment', controller.fulfillment);

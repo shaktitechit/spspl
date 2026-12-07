@@ -154,6 +154,19 @@ exports.superSheetUpdate = asyncHandler(async (req, res) => {
   res.json({ success: true, data });
 });
 
+/** Super-admin bulk sales transfer — reassigns sales rep across orders. */
+exports.bulkTransferSales = asyncHandler(async (req, res) => {
+  if (!req.user || !hasOpmsRole(req.user, ROLES.SUPER_ADMIN)) {
+    throw new ApiError(403, 'Only super_admin can perform bulk sales transfer');
+  }
+  validation.assertBulkSalesTransfer(req.body || {});
+  const data = await service.bulkTransferSales(req.body || {}, req.user, {
+    ip: req.ip,
+    ua: req.get('User-Agent'),
+  });
+  res.json({ success: true, data });
+});
+
 exports.getPerforma = asyncHandler(async (req, res) => {
   const orderPerformaService = require('./orderPerforma.service');
   const data = await orderPerformaService.getOrderPerforma(req.params.id, req.user);

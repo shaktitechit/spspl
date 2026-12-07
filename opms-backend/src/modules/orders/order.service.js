@@ -1510,6 +1510,160 @@ async function syncOrderPrioritiesFromEdd() {
   return { scanned, updated };
 }
 
+/**
+ * Super-admin bulk sales transfer: reassign `assigned_sales_user` (and optionally
+ * `created_by` + linked `UnbilledOrder.created_by`) from one user to another.
+ */
+async function bulkTransferSales(body, user, reqMeta = {}) {
+  if (!user || !hasOpmsRole(user, ROLES.SUPER_ADMIN)) {
+    throw new ApiError(403, 'Only super_admin can perform bulk sales transfer');
+  }
+
+  const { Order, UnbilledOrder, User, ActivityLog } = getModels();
+  const fromId = String(body.from_user_id).trim();
+  const toId = String(body.to_user_id).trim();
+  const fromObjectId = new mongoose.Types.ObjectId(fromId);
+  const toObjectId = new mongoose.Types.ObjectId(toId);
+
+  const [fromUser, toUser] = await Promise.all([
+    User.findById(fromObjectId).select('_id name username email').lean(),
+    User.findById(toObjectId).select('_id name username email is_active deletedAt').lean(),
+  ]);
+
+  if (!toUser || toUser.deletedAt) {
+    throw new ApiError(404, 'Target sales user not found');
+  }
+  if (toUser.is_active === false) {
+    throw new ApiError(400, 'Target sales user is inactive');
+  }
+
+  const scope = body.scope === undefined ? 'all' : String(body.scope).trim();
+  const includeClosedDelivered = body.include_closed_delivered === true;
+  const includeCancelled = body.include_cancelled === true;
+  const includeOnHold = body.include_on_hold === true;
+  const includeDrafts = body.include_drafts !== false;
+  const transferCreatedBy = body.transfer_created_by !== false;
+  const transferUnbilled = body.transfer_unbilled !== false;
+  const remarks = typeof body.remarks === 'string' ? body.remarks.trim() : '';
+
+  const filter = { deletedAt: null };
+  if (transferCreatedBy) {
+    filter.$or = [
+      { assigned_sales_user: fromObjectId },
+      { created_by: fromObjectId },
+    ];
+  } else {
+    filter.assigned_sales_user = fromObjectId;
+  }
+
+  const excludedStatuses = [];
+  if (!includeClosedDelivered) {
+    excludedStatuses.push(ORDER_STATUS.CLOSED, ORDER_STATUS.DELIVERED);
+  }
+  if (!includeCancelled) {
+    excludedStatuses.push(ORDER_STATUS.CANCELLED);
+  }
+  if (!includeOnHold) {
+    excludedStatuses.push(ORDER_STATUS.ON_HOLD);
+  }
+  if (!includeDrafts) {
+    excludedStatuses.push(ORDER_STATUS.DRAFT);
+  }
+  if (excludedStatuses.length > 0) {
+    filter.status = { $nin: excludedStatuses };
+  }
+
+  if (scope === 'selected') {
+    filter._id = {
+      $in: body.order_ids.map((id) => new mongoose.Types.ObjectId(String(id))),
+    };
+  }
+
+  const affectedOrders = await Order.find(filter)
+    .select('_id order_no status assigned_sales_user created_by')
+    .lean();
+
+  if (affectedOrders.length === 0) {
+    return {
+      matchedCount: 0,
+      modifiedCount: 0,
+      unbilledModifiedCount: 0,
+      from_user_id: fromId,
+      to_user_id: toId,
+      order_ids: [],
+    };
+  }
+
+  const affectedIds = affectedOrders.map((o) => o._id);
+
+  await Order.updateMany(
+    {
+      _id: { $in: affectedIds },
+      $or: [
+        { assigned_sales_user: fromObjectId },
+        { assigned_sales_user: null },
+        { assigned_sales_user: { $exists: false } },
+      ],
+    },
+    { $set: { assigned_sales_user: toObjectId, updated_by: user._id } },
+  );
+
+  if (transferCreatedBy) {
+    await Order.updateMany(
+      { _id: { $in: affectedIds }, created_by: fromObjectId },
+      { $set: { created_by: toObjectId, updated_by: user._id } },
+    );
+  }
+
+  let unbilledModifiedCount = 0;
+  if (transferUnbilled && transferCreatedBy && UnbilledOrder) {
+    const unbilledRes = await UnbilledOrder.updateMany(
+      {
+        deletedAt: null,
+        order: { $in: affectedIds },
+        created_by: fromObjectId,
+      },
+      { $set: { created_by: toObjectId, updated_by: user._id } },
+    );
+    unbilledModifiedCount = unbilledRes.modifiedCount || 0;
+  }
+
+  const fromLabel = fromUser?.name || fromUser?.username || fromUser?.email || fromId;
+  const toLabel = toUser.name || toUser.username || toUser.email || toId;
+  const baseMessage = `Sales rep transferred from ${fromLabel} to ${toLabel}`;
+  const logMessage = remarks ? `${baseMessage} (${remarks})` : baseMessage;
+
+  if (ActivityLog) {
+    const logs = affectedOrders.map((ord) => ({
+      actor: user._id,
+      entity_type: 'order',
+      entity_id: ord._id,
+      action: 'sales_rep_transferred',
+      message: logMessage,
+      old_value: {
+        assigned_sales_user: ord.assigned_sales_user ? String(ord.assigned_sales_user) : null,
+        created_by: ord.created_by ? String(ord.created_by) : null,
+      },
+      new_value: {
+        assigned_sales_user: toId,
+        ...(transferCreatedBy ? { created_by: toId } : {}),
+      },
+      ip_address: reqMeta.ip,
+      user_agent: reqMeta.ua,
+    }));
+    await ActivityLog.insertMany(logs, { ordered: false }).catch(() => {});
+  }
+
+  return {
+    matchedCount: affectedIds.length,
+    modifiedCount: affectedIds.length,
+    unbilledModifiedCount,
+    from_user_id: fromId,
+    to_user_id: toId,
+    order_ids: affectedIds.map(String),
+  };
+}
+
 async function processOrderJob({ type, payload = {} }) {
   switch (type) {
     case 'sync_party_rates': {
@@ -2416,5 +2570,6 @@ module.exports = {
   processOrderJob,
   syncFromGoogleSheet,
   superSheetUpdate,
+  bulkTransferSales,
   shootPostAdminApprovalEmails,
 };

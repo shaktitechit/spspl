@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
+  ArrowRightLeft,
   FileText,
   LayoutDashboard,
   Plus,
@@ -16,6 +17,9 @@ import {
 } from "lucide-react";
 
 import TransportPlanModal from "../detail/modals/TransportPlanModal";
+import { SalesTransferModal } from "../modals/SalesTransferModal";
+import { hasOpmsRole } from "@/lib/opmsAuth";
+import { useAppSelector } from "@/store/hooks";
 
 import { ConfirmDeleteDraftModal } from "@/components/portal/sales/components/modals/ConfirmDeleteDraftModal";
 import { OrderDetailModal } from "@/components/portal/sales/components/modals/OrderDetailModal";
@@ -167,6 +171,10 @@ export default function ListOrdersPage({
 
   const [isSheetOpen, setIsSheetOpen] = useState(false);
   const [isAnalyticsOpen, setIsAnalyticsOpen] = useState(false);
+  const [isSalesTransferOpen, setIsSalesTransferOpen] = useState(false);
+  const isSuperAdmin = useAppSelector((state) =>
+    hasOpmsRole(state.auth.user, "super_admin"),
+  );
   const [viewOrderId, setViewOrderId] = useState<string | null>(null);
   const [editOrderId, setEditOrderId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{
@@ -443,6 +451,17 @@ export default function ListOrdersPage({
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {hasAction("salesTransfer") && isSuperAdmin && (
+              <button
+                type="button"
+                onClick={() => setIsSalesTransferOpen(true)}
+                className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-xs font-semibold text-amber-800 shadow-sm transition hover:bg-amber-100 dark:border-amber-700/50 dark:bg-amber-950/40 dark:text-amber-300 dark:hover:bg-amber-900/30"
+                title="Transfer orders between sales representatives"
+              >
+                <ArrowRightLeft className="h-3 w-3" />
+                Sales Transfer
+              </button>
+            )}
             {hasAction("sheet") && (
               <button
                 type="button"
@@ -962,6 +981,18 @@ export default function ListOrdersPage({
           onClose={() => setIsAnalyticsOpen(false)}
           partyNameById={partyNameById}
           portal={sheetPortal === "super_admin" ? "super_admin" : sheetPortal}
+        />
+      )}
+
+      {hasAction("salesTransfer") && isSuperAdmin && (
+        <SalesTransferModal
+          isOpen={isSalesTransferOpen}
+          onClose={() => setIsSalesTransferOpen(false)}
+          onTransferred={() => {
+            void refetch();
+            if (needsBulkOrders) void bulkQ.refetch();
+          }}
+          partyNameById={partyNameById}
         />
       )}
 
