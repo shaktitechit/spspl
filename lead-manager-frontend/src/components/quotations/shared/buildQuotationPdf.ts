@@ -520,7 +520,8 @@ export async function buildQuotationPdf(input: BuildQuotationPdfInput): Promise<
   const { quotation, company, portalLabel = "Lead Manager", downloadedBy } = input;
 
   let kitCompositionByProductId = input.kitCompositionByProductId;
-  if (!kitCompositionByProductId && typeof window !== "undefined") {
+  const unitNameById = new Map<string, string>();
+  if (typeof window !== "undefined") {
     const hasLinkedProducts = (quotation.items || []).some((it) =>
       Boolean(idFromRef((it as { product?: unknown }).product)),
     );
@@ -529,15 +530,33 @@ export async function buildQuotationPdf(input: BuildQuotationPdfInput): Promise<
         const token = readSessionFromStorage()?.token;
         const headers: Record<string, string> = {};
         if (token) headers.Authorization = `Bearer ${token}`;
-        const res = await fetch(
-          `${PRODUCT_SERVICE_URL}/api/product-kit-items?paginate=false`,
-          { headers, credentials: "include" },
-        );
-        if (res.ok) {
-          const json = (await res.json()) as { data?: unknown; items?: unknown };
+        const [kitRes, metaRes] = await Promise.all([
+          !kitCompositionByProductId
+            ? fetch(`${PRODUCT_SERVICE_URL}/api/product-kit-items?paginate=false`, {
+                headers,
+                credentials: "include",
+              })
+            : Promise.resolve(null),
+          fetch(`${PRODUCT_SERVICE_URL}/api/products/meta-options`, {
+            headers,
+            credentials: "include",
+          }),
+        ]);
+        if (kitRes && kitRes.ok) {
+          const json = (await kitRes.json()) as { data?: unknown; items?: unknown };
           kitCompositionByProductId = buildKitCompositionMap(
             json?.data ?? json?.items ?? json,
           );
+        }
+        if (metaRes.ok) {
+          const metaJson = (await metaRes.json()) as {
+            data?: { units?: Array<{ _id?: string; name?: string }> };
+            units?: Array<{ _id?: string; name?: string }>;
+          };
+          const units = metaJson?.data?.units ?? metaJson?.units ?? [];
+          for (const u of units) {
+            if (u?._id && u?.name) unitNameById.set(String(u._id), String(u.name));
+          }
         }
       } catch {
         // Non-blocking fallback
@@ -1149,14 +1168,11 @@ export async function buildQuotationPdf(input: BuildQuotationPdfInput): Promise<
           Math.abs(Number(it.quantity) || 0),
           0,
           resolvedKitMap,
+          unitNameById,
         )
       : [];
     if (kitBuckets.length > 0) {
       descLines.push("Included Kit Items:");
-      for (const b of kitBuckets) {
-        const line = `  • ${b.name}${b.sku ? ` (${b.sku})` : ""} - Qty: ${b.quantity}`;
-        descLines.push(...pdf.splitTextToSize(line, 51));
-      }
     }
 
     const isItemGstUnticked = quotation.gst_enabled === false || it.gst_enabled === false;
@@ -1268,6 +1284,67 @@ export async function buildQuotationPdf(input: BuildQuotationPdfInput): Promise<
     pdf.text(formatCurrency(it.line_total), x + cols[8].w - 1.5, currentY + 4.5, { align: "right" });
 
     currentY += rHeight;
+
+    for (const b of kitBuckets) {
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(7.5);
+      const kitLabel = `• ${b.name}${b.sku ? ` (${b.sku})` : ""}`;
+      const kitLines = pdf.splitTextToSize(kitLabel, cols[1].w - 4);
+      const kitRowH = Math.max(kitLines.length * 3.0 + 3.0, 6.0);
+
+      checkPageBreak(kitRowH, true);
+
+      pdf.setFillColor(...LIGHT_BG);
+      pdf.rect(M, currentY, CONTENT_W, kitRowH, "F");
+
+      pdf.setDrawColor(...LINE);
+      pdf.setLineWidth(0.2);
+      pdf.rect(M, currentY, CONTENT_W, kitRowH, "S");
+
+      let kx = M;
+      for (let cIdx = 0; cIdx < cols.length; cIdx += 1) {
+        const c = cols[cIdx];
+        pdf.line(kx + c.w, currentY, kx + c.w, currentY + kitRowH);
+        kx += c.w;
+      }
+
+      kx = M + cols[0].w;
+
+      pdf.setFont("helvetica", "normal");
+      pdf.setFontSize(7.5);
+      pdf.setTextColor(...TEXT);
+      let kitDescY = currentY + 3.8;
+      for (const kl of kitLines) {
+        pdf.text(kl, kx + 2.5, kitDescY);
+        kitDescY += 3.0;
+      }
+      kx += cols[1].w;
+
+      pdf.text(b.hsn_code || "—", kx + cols[2].w / 2, currentY + 3.8, { align: "center" });
+      kx += cols[2].w;
+
+      pdf.setFont("helvetica", "bold");
+      pdf.text(`${b.quantity}${b.unit ? ` ${b.unit}` : ""}`, kx + cols[3].w / 2, currentY + 3.8, { align: "center" });
+      kx += cols[3].w;
+
+      pdf.setFont("helvetica", "normal");
+      pdf.setTextColor(...MUTED);
+      pdf.text("—", kx + cols[4].w - 1.5, currentY + 3.8, { align: "right" });
+      kx += cols[4].w;
+
+      pdf.text("—", kx + cols[5].w - 1.5, currentY + 3.8, { align: "right" });
+      kx += cols[5].w;
+
+      pdf.text("—", kx + cols[6].w / 2, currentY + 3.8, { align: "center" });
+      kx += cols[6].w;
+
+      pdf.text("—", kx + cols[7].w - 1.5, currentY + 3.8, { align: "right" });
+      kx += cols[7].w;
+
+      pdf.text("—", kx + cols[8].w - 1.5, currentY + 3.8, { align: "right" });
+
+      currentY += kitRowH;
+    }
   }
 
   const hasDiscount = Boolean(quotation.total_discount && quotation.total_discount > 0);

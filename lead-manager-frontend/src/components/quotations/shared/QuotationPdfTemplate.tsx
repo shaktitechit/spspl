@@ -8,6 +8,7 @@
 import React, { useMemo, type CSSProperties } from "react";
 import {
   useGetCompanyInfoQuery,
+  useGetProductMetaOptionsQuery,
   useListProductKitItemsQuery,
   type LeadQuotationRecord,
 } from "@/store/api";
@@ -78,10 +79,18 @@ export default function QuotationPdfTemplate({
   const { data: companyData } = useGetCompanyInfoQuery();
   const company = companyData as Record<string, unknown> | undefined;
   const { data: kitItemsData } = useListProductKitItemsQuery({ paginate: "false" });
+  const { data: productMetaOptions } = useGetProductMetaOptionsQuery();
   const kitCompositionByProductId = useMemo(
     () => buildKitCompositionMap(kitItemsData),
     [kitItemsData],
   );
+  const unitNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const u of productMetaOptions?.units ?? []) {
+      if (u?._id && u?.name) map.set(String(u._id), String(u.name));
+    }
+    return map;
+  }, [productMetaOptions]);
   const reduxUser = useAppSelector((s) => s.auth.user);
   const sessionUser = useMemo(() => (typeof window !== "undefined" ? readSessionFromStorage()?.user || null : null), []);
   const authUser = (reduxUser || sessionUser) as any;
@@ -769,16 +778,17 @@ export default function QuotationPdfTemplate({
                   Math.abs(Number(item.quantity) || 0),
                   0,
                   kitCompositionByProductId,
+                  unitNameById,
                 )
               : [];
             return (
+            <React.Fragment key={index}>
             <div
-              key={index}
               style={{
                 display: "flex",
                 flexDirection: "row",
                 width: "100%",
-                borderBottom: "1px solid #cbd5e1",
+                borderBottom: kitBuckets.length > 0 ? "1px solid #e2e8f0" : "1px solid #cbd5e1",
                 fontSize: "9.5px",
                 lineHeight: "13.5px",
                 color: "#334155",
@@ -840,25 +850,14 @@ export default function QuotationPdfTemplate({
                 {kitBuckets.length > 0 && (
                   <div
                     style={{
-                      marginTop: "4px",
-                      padding: "4px 6px",
-                      backgroundColor: "#f8fafc",
-                      borderLeft: "2px solid #7c3aed",
-                      borderRadius: "3px",
+                      marginTop: "3px",
                       fontSize: "8px",
-                      lineHeight: "11.5px",
-                      color: "#334155",
+                      fontWeight: 700,
+                      color: "#5b21b6",
+                      lineHeight: "11px",
                     }}
                   >
-                    <div style={{ fontWeight: 700, color: "#5b21b6", marginBottom: "1.5px" }}>
-                      Included Kit Items:
-                    </div>
-                    {kitBuckets.map((b) => (
-                      <div key={b.productId} style={{ paddingLeft: "4px" }}>
-                        • {b.name}
-                        {b.sku ? ` (${b.sku})` : ""} — Qty: {b.quantity}
-                      </div>
-                    ))}
+                    Included Kit Items:
                   </div>
                 )}
               </div>
@@ -905,6 +904,53 @@ export default function QuotationPdfTemplate({
                 {formatCurrency(item.line_total)}
               </div>
             </div>
+            {kitBuckets.map((b, bIdx) => (
+              <div
+                key={`${index}-kit-${b.productId}-${bIdx}`}
+                style={{
+                  display: "flex",
+                  flexDirection: "row",
+                  width: "100%",
+                  borderBottom: bIdx === kitBuckets.length - 1 ? "1px solid #cbd5e1" : "1px solid #e2e8f0",
+                  fontSize: "8.5px",
+                  lineHeight: "12px",
+                  color: "#475569",
+                  backgroundColor: "#f8fafc",
+                  boxSizing: "border-box",
+                }}
+              >
+                <div style={{ width: "5%", padding: "4px", textAlign: "center", color: "#94a3b8", borderRight: "1px solid #cbd5e1", boxSizing: "border-box" }} />
+                <div style={{ width: "27%", padding: "4px 6px 4px 12px", textAlign: "left", borderRight: "1px solid #cbd5e1", boxSizing: "border-box" }}>
+                  <span style={{ color: "#7c3aed", fontWeight: 700, marginRight: "4px" }}>↳</span>
+                  <span style={{ fontWeight: 600, color: "#1e293b" }}>{b.name}</span>
+                  {b.sku ? (
+                    <span style={{ color: "#64748b", fontSize: "8px" }}>{` (${b.sku})`}</span>
+                  ) : null}
+                </div>
+                <div style={{ width: "9%", padding: "4px", textAlign: "center", color: "#475569", borderRight: "1px solid #cbd5e1", boxSizing: "border-box" }}>
+                  {b.hsn_code || "—"}
+                </div>
+                <div style={{ width: "7%", padding: "4px", textAlign: "center", fontWeight: 600, color: "#334155", borderRight: "1px solid #cbd5e1", boxSizing: "border-box" }}>
+                  {b.quantity}{b.unit ? ` ${b.unit}` : ""}
+                </div>
+                <div style={{ width: "11%", padding: "4px", textAlign: "right", color: "#94a3b8", borderRight: "1px solid #cbd5e1", boxSizing: "border-box" }}>
+                  —
+                </div>
+                <div style={{ width: "12%", padding: "4px", textAlign: "right", color: "#94a3b8", borderRight: "1px solid #cbd5e1", boxSizing: "border-box" }}>
+                  —
+                </div>
+                <div style={{ width: "7%", padding: "4px", textAlign: "center", color: "#94a3b8", borderRight: "1px solid #cbd5e1", boxSizing: "border-box" }}>
+                  —
+                </div>
+                <div style={{ width: "10%", padding: "4px", textAlign: "right", color: "#94a3b8", borderRight: "1px solid #cbd5e1", boxSizing: "border-box" }}>
+                  —
+                </div>
+                <div style={{ width: "12%", padding: "4px", textAlign: "right", color: "#94a3b8", boxSizing: "border-box" }}>
+                  —
+                </div>
+              </div>
+            ))}
+            </React.Fragment>
             );
           })}
         </div>

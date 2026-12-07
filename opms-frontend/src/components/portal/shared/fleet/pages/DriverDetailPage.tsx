@@ -150,9 +150,13 @@ function shipmentStatusBadge(status: string) {
 
 export type DriverDetailPageProps = {
   id: string;
+  portalHome?: string;
 };
 
-export default function DriverDetailPage({ id }: DriverDetailPageProps) {
+export default function DriverDetailPage({
+  id,
+  portalHome = "/dispatch",
+}: DriverDetailPageProps) {
   const router = useRouter();
   const [editOpen, setEditOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -230,11 +234,11 @@ export default function DriverDetailPage({ id }: DriverDetailPageProps) {
     try {
       await deleteDriver(id).unwrap();
       toast.success(mutationSuccessCopy("deleteDriver"));
-      router.push("/dispatch/drivers");
+      router.push(`${portalHome}/drivers`);
     } catch (rejected) {
       toast.error(mutationRejectedMessage(rejected));
     }
-  }, [deleteDriver, id, router]);
+  }, [deleteDriver, id, portalHome, router]);
 
   const handleViewFile = async (url: string) => {
     try {
@@ -265,7 +269,7 @@ export default function DriverDetailPage({ id }: DriverDetailPageProps) {
           Driver not found
         </h2>
         <Link
-          href="/dispatch/drivers"
+          href={`${portalHome}/drivers`}
           className="mt-6 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-blue-700 transition"
         >
           <ArrowLeft className="h-4 w-4" /> Back to drivers
@@ -338,7 +342,7 @@ export default function DriverDetailPage({ id }: DriverDetailPageProps) {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <Link
-              href="/dispatch/drivers"
+              href={`${portalHome}/drivers`}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 dark:border-white/10 dark:bg-slate-900 dark:text-slate-300"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
@@ -398,7 +402,7 @@ export default function DriverDetailPage({ id }: DriverDetailPageProps) {
             <dd className={valueClass}>
               {assignedVehicleId ? (
                 <Link
-                  href={`/dispatch/vehicles/${assignedVehicleId}`}
+                  href={`${portalHome}/vehicles/${assignedVehicleId}`}
                   className="inline-flex items-center gap-1 text-blue-600 hover:text-blue-700 dark:text-blue-400 font-mono uppercase"
                 >
                   <Truck className="h-3.5 w-3.5" />
@@ -612,7 +616,7 @@ export default function DriverDetailPage({ id }: DriverDetailPageProps) {
                             <td className="px-3 py-3 text-right">
                               {orderId ? (
                                 <Link
-                                  href={`/dispatch/order/${orderId}`}
+                                  href={`${portalHome}/order/${orderId}`}
                                   className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400"
                                 >
                                   View order

@@ -543,31 +543,28 @@ export default function PortalCatchAllPage() {
   if (portal === "super_admin" && restArr.length === 2 && restArr[0] === "transport-planner") {
     return <TransportPlanDetailPage planId={restArr[1]} portalHome="/super_admin" />;
   }
-  if (portal === "super_admin" && restArr.length === 2 && restArr[0] === "parties") {
-    return <PartyDetailPage id={restArr[1]} portalHome="/super_admin" />;
-  }
-  if (portal === "super_admin" && restArr.length === 2 && restArr[0] === "products") {
-    return <ProductDetailPage id={restArr[1]} portalHome="/super_admin" />;
-  }
-
   // ── SHARED DETAIL PAGES ──────────────────────────────────────────────────
-  if (
-    (portal === "admin" || portal === "finance" || portal === "account" || portal === "super_admin") &&
-    restArr.length === 2 && restArr[0] === "parties"
-  ) {
+  const hasSharedDetailAccess =
+    portal === "admin" ||
+    portal === "coordinator" ||
+    portal === "finance" ||
+    portal === "account" ||
+    portal === "super_admin";
+
+  if (hasSharedDetailAccess && restArr.length === 2 && restArr[0] === "parties") {
     return <PartyDetailPage id={restArr[1]} portalHome={`/${portal}`} />;
   }
-  if (
-    (portal === "admin" || portal === "finance" || portal === "account" || portal === "super_admin") &&
-    restArr.length === 2 && restArr[0] === "products"
-  ) {
+  if (hasSharedDetailAccess && restArr.length === 2 && restArr[0] === "products") {
     return <ProductDetailPage id={restArr[1]} portalHome={`/${portal}`} />;
   }
-  if (
-    (portal === "admin" || portal === "finance" || portal === "account" || portal === "super_admin") &&
-    restArr.length === 2 && restArr[0] === "transport-agents"
-  ) {
+  if (hasSharedDetailAccess && restArr.length === 2 && restArr[0] === "transport-agents") {
     return <TransportAgentDetailPage id={restArr[1]} portalHome={`/${portal}`} />;
+  }
+  if (hasSharedDetailAccess && restArr.length === 2 && restArr[0] === "drivers") {
+    return <DriverDetailPage id={restArr[1]} portalHome={`/${portal}`} />;
+  }
+  if (hasSharedDetailAccess && restArr.length === 2 && restArr[0] === "vehicles") {
+    return <VehicleDetailPage id={restArr[1]} portalHome={`/${portal}`} />;
   }
 
   if (restArr.length === 1 && restArr[0] === "profile") {

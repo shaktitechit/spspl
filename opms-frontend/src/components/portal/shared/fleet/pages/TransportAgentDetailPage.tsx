@@ -572,9 +572,11 @@ export default function TransportAgentDetailPage({
   const portalLabel = useMemo(() => {
     if (pathname.includes("/distributor")) return "Distributor";
     if (pathname.includes("/sales")) return "Sales / Employee";
+    if (pathname.includes("/coordinator")) return "Coordinator";
     if (pathname.includes("/finance")) return "Finance";
     if (pathname.includes("/account")) return "Account";
     if (pathname.includes("/dispatch")) return "Dispatch";
+    if (pathname.includes("/super_admin")) return "Super Admin";
     return "Admin";
   }, [pathname]);
 
@@ -1178,7 +1180,7 @@ export default function TransportAgentDetailPage({
                           {/* Actions */}
                           <div className="flex items-center gap-2 justify-end shrink-0">
                             <Link
-                              href={`/dispatch/drivers/${driverId}`}
+                              href={`${portalHome}/drivers/${driverId}`}
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-250 bg-white text-slate-700 hover:bg-slate-50 dark:border-white/10 dark:bg-slate-900 dark:text-slate-300 text-xs font-semibold shadow-sm transition"
                             >
                               View Profile
@@ -1389,7 +1391,7 @@ export default function TransportAgentDetailPage({
                           {/* Actions */}
                           <div className="flex items-center gap-2 justify-end shrink-0">
                             <Link
-                              href={`/dispatch/vehicles/${vehicleId}`}
+                              href={`${portalHome}/vehicles/${vehicleId}`}
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-250 bg-white text-slate-700 hover:bg-slate-50 dark:border-white/10 dark:bg-slate-900 dark:text-slate-300 text-xs font-semibold shadow-sm transition"
                             >
                               View Profile

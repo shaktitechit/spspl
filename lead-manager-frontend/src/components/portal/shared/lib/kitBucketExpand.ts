@@ -42,27 +42,58 @@ export function kitBucketItemQty(
   return Math.round((k * pct) / hp);
 }
 
-export function kitComponentLabel(ref: unknown): {
+const MONGO_ID_RE = /^[0-9a-fA-F]{24}$/;
+
+export function resolveUnitLabel(
+  rawUnit: unknown,
+  unitNameById?: Map<string, string>,
+): string {
+  if (!rawUnit) return "";
+  if (typeof rawUnit === "object") {
+    const o = rawUnit as { name?: unknown; _id?: unknown; id?: unknown };
+    if (typeof o.name === "string" && o.name.trim()) {
+      return o.name.trim();
+    }
+    const id = idFromRef(rawUnit);
+    return id ? unitNameById?.get(id) ?? "" : "";
+  }
+  if (typeof rawUnit === "string") {
+    const trimmed = rawUnit.trim();
+    if (!trimmed) return "";
+    if (unitNameById?.has(trimmed)) return unitNameById.get(trimmed) ?? "";
+    if (MONGO_ID_RE.test(trimmed)) return "";
+    return trimmed;
+  }
+  return "";
+}
+
+export function kitComponentLabel(
+  ref: unknown,
+  unitNameById?: Map<string, string>,
+): {
   name: string;
   sku: string;
   hsn_code: string;
+  unit: string;
 } {
-  if (!ref) return { name: "—", sku: "", hsn_code: "" };
-  if (typeof ref === "string") return { name: ref, sku: "", hsn_code: "" };
+  if (!ref) return { name: "—", sku: "", hsn_code: "", unit: "" };
+  if (typeof ref === "string") return { name: ref, sku: "", hsn_code: "", unit: "" };
   if (typeof ref === "object") {
     const o = ref as {
       product_name?: string;
       _id?: string;
       sku?: string;
       hsn_code?: string;
+      unit?: unknown;
     };
     return {
       name: String(o.product_name || o._id || "—"),
       sku: String(o.sku || ""),
       hsn_code: String(o.hsn_code || ""),
+      unit: resolveUnitLabel(o.unit, unitNameById),
     };
   }
-  return { name: "—", sku: "", hsn_code: "" };
+  return { name: "—", sku: "", hsn_code: "", unit: "" };
 }
 
 export function pickKitList(raw: unknown): ProductKitItemRecord[] {
@@ -288,10 +319,13 @@ export function previewKitBuckets(
   kitQty: number,
   freeQty: number,
   compositionByKitId: Map<string, ProductKitItemRecord>,
+  unitNameById?: Map<string, string>,
 ): Array<{
   productId: string;
   name: string;
   sku: string;
+  hsn_code: string;
+  unit: string;
   percentage: number;
   quantity: number;
   free_quantity: number;
@@ -303,6 +337,8 @@ export function previewKitBuckets(
     productId: string;
     name: string;
     sku: string;
+    hsn_code: string;
+    unit: string;
     percentage: number;
     quantity: number;
     free_quantity: number;
@@ -312,11 +348,13 @@ export function previewKitBuckets(
     const individualId = idFromRef(comp.individual);
     if (!individualId) continue;
     const pct = Number(comp.percentage) || 0;
-    const label = kitComponentLabel(comp.individual);
+    const label = kitComponentLabel(comp.individual, unitNameById);
     out.push({
       productId: individualId,
       name: label.name,
       sku: label.sku,
+      hsn_code: label.hsn_code,
+      unit: label.unit,
       percentage: pct,
       quantity: kitBucketItemQty(kitQty, pct, headPct),
       free_quantity: kitBucketItemQty(freeQty, pct, headPct),
