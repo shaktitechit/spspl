@@ -145,7 +145,8 @@ async function resolvePortalsForUser(portalsArray) {
 }
 
 async function list(query = {}) {
-  const filter = { is_active: { $ne: false } };
+  const includeInactive = query.include_inactive === 'true' || query.include_inactive === true;
+  const filter = includeInactive ? {} : { is_active: { $ne: false } };
   if (query.department) {
     filter.department = query.department;
   }

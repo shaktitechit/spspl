@@ -94,7 +94,7 @@ export default function FeaturedProductGroupSalesUserTable({
   const catalog = propCatalog ?? catalogFallback;
 
   const { data: usersData, isFetching: isUsersFetching } = useListUsersQuery(
-    {},
+    { include_inactive: "true" },
     { skip: !enabled },
   );
 
@@ -109,6 +109,15 @@ export default function FeaturedProductGroupSalesUserTable({
       ...(userNameById ?? {}),
       ...(salesUsersById ?? {}),
     };
+
+    for (const row of pickUsersList(usersData)) {
+      if (!row || typeof row !== "object") continue;
+      const o = row as Record<string, unknown>;
+      const id = o._id != null ? String(o._id) : o.id != null ? String(o.id) : "";
+      if (!id || map[id]) continue;
+      const fallback = String(o.full_name ?? o.email ?? "").trim();
+      if (fallback && !isMongoId(fallback)) map[id] = fallback;
+    }
 
     // Extract names from orders if assigned_sales_user is an object or has name fields
     for (const order of filteredOrders ?? []) {
@@ -314,6 +323,17 @@ export default function FeaturedProductGroupSalesUserTable({
     contributions,
   ]);
 
+  const activeSalesUsers = useMemo(() => {
+    if (forceSalesUserId) return salesUsers;
+    return salesUsers.filter((user) => {
+      let sum = 0;
+      for (const gId of groupIds) {
+        sum += matrix.get(gId)?.get(user.id) ?? 0;
+      }
+      return sum > 0;
+    });
+  }, [salesUsers, matrix, groupIds, forceSalesUserId]);
+
   const toggleGroup = (groupId: string) => {
     setExpandedGroups((prev) => {
       const next = new Set(prev);
@@ -351,11 +371,11 @@ export default function FeaturedProductGroupSalesUserTable({
   const isLoading = isOrdersFetching || isCatalogFetching || isUsersFetching;
 
   const handleDownload = async () => {
-    if (featuredGroups.length === 0 || salesUsers.length === 0) return;
+    if (featuredGroups.length === 0 || activeSalesUsers.length === 0) return;
     const { headers, rows } = buildMatrixTablePayload({
       rowLabel: "Product Group / Product",
       rows: featuredGroups,
-      cols: salesUsers,
+      cols: activeSalesUsers,
       matrix,
       childrenByRow: productsByGroup,
     });
@@ -411,7 +431,7 @@ export default function FeaturedProductGroupSalesUserTable({
         <p className="py-8 text-center text-xs text-slate-400">
           No featured product groups found. Mark groups as featured to populate this matrix.
         </p>
-      ) : salesUsers.length === 0 ? (
+      ) : activeSalesUsers.length === 0 ? (
         <p className="py-8 text-center text-xs text-slate-400">No sales persons found.</p>
       ) : (
         <div className="overflow-x-auto min-w-0">
@@ -421,7 +441,7 @@ export default function FeaturedProductGroupSalesUserTable({
                 <th className="sticky left-0 z-10 bg-white py-2.5 pr-4 text-left font-semibold text-slate-500 dark:bg-slate-900 dark:text-slate-400 min-w-[200px]">
                   Product Group / Product
                 </th>
-                {salesUsers.map((user) => (
+                {activeSalesUsers.map((user) => (
                   <th
                     key={user.id}
                     className="px-2 py-2.5 text-right font-semibold text-slate-500 dark:text-slate-400 whitespace-nowrap min-w-[96px]"
@@ -464,7 +484,7 @@ export default function FeaturedProductGroupSalesUserTable({
                           </span>
                         </div>
                       </td>
-                      {salesUsers.map((user) => {
+                      {activeSalesUsers.map((user) => {
                         const val = matrix.get(group.id)?.get(user.id) ?? 0;
                         return (
                           <td
@@ -484,7 +504,7 @@ export default function FeaturedProductGroupSalesUserTable({
                       (subProducts.length === 0 ? (
                         <tr>
                           <td
-                            colSpan={salesUsers.length + 2}
+                            colSpan={activeSalesUsers.length + 2}
                             className="py-2 pl-10 pr-4 text-xs italic text-slate-400"
                           >
                             No active products mapped to this group.
@@ -502,7 +522,7 @@ export default function FeaturedProductGroupSalesUserTable({
                             >
                               {prod.name}
                             </td>
-                            {salesUsers.map((user) => {
+                            {activeSalesUsers.map((user) => {
                               const val = matrix.get(prod.id)?.get(user.id) ?? 0;
                               return (
                                 <td
@@ -528,7 +548,7 @@ export default function FeaturedProductGroupSalesUserTable({
                 <td className="sticky left-0 z-10 bg-slate-50/80 py-3 pr-4 font-bold text-slate-900 dark:bg-slate-800/50 dark:text-slate-100">
                   Total
                 </td>
-                {salesUsers.map((user) => (
+                {activeSalesUsers.map((user) => (
                   <td
                     key={user.id}
                     className="px-2 py-3 text-right font-bold tabular-nums text-slate-900 dark:text-slate-50"

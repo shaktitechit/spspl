@@ -201,7 +201,7 @@ function partyName(party) {
 
 function salesName(user) {
   if (!user || typeof user !== 'object') return 'Unassigned';
-  return user.name || user.username || 'Unassigned';
+  return user.name || user.username || user.email || 'Unassigned';
 }
 
 function productName(line) {
@@ -268,7 +268,7 @@ async function attachSummaryRefs(details) {
       : [],
     userIds.size
       ? models.User.find({ _id: { $in: idList(userIds) } })
-          .select('name username')
+          .select('name username email')
           .lean()
       : [],
     productIds.size
