@@ -24,6 +24,7 @@ import {
 } from "@/store/api";
 import { PartyGeoFields } from "@/components/portal/shared/parties/components/PartyGeoFields";
 import { PartyZoneField } from "@/components/portal/shared/parties/components/PartyZoneField";
+import { PartyCategoryField } from "@/components/portal/shared/parties/components/PartyCategoryField";
 import { resolvePortalPresentation } from "@/components/portal/shared/shell/portalPresentation";
 import { LargeModalPortal } from "@/components/portal/shared/ui/modals/LargeModalPortal";
 
@@ -107,6 +108,7 @@ type PartyState = {
   district_id: string;
   city_id: string;
   zone_id: string;
+  category_id: string;
   payment_terms: string;
   is_active: boolean;
   is_featured: boolean;
@@ -147,6 +149,7 @@ const defaultPartyState = (): PartyState => ({
   district_id: "",
   city_id: "",
   zone_id: "",
+  category_id: "",
   payment_terms: "",
   is_active: true,
   is_featured: false,
@@ -207,6 +210,7 @@ function partyToFormState(p: Record<string, unknown>, opts?: { asCopy?: boolean 
     district_id: p.district_id != null ? String(p.district_id) : "",
     city_id: p.city_id != null ? String(p.city_id) : "",
     zone_id: p.zone_id != null ? String(p.zone_id) : "",
+    category_id: p.category_id != null ? String(p.category_id) : "",
     payment_terms: stringField(p.payment_terms),
     is_active: p.is_active !== false,
     is_featured: p.is_featured === true,
@@ -371,6 +375,7 @@ export function PartyDetailModal({
       district_id: form.district_id || null,
       city_id: form.city_id || null,
       zone_id: form.zone_id || null,
+      category_id: form.category_id || null,
       sra_from_date: form.sra ? (form.sra_from_date || null) : null,
       sra_to_date: form.sra ? (form.sra_to_date || null) : null,
       shipping_addresses: form.shipping_addresses,
@@ -415,6 +420,9 @@ export function PartyDetailModal({
         }
         if (!valsEqual(form.zone_id || null, pObj.zone_id ? String(pObj.zone_id) : null)) {
           patch.zone_id = form.zone_id || null;
+        }
+        if (!valsEqual(form.category_id || null, pObj.category_id ? String(pObj.category_id) : null)) {
+          patch.category_id = form.category_id || null;
         }
         if (!valsEqual(form.payment_terms, pObj.payment_terms)) patch.payment_terms = form.payment_terms;
         if (form.is_active !== (pObj.is_active !== false)) patch.is_active = form.is_active;
@@ -674,6 +682,14 @@ export function PartyDetailModal({
                   disabled={isSaving}
                 />
 
+                <PartyCategoryField
+                  categoryId={form.category_id}
+                  onChange={(category_id) => setForm((f) => ({ ...f, category_id }))}
+                  inputClass={inputClass}
+                  labelClass={labelClass}
+                  disabled={isSaving}
+                />
+
                 <div className="space-y-1">
                   <label className={labelClass}>Payment Terms (Days / Type)</label>
                   <input
@@ -806,6 +822,13 @@ export function PartyDetailModal({
                     <PartyZoneField
                       zoneId={form.zone_id}
                       onChange={(zone_id) => setForm((f) => ({ ...f, zone_id }))}
+                      inputClass={inputClass}
+                      labelClass={labelClass}
+                      disabled={isSaving}
+                    />
+                    <PartyCategoryField
+                      categoryId={form.category_id}
+                      onChange={(category_id) => setForm((f) => ({ ...f, category_id }))}
                       inputClass={inputClass}
                       labelClass={labelClass}
                       disabled={isSaving}

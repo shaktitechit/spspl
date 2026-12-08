@@ -73,6 +73,7 @@ const partySchema = new mongoose.Schema(
     district_id: { type: mongoose.Schema.Types.ObjectId, ref: "PartyDistrict", index: true },
     city_id: { type: mongoose.Schema.Types.ObjectId, ref: "PartyCity", index: true },
     zone_id: { type: mongoose.Schema.Types.ObjectId, ref: "Zone", index: true },
+    category_id: { type: mongoose.Schema.Types.ObjectId, ref: "PartyCategory", default: null, index: true },
     payment_terms: { type: String, trim: true },
     /** Trace import from legacy Customer document during migration */
     legacy_customer: { type: mongoose.Schema.Types.ObjectId, ref: "Customer", unique: true, sparse: true },

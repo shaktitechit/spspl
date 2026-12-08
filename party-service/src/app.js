@@ -8,6 +8,7 @@ const { notFound } = require('./middlewares/notFound.middleware');
 
 const partyRoutes = require('./modules/parties/party.routes');
 const zonePartiesRoutes = require('./modules/zoneParties/zoneParties.routes');
+const partyCategoriesRoutes = require('./modules/partyCategories/partyCategories.routes');
 const partyCountriesRoutes = require('./modules/partyCountries/partyCountries.routes');
 const partyStatesRoutes = require('./modules/partyStates/partyStates.routes');
 const partyDistrictsRoutes = require('./modules/partyDistricts/partyDistricts.routes');
@@ -29,6 +30,7 @@ app.get(['/health', '/api/health'], (req, res) => {
 
 app.use('/api/parties', partyRoutes);
 app.use('/api/zones', zonePartiesRoutes);
+app.use('/api/party-categories', partyCategoriesRoutes);
 app.use('/api/party-countries', partyCountriesRoutes);
 app.use('/api/party-states', partyStatesRoutes);
 app.use('/api/party-districts', partyDistrictsRoutes);

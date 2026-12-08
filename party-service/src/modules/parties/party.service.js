@@ -39,6 +39,7 @@ const PATCHABLE_KEYS = Object.freeze([
   'district_id',
   'city_id',
   'zone_id',
+  'category_id',
   'payment_terms',
   'legacy_customer',
   'is_active',
@@ -297,6 +298,10 @@ async function list(query = {}) {
     andClauses.push({ country_id: new mongoose.Types.ObjectId(query.country_id) });
   }
 
+  if (query.category_id && mongoose.Types.ObjectId.isValid(query.category_id)) {
+    andClauses.push({ category_id: new mongoose.Types.ObjectId(query.category_id) });
+  }
+
   if (andClauses.length > 0) {
     if (mongoFilter.$and) {
       mongoFilter.$and.push(...andClauses);
@@ -376,9 +381,38 @@ async function applyPartyZoneField(body) {
   return body;
 }
 
+async function applyPartyCategoryField(body) {
+  const { PartyCategory } = getModels();
+  if (body.category_name != null && body.category_name !== '' && !body.category_id) {
+    const rawName = String(body.category_name).trim();
+    if (rawName) {
+      const escaped = rawName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const cat = await PartyCategory.findOne({
+        name: new RegExp(`^${escaped}$`, 'i'),
+        deletedAt: null,
+      })
+        .select('_id')
+        .lean();
+      if (cat) body.category_id = String(cat._id);
+    }
+  }
+  if (body.category_id != null && body.category_id !== '') {
+    if (!mongoose.Types.ObjectId.isValid(body.category_id)) {
+      throw new ApiError(400, 'Invalid category_id');
+    }
+    const exists = await PartyCategory.exists({ _id: body.category_id, deletedAt: null });
+    if (!exists) throw new ApiError(400, 'Invalid category_id');
+    body.category_id = String(body.category_id);
+  } else if (Object.prototype.hasOwnProperty.call(body, 'category_id')) {
+    body.category_id = null;
+  }
+  return body;
+}
+
 async function create(body, user) {
   await resolvePartyGeoFields(body);
   await applyPartyZoneField(body);
+  await applyPartyCategoryField(body);
   const gst = body.gst_no != null ? String(body.gst_no).trim().toUpperCase() : '';
   const contacts = sanitizeContacts(body.contacts);
   const primary = primaryContactFields(contacts);
@@ -419,6 +453,7 @@ async function create(body, user) {
     district_id: body.district_id || undefined,
     city_id: body.city_id || undefined,
     zone_id: body.zone_id || undefined,
+    category_id: body.category_id || undefined,
     payment_terms: body.payment_terms != null ? String(body.payment_terms).trim() : '',
     legacy_customer: body.legacy_customer || undefined,
     is_active: body.is_active !== false,
@@ -483,6 +518,10 @@ async function update(id, patch, user) {
 
   if (Object.prototype.hasOwnProperty.call(patch, 'zone_id') || patch.zone_name) {
     await applyPartyZoneField(patch);
+  }
+
+  if (Object.prototype.hasOwnProperty.call(patch, 'category_id') || patch.category_name) {
+    await applyPartyCategoryField(patch);
   }
 
   const sanitized = sanitizePatch(patch);
@@ -554,6 +593,7 @@ async function bulkCreate(items, user) {
     const itemBody = { ...item };
     await resolvePartyGeoFields(itemBody);
     await applyPartyZoneField(itemBody);
+    await applyPartyCategoryField(itemBody);
 
     const gst = itemBody.gst_no != null ? String(itemBody.gst_no).trim().toUpperCase() : '';
     const type = itemBody.party_type && PARTY_TYPES.has(itemBody.party_type) ? itemBody.party_type : 'customer';
@@ -593,6 +633,7 @@ async function bulkCreate(items, user) {
       district_id: itemBody.district_id || undefined,
       city_id: itemBody.city_id || undefined,
       zone_id: itemBody.zone_id || undefined,
+      category_id: itemBody.category_id || undefined,
       payment_terms: itemBody.payment_terms != null ? String(itemBody.payment_terms).trim() : '',
       legacy_customer: itemBody.legacy_customer || undefined,
       is_active: itemBody.is_active !== false,
@@ -719,6 +760,11 @@ async function syncFromGoogleSheet(row) {
   if (zoneNameRaw != null && String(zoneNameRaw).trim()) {
     payload.zone_name = String(zoneNameRaw).trim();
   }
+  if (row.category_id) payload.category_id = String(row.category_id).trim();
+  const catNameRaw = row.category_name ?? row.party_category ?? row.category;
+  if (catNameRaw != null && String(catNameRaw).trim()) {
+    payload.category_name = String(catNameRaw).trim();
+  }
   if (row.payment_terms) payload.payment_terms = String(row.payment_terms).trim();
 
   const billingPatch = {};
@@ -756,6 +802,8 @@ async function syncFromGoogleSheet(row) {
   await resolvePartyGeoFields(payload);
   await applyPartyZoneField(payload);
   delete payload.zone_name;
+  await applyPartyCategoryField(payload);
+  delete payload.category_name;
 
   const persistPayload = { ...payload };
   delete persistPayload.city;

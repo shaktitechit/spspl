@@ -1,8 +1,10 @@
 const express = require('express');
 const cookieParser = require('cookie-parser');
 const cors = require('cors');
+const swaggerUi = require('swagger-ui-express');
 const { JSON_BODY_LIMIT } = require('./config/env');
 const corsOptions = require('./config/cors');
+const { spec: swaggerDocument } = require('./docs/swagger');
 const { authMiddleware } = require('./middlewares/auth.middleware');
 const authRoutes = require('./modules/auth/auth.routes');
 const userRoutes = require('./modules/users/user.routes');
@@ -27,6 +29,11 @@ app.use(express.urlencoded({ limit: JSON_BODY_LIMIT || '15mb', extended: true })
 app.get(['/health', '/api/health'], (req, res) => {
   res.json({ status: 'ok', service: 'auth-service', timestamp: new Date().toISOString() });
 });
+
+app.get('/api-docs.json', (req, res) => {
+  res.json(swaggerDocument);
+});
+app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerDocument));
 
 // Notification service verifies the JWT independently; proxy before authMiddleware
 // to avoid a redundant MongoDB user lookup on every poll / SSE connection.

@@ -72,6 +72,7 @@ export const baseApi = createApi({
     "ProductManufacturers",
     "ProductUnits",
     "Zones",
+    "PartyCategories",
     "PartyCountries",
     "PartyStates",
     "PartyDistricts",

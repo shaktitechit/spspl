@@ -87,6 +87,7 @@ import {
 import { PartyContactsDisplay } from "../components/PartyContactsDisplay";
 import { PartyDetailModal } from "../modals/PartyDetailModal";
 import { usePartyZonesCatalog } from "@/components/portal/shared/parties/components/usePartyZonesCatalog";
+import { usePartyCategoriesCatalog } from "@/components/portal/shared/parties/components/usePartyCategoriesCatalog";
 import { contactsFromParty } from "@/lib/partyContacts";
 import { toast } from "@/lib/toast";
 import { mutationSuccessCopy, mutationRejectedMessage } from "@/lib/mutationMessages";
@@ -266,12 +267,19 @@ export default function PartyDetailPage({ id, portalHome }: PartyDetailPageProps
     skip: !partyCityId,
   });
   const { resolver: zoneResolver } = usePartyZonesCatalog(Boolean(id));
+  const { resolver: categoryResolver } = usePartyCategoriesCatalog(Boolean(id), "all");
 
   const zoneDisplayName = useMemo(() => {
     if (!rawParty) return "—";
     const zid = (rawParty as { zone_id?: string }).zone_id;
     return zoneResolver.resolveFromId(zid ? String(zid) : undefined)?.name || "—";
   }, [rawParty, zoneResolver]);
+
+  const categoryDisplayName = useMemo(() => {
+    if (!rawParty) return "—";
+    const cid = (rawParty as { category_id?: string }).category_id;
+    return categoryResolver.resolveFromId(cid ? String(cid) : undefined)?.name || "—";
+  }, [rawParty, categoryResolver]);
 
   const salesUsersQ = useListUsersQuery({ department: "sales" });
   const salesUserNameById = useMemo(
@@ -694,6 +702,11 @@ export default function PartyDetailPage({ id, portalHome }: PartyDetailPageProps
               <div className="space-y-1">
                 <label className={labelClass}>Operational zone</label>
                 <div className={valueClass}>{zoneDisplayName}</div>
+              </div>
+
+              <div className="space-y-1">
+                <label className={labelClass}>Party category</label>
+                <div className={valueClass}>{categoryDisplayName}</div>
               </div>
 
               {/* Payment Terms */}

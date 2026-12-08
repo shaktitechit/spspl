@@ -16,6 +16,8 @@ export { default as ListAdminOrdersPage } from "./admin/order/ListAdminOrdersPag
 export { default as AdminCreateOrderPage } from "./admin/AdminCreateOrderPage";
 export { default as ListPartiesPage } from "./shared/parties/pages/ListPartiesPage";
 export { default as ListZonePartiesPage } from "./shared/parties/pages/ListZonePartiesPage";
+export { default as ListPartyCategoriesPage } from "./shared/parties/pages/ListPartyCategoriesPage";
+export { default as CategoryPartiesPage } from "./shared/parties/pages/CategoryPartiesPage";
 export { default as ZonePartiesPage } from "./shared/parties/pages/ZonePartiesPage";
 export { default as ZoneDetailModal } from "./shared/parties/modals/ZoneDetailModal";
 export { default as ListPartyCountriesPage } from "./shared/parties/pages/ListPartyCountriesPage";

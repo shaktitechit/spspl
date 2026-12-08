@@ -43,6 +43,7 @@ export * from "./slices/transportPlansApi";
 export * from "./slices/orderPerformaApi";
 
 export * from "./slices/zonesApi";
+export * from "./slices/partyCategoriesApi";
 export * from "./slices/partyGeoBulkTypes";
 export * from "./slices/partyCountriesApi";
 export * from "./slices/partyStatesApi";

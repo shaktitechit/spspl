@@ -5,6 +5,8 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import ListZonePartiesPage from "./ListZonePartiesPage";
 import ZonePartiesPage from "./ZonePartiesPage";
+import ListPartyCategoriesPage from "./ListPartyCategoriesPage";
+import CategoryPartiesPage from "./CategoryPartiesPage";
 import ListPartyCountriesPage from "./ListPartyCountriesPage";
 import ListPartyStatesPage from "./ListPartyStatesPage";
 import ListPartyDistrictsPage from "./ListPartyDistrictsPage";
@@ -27,6 +29,7 @@ import {
 } from "lucide-react";
 
 import { primaryContactDisplay } from "@/lib/partyContacts";
+import { usePartyCategoriesCatalog } from "@/components/portal/shared/parties/components/usePartyCategoriesCatalog";
 import { canBulkUploadParties } from "@/lib/permissions";
 import { ConfirmDeletePartyModal } from "@/components/portal/shared/parties/modals/ConfirmDeletePartyModal";
 import { ConfirmBulkDeletePartiesModal } from "@/components/portal/shared/parties/modals/ConfirmBulkDeletePartiesModal";
@@ -110,6 +113,7 @@ type PartyRow = {
   billing_address?: { city?: string; district?: string; state?: string; country?: string };
   payment_terms?: string;
   is_active?: boolean;
+  category_id?: string;
   sra?: boolean;
   sra_from_date?: string;
   sra_to_date?: string;
@@ -226,6 +230,7 @@ export default function ListPartiesPage({ portalHome }: ListPartiesPageProps) {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
+  const [categoryFilter, setCategoryFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("active");
 
   const [currentPage, setCurrentPage] = useState(1);
@@ -240,12 +245,15 @@ export default function ListPartiesPage({ portalHome }: ListPartiesPageProps) {
     return () => clearTimeout(handler);
   }, [search]);
 
+  const { categories, resolver: categoryResolver } = usePartyCategoriesCatalog(true, "all");
+
   const { data, isLoading, isFetching, isError, refetch } = useListPartiesQuery({
     paginate: "true",
     page: currentPage.toString(),
     limit: itemsPerPage.toString(),
     search: debouncedSearch,
     type: typeFilter,
+    ...(categoryFilter !== "all" ? { category_id: categoryFilter } : {}),
     status: statusFilter,
   });
 
@@ -270,6 +278,11 @@ export default function ListPartiesPage({ portalHome }: ListPartiesPageProps) {
     setCurrentPage(1);
   }, []);
 
+  const handleCategoryChange = useCallback((val: string) => {
+    setCategoryFilter(val);
+    setCurrentPage(1);
+  }, []);
+
   const handleStatusChange = useCallback((val: string) => {
     setStatusFilter(val);
     setCurrentPage(1);
@@ -278,12 +291,16 @@ export default function ListPartiesPage({ portalHome }: ListPartiesPageProps) {
   const handleResetFilters = useCallback(() => {
     setSearch("");
     setTypeFilter("all");
+    setCategoryFilter("all");
     setStatusFilter("active");
     setCurrentPage(1);
   }, []);
 
   const showReset =
-    search.trim() !== "" || typeFilter !== "all" || statusFilter !== "active";
+    search.trim() !== "" ||
+    typeFilter !== "all" ||
+    categoryFilter !== "all" ||
+    statusFilter !== "active";
 
   const searchPanelFilters = useMemo(
     () => [
@@ -301,6 +318,17 @@ export default function ListPartiesPage({ portalHome }: ListPartiesPageProps) {
           { value: "leads", label: "Leads" },
           { value: "quotation", label: "Quotation" },
           { value: "visits", label: "Visits" },
+        ],
+      },
+      {
+        id: "category",
+        value: categoryFilter,
+        onChange: handleCategoryChange,
+        ariaLabel: "Party category",
+        label: "Category",
+        options: [
+          { value: "all", label: "All Categories" },
+          ...categories.map((c) => ({ value: c._id, label: c.name })),
         ],
       },
       {
@@ -443,6 +471,12 @@ export default function ListPartiesPage({ portalHome }: ListPartiesPageProps) {
 
   if (view === "zones") {
     return <ListZonePartiesPage portalHome={portalHome} />;
+  }
+  if (view === "categories") {
+    return <ListPartyCategoriesPage portalHome={portalHome} />;
+  }
+  if (view === "category-parties") {
+    return <CategoryPartiesPage portalHome={portalHome} />;
   }
   if (view === "zone-parties") {
     return <ZonePartiesPage portalHome={portalHome} />;
@@ -671,6 +705,9 @@ export default function ListPartiesPage({ portalHome }: ListPartiesPageProps) {
                     const extraContacts =
                       primaryContact.total > 1 ? ` (+${primaryContact.total - 1} more)` : "";
                     const gst = p.gst_no?.trim() || "";
+                    const categoryName = p.category_id
+                      ? categoryResolver.resolveFromId(String(p.category_id))?.name || ""
+                      : "";
 
                     const cityPart = p.billing_address?.city?.trim() || "";
                     const distPart = p.district?.trim() || p.billing_address?.district?.trim() || "";
@@ -724,7 +761,14 @@ export default function ListPartiesPage({ portalHome }: ListPartiesPageProps) {
                           </div>
                         </td>
                         <td className="px-4 py-3 align-top whitespace-nowrap">
-                          {renderPartyTypeBadge(type)}
+                          <div className="flex flex-col items-start gap-1">
+                            {renderPartyTypeBadge(type)}
+                            {categoryName ? (
+                              <span className="inline-flex items-center rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 ring-1 ring-inset ring-indigo-600/15 dark:bg-indigo-500/10 dark:text-indigo-300 dark:ring-indigo-500/20">
+                                {categoryName}
+                              </span>
+                            ) : null}
+                          </div>
                         </td>
                         <td className="px-4 py-3 align-top">
                           <div className="flex flex-wrap items-center gap-1.5">

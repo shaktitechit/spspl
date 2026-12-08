@@ -468,6 +468,25 @@ function registerModels() {
   zoneSchema.plugin(softDeletePlugin);
   mongoose.model("Zone", zoneSchema);
 
+  const partyCategorySchema = new mongoose.Schema(
+    {
+      company_id: { type: mongoose.Schema.Types.ObjectId, ref: "CompanyInfo", index: true },
+      name: { type: String, required: true, trim: true },
+      description: { type: String, trim: true, default: "" },
+      is_active: { type: Boolean, default: true, index: true },
+      deletedAt: { type: Date, default: null, index: true },
+      created_by: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+      updated_by: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+    },
+    { timestamps: true }
+  );
+  partyCategorySchema.index(
+    { name: 1 },
+    { unique: true, partialFilterExpression: { deletedAt: { $type: "null" } } }
+  );
+  partyCategorySchema.plugin(softDeletePlugin);
+  mongoose.model("PartyCategory", partyCategorySchema);
+
   // --- Party geography masters (PartyCountry / PartyState / PartyCity) ---
   const partyCountrySchema = new mongoose.Schema(
     {
@@ -694,6 +713,7 @@ function registerModels() {
       district_id: { type: mongoose.Schema.Types.ObjectId, ref: "PartyDistrict", index: true },
       city_id: { type: mongoose.Schema.Types.ObjectId, ref: "PartyCity", index: true },
       zone_id: { type: mongoose.Schema.Types.ObjectId, ref: "Zone", index: true },
+      category_id: { type: mongoose.Schema.Types.ObjectId, ref: "PartyCategory", default: null, index: true },
       payment_terms: { type: String, trim: true },
       legacy_customer: { type: mongoose.Schema.Types.ObjectId, ref: "Customer", unique: true, sparse: true },
       is_active: { type: Boolean, default: true },
@@ -2950,6 +2970,7 @@ function registerModels() {
       mongoose.models.ProductKitItem || mongoose.model('ProductKitItem', productKitItemSchema),
     ProductGroup: mongoose.models.ProductGroup || mongoose.model('ProductGroup', productGroupSchema),
     Zone: mongoose.models.Zone || mongoose.model('Zone', zoneSchema),
+    PartyCategory: mongoose.models.PartyCategory || mongoose.model('PartyCategory', partyCategorySchema),
     PartyCountry: mongoose.models.PartyCountry || mongoose.model('PartyCountry', partyCountrySchema),
     PartyState: mongoose.models.PartyState || mongoose.model('PartyState', partyStateSchema),
     PartyDistrict: mongoose.models.PartyDistrict || mongoose.model('PartyDistrict', partyDistrictSchema),

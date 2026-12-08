@@ -68,6 +68,16 @@ export type ZoneRecord = {
   updatedAt?: string;
 };
 
+export type PartyCategoryRecord = {
+  _id: string;
+  name: string;
+  description?: string;
+  is_active: boolean;
+  parties_count?: number;
+  createdAt?: string;
+  updatedAt?: string;
+};
+
 export type PartyShippingAddress = {
   _id?: string;
   id?: string;
@@ -107,6 +117,7 @@ export type PartyWriteBody = {
   district_id?: string | null;
   city_id?: string | null;
   zone_id?: string | null;
+  category_id?: string | null;
   payment_terms?: string;
   is_active?: boolean;
   is_featured?: boolean;
@@ -579,6 +590,17 @@ export const partiesApi = medicaApi.injectEndpoints({
       transformResponse: (raw: ApiEnvelope<any>) => unwrapEnvelope(raw),
       providesTags: [{ type: "Zones", id: "LIST" }],
     }),
+    listPartyCategories: build.query<
+      { data: PartyCategoryRecord[]; total: number; page: number; limit: number; pages: number },
+      Record<string, string | number | undefined> | void
+    >({
+      query: (params) => ({
+        url: `${PARTY_SERVICE_URL}/api/party-categories`,
+        params: params ?? {},
+      }),
+      transformResponse: (raw: ApiEnvelope<any>) => unwrapEnvelope(raw),
+      providesTags: [{ type: "PartyCategories", id: "LIST" }],
+    }),
   }),
 });
 
@@ -629,6 +651,8 @@ export const {
   useDeletePartyCityMutation,
   useListZonesQuery,
   useLazyListZonesQuery,
+  useListPartyCategoriesQuery,
+  useLazyListPartyCategoriesQuery,
 } = partiesApi;
 
 export const useGetPartiesQuery = useListPartiesQuery;

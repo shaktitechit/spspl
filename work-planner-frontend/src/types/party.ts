@@ -35,6 +35,15 @@ export interface ZoneRecord {
   is_active?: boolean;
 }
 
+export interface PartyCategoryRecord {
+  _id: string;
+  id?: string;
+  name: string;
+  description?: string;
+  is_active?: boolean;
+  parties_count?: number;
+}
+
 export interface PartyRecord {
   _id: string;
   id?: string;
@@ -72,6 +81,7 @@ export interface PartyRecord {
   district_id?: string;
   city_id?: string;
   zone_id?: string;
+  category_id?: string;
   contacts?: PartyContact[];
   payment_terms?: string;
   is_active?: boolean;

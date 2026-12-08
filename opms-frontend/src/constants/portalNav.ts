@@ -86,6 +86,7 @@ export const PORTAL_NAV: Record<PortalKey, readonly PortalNavLeaf[]> = {
       children: [
         { label: "Master Party List", query: "view=parties", icon: "Users" },
         { label: "Zone Management List", query: "view=zones", icon: "Map" },
+        { label: "Party Categories", query: "view=categories", icon: "Tags" },
         { label: "Country List", query: "view=countries", icon: "Landmark" },
         { label: "State List", query: "view=states", icon: "MapPin" },
         { label: "District List", query: "view=districts", icon: "Map" },
@@ -148,6 +149,7 @@ export const PORTAL_NAV: Record<PortalKey, readonly PortalNavLeaf[]> = {
       children: [
         { label: "Master Party List", query: "view=parties", icon: "Users" },
         { label: "Zone Management List", query: "view=zones", icon: "Map" },
+        { label: "Party Categories", query: "view=categories", icon: "Tags" },
         { label: "Country List", query: "view=countries", icon: "Landmark" },
         { label: "State List", query: "view=states", icon: "MapPin" },
         { label: "District List", query: "view=districts", icon: "Map" },
@@ -198,6 +200,7 @@ export const PORTAL_NAV: Record<PortalKey, readonly PortalNavLeaf[]> = {
       children: [
         { label: "Master Party List", query: "view=parties", icon: "Users" },
         { label: "Zone Management List", query: "view=zones", icon: "Map" },
+        { label: "Party Categories", query: "view=categories", icon: "Tags" },
         { label: "Country List", query: "view=countries", icon: "Landmark" },
         { label: "State List", query: "view=states", icon: "MapPin" },
         { label: "District List", query: "view=districts", icon: "Map" },
@@ -260,6 +263,7 @@ export const PORTAL_NAV: Record<PortalKey, readonly PortalNavLeaf[]> = {
       children: [
         { label: "Master Party List", query: "view=parties", icon: "Users" },
         { label: "Zone Management List", query: "view=zones", icon: "Map" },
+        { label: "Party Categories", query: "view=categories", icon: "Tags" },
         { label: "Country List", query: "view=countries", icon: "Landmark" },
         { label: "State List", query: "view=states", icon: "MapPin" },
         { label: "District List", query: "view=districts", icon: "Map" },
@@ -311,6 +315,7 @@ export const PORTAL_NAV: Record<PortalKey, readonly PortalNavLeaf[]> = {
       children: [
         { label: "Master Party List", query: "view=parties", icon: "Users" },
         { label: "Zone Management List", query: "view=zones", icon: "Map" },
+        { label: "Party Categories", query: "view=categories", icon: "Tags" },
         { label: "Country List", query: "view=countries", icon: "Landmark" },
         { label: "State List", query: "view=states", icon: "MapPin" },
         { label: "District List", query: "view=districts", icon: "Map" },

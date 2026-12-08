@@ -10,6 +10,7 @@ import type {
   PartyStateRecord,
   PartyShippingAddress,
   ZoneRecord,
+  PartyCategoryRecord,
 } from "@/types/party";
 
 export type {
@@ -22,6 +23,7 @@ export type {
   PartyStateRecord,
   PartyShippingAddress,
   ZoneRecord,
+  PartyCategoryRecord,
 };
 
 export const partyApiSlice = baseApi.injectEndpoints({
@@ -342,6 +344,26 @@ export const partyApiSlice = baseApi.injectEndpoints({
       },
       providesTags: ["Party" as const],
     }),
+    listPartyCategories: builder.query<{ data: PartyCategoryRecord[] } | PartyCategoryRecord[], { limit?: number; status?: string } | void>({
+      query: (params) => {
+        const query = new URLSearchParams();
+        if (params?.limit) query.append("limit", String(params.limit));
+        if (params?.status) query.append("status", params.status);
+        const path = `party-categories${query.toString() ? `?${query.toString()}` : ""}`;
+        if (PARTY_SERVICE_URL && /^https?:\/\//i.test(PARTY_SERVICE_URL)) {
+          return `${PARTY_SERVICE_URL.replace(/\/$/, "")}/api/${path}`;
+        }
+        return path;
+      },
+      transformResponse: (res: any) => {
+        const raw = res?.data ?? res;
+        if (Array.isArray(raw)) return raw;
+        if (Array.isArray(raw?.data)) return raw.data;
+        if (Array.isArray(raw?.items)) return raw.items;
+        return [];
+      },
+      providesTags: ["Party" as const],
+    }),
   }),
 });
 
@@ -373,6 +395,8 @@ export const {
   useCreatePartyCityMutation,
   usePatchPartyCityMutation,
   useListZonesQuery,
+  useListPartyCategoriesQuery,
+  useLazyListPartyCategoriesQuery,
 } = partyApiSlice;
 
 // Compatibility aliases matching lead-manager / opms hooks

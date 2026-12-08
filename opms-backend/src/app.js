@@ -100,6 +100,7 @@ app.use('/api/product-kit-items', proxyToProductService);
 
 app.use('/api/parties', proxyToPartyService);
 app.use('/api/zones', proxyToPartyService);
+app.use('/api/party-categories', proxyToPartyService);
 app.use('/api/party-countries', proxyToPartyService);
 app.use('/api/party-states', proxyToPartyService);
 app.use('/api/party-districts', proxyToPartyService);

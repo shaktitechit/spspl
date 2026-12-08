@@ -104,6 +104,7 @@ app.use('/api/enquiries', powerAppRoutes);
 app.use(
   [
     '/api/parties',
+    '/api/party-categories',
     '/api/party-countries',
     '/api/party-states',
     '/api/party-districts',
