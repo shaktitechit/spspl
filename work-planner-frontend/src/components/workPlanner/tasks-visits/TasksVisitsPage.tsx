@@ -61,6 +61,11 @@ import {
 import { DownloadTasksVisitsReportModal } from "./DownloadTasksVisitsReportModal";
 import { SeniorRemarksModal } from "../senior-remarks/SeniorRemarksModal";
 import { DirectiveThreadModal } from "../plans/DirectiveThreadModal";
+import {
+  getAllowedScopesForUser,
+  getDefaultScopeForUser,
+  type DashboardScope,
+} from "../dashboard";
 import type { SeniorRemarkFeedItem } from "@/types/workPlanner";
 
 export interface DisplayTaskVisitItem {
@@ -83,7 +88,7 @@ export interface DisplayTaskVisitItem {
   parentPlan: WorkPlanRecord;
 }
 
-type OwnershipScope = "mine" | "team";
+type OwnershipScope = DashboardScope;
 type ViewMode = "list" | "visits_calendar" | "tasks_calendar";
 
 interface ExecutiveUser {
@@ -167,16 +172,17 @@ export function TasksVisitsPage({ forcedScope }: TasksVisitsPageProps = {}) {
   const [selectedYmd, setSelectedYmd] = useState<string | null>(() => toYmd(new Date()));
 
   // Executive selector for scoping
-  const [selectedExecutiveFilter, setSelectedExecutiveFilter] = useState<string>("all");
+  const initialExecutive = searchParams.get("sales_user") || searchParams.get("user") || "all";
+  const [selectedExecutiveFilter, setSelectedExecutiveFilter] = useState<string>(initialExecutive);
 
   // Filter States
+  const allowedScopes = useMemo(() => getAllowedScopesForUser(user), [user]);
   const initialSearch = searchParams.get("search") || searchParams.get("q") || "";
-  const initialScope = (searchParams.get("scope") === "team" ? "team" : "mine") as OwnershipScope;
-  const resolvedScope: OwnershipScope = forcedScope
-    ? forcedScope
-    : elevatedRole
-    ? initialScope
-    : "mine";
+  const resolvedScope: OwnershipScope = useMemo(() => {
+    const requested = (forcedScope || searchParams.get("scope") || "").toLowerCase();
+    const valid = allowedScopes.some((s) => s.id === requested);
+    return valid ? (requested as OwnershipScope) : getDefaultScopeForUser(user);
+  }, [forcedScope, searchParams, allowedScopes, user]);
 
   const [ownershipScope, setOwnershipScope] = useState<OwnershipScope>(resolvedScope);
 
@@ -188,8 +194,8 @@ export function TasksVisitsPage({ forcedScope }: TasksVisitsPageProps = {}) {
   const [categoryFilter, setCategoryFilter] = useState<"all" | "visits" | "tasks">("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>(initialSearch);
-  const [dateFrom, setDateFrom] = useState<string>("");
-  const [dateTo, setDateTo] = useState<string>("");
+  const [dateFrom, setDateFrom] = useState<string>(searchParams.get("from") || "");
+  const [dateTo, setDateTo] = useState<string>(searchParams.get("to") || "");
   const [currentPage, setCurrentPage] = useState<number>(1);
   const itemsPerPage = 20;
 
@@ -343,7 +349,7 @@ export function TasksVisitsPage({ forcedScope }: TasksVisitsPageProps = {}) {
     if (elevatedRole) {
       q.scope = ownershipScope;
     }
-    if (selectedExecutiveFilter && selectedExecutiveFilter !== "all") {
+    if (ownershipScope !== "mine" && selectedExecutiveFilter && selectedExecutiveFilter !== "all") {
       q.sales_user = selectedExecutiveFilter;
     }
     return q;
@@ -404,6 +410,8 @@ export function TasksVisitsPage({ forcedScope }: TasksVisitsPageProps = {}) {
             } else if (ownershipScope === "team") {
               const currentUid = String(user?._id || "");
               if (selectedExecutiveFilter === "all" && sUserId && sUserId === currentUid) continue;
+              if (selectedExecutiveFilter !== "all" && sUserId && sUserId !== String(selectedExecutiveFilter)) continue;
+            } else if (ownershipScope === "organization") {
               if (selectedExecutiveFilter !== "all" && sUserId && sUserId !== String(selectedExecutiveFilter)) continue;
             }
           }
@@ -489,6 +497,8 @@ export function TasksVisitsPage({ forcedScope }: TasksVisitsPageProps = {}) {
             } else if (ownershipScope === "team") {
               const currentUid = String(user?._id || "");
               if (selectedExecutiveFilter === "all" && sUserId && sUserId === currentUid) continue;
+              if (selectedExecutiveFilter !== "all" && sUserId && sUserId !== String(selectedExecutiveFilter)) continue;
+            } else if (ownershipScope === "organization") {
               if (selectedExecutiveFilter !== "all" && sUserId && sUserId !== String(selectedExecutiveFilter)) continue;
             }
           }
@@ -647,22 +657,20 @@ export function TasksVisitsPage({ forcedScope }: TasksVisitsPageProps = {}) {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-card p-3.5 sm:p-4 rounded-2xl border border-border shadow-2xs">
         <div>
           <h1 className="text-lg sm:text-xl font-bold text-foreground">
-            {elevatedRole
-              ? ownershipScope === "mine"
-                ? "My Tasks & Field Visits"
-                : "Team Tasks & Field Visits"
-              : "Tasks & Field Visits Management"}
+            {ownershipScope === "organization"
+              ? "Organization Tasks & Field Visits"
+              : ownershipScope === "team"
+              ? "Team Tasks & Field Visits"
+              : "Tasks & Field Visits"}
           </h1>
           <p className="text-[11px] sm:text-xs text-muted">
-            {elevatedRole
-              ? ownershipScope === "mine"
-                ? "Your personal scheduled field visits, tasks, and activity logs"
-                : adminRole
-                ? "Portal Admin — Plan & manage visits and tasks for all portal members"
-                : coordinatorRole
+            {ownershipScope === "organization"
+              ? "Portal Admin — Plan & manage visits and tasks across the organization"
+              : ownershipScope === "team"
+              ? coordinatorRole
                 ? "Portal Coordinator — Plan & manage visits and tasks for your team"
-                : "Portal Manager — Plan & manage visits and tasks for yourself and your reporting team"
-              : "Executive — Track and plan your scheduled field visits and work tasks"}
+                : "Plan & manage visits and tasks for your reporting team"
+              : "Track and plan your scheduled field visits and work tasks"}
           </p>
         </div>
         <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-0.5 sm:flex-wrap">
@@ -740,68 +748,78 @@ export function TasksVisitsPage({ forcedScope }: TasksVisitsPageProps = {}) {
           </button>
         </div>
 
-        {/* Elevated Controls: My vs Team Page Switcher & Executive Filtering */}
-        {elevatedRole && (
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex flex-wrap gap-1 rounded-xl border border-border bg-card p-1">
-              <Link
-                href="/dashboard/tasks-visits"
-                className={`rounded-lg px-3 py-1 text-xs font-semibold transition cursor-pointer ${
-                  ownershipScope === "mine"
-                    ? "bg-primary text-primary-foreground shadow-xs font-bold"
-                    : "text-muted hover:bg-surface-muted hover:text-foreground"
-                }`}
-              >
-                My Tasks &amp; Visits
-              </Link>
-              <Link
-                href="/dashboard/tasks-visits/team"
-                className={`rounded-lg px-3 py-1 text-xs font-semibold transition cursor-pointer ${
-                  ownershipScope === "team"
-                    ? "bg-primary text-primary-foreground shadow-xs font-bold"
-                    : "text-muted hover:bg-surface-muted hover:text-foreground"
-                }`}
-              >
-                {adminRole ? "All Members Tasks & Visits" : "Team Tasks & Visits"}
-              </Link>
-            </div>
-
-            {/* Executive Filter Dropdown when viewing team */}
-            {ownershipScope === "team" && (
-              <div className="flex items-center gap-1.5 bg-card border border-border px-2.5 py-1 rounded-xl">
-                <Users className="h-3.5 w-3.5 text-primary" />
-                <select
-                  value={selectedExecutiveFilter}
-                  onChange={(e) => {
-                    setSelectedExecutiveFilter(e.target.value);
+        {/* Elevated Controls: Role-Based Scope Filter & Executive Filtering */}
+        <div className="flex flex-wrap items-center gap-2">
+          {allowedScopes.length > 1 ? (
+            <div
+              role="group"
+              aria-label="Tasks and visits scope filter"
+              className="flex flex-wrap gap-1 rounded-xl border border-border bg-card p-1"
+            >
+              {allowedScopes.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setOwnershipScope(opt.id);
+                    setSelectedExecutiveFilter("all");
                     setCurrentPage(1);
                   }}
-                  className="bg-transparent text-xs font-bold text-foreground outline-none cursor-pointer max-w-[200px] truncate"
+                  className={`rounded-lg px-3 py-1 text-xs font-semibold transition cursor-pointer ${
+                    ownershipScope === opt.id
+                      ? "bg-primary text-primary-foreground shadow-xs font-bold"
+                      : "text-muted hover:bg-surface-muted hover:text-foreground"
+                  }`}
                 >
-                  <option value="all">
-                    {adminRole ? "👥 All Portal Members" : "👥 All Team Members"} ({teamMembers.length})
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-1.5 text-xs font-semibold text-foreground">
+              <User className="h-3.5 w-3.5 text-primary" />
+              My Scope
+            </span>
+          )}
+
+          {/* Executive Filter Dropdown when viewing Organization or Team */}
+          {elevatedRole && ownershipScope !== "mine" && (
+            <div className="flex items-center gap-1.5 bg-card border border-border px-2.5 py-1 rounded-xl">
+              <Users className="h-3.5 w-3.5 text-primary" />
+              <select
+                aria-label="Filter by member"
+                value={selectedExecutiveFilter}
+                onChange={(e) => {
+                  setSelectedExecutiveFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="bg-transparent text-xs font-bold text-foreground outline-none cursor-pointer max-w-[200px] truncate"
+              >
+                <option value="all">
+                  {ownershipScope === "organization"
+                    ? `All Organization Members (${allowedExecutives.length})`
+                    : `All Team Members (${teamMembers.length})`}
+                </option>
+                {(ownershipScope === "organization" ? allowedExecutives : teamMembers).map((exec) => (
+                  <option key={exec._id || exec.id} value={exec._id || exec.id}>
+                    {exec.name} {exec.department ? `• ${exec.department}` : ""}
                   </option>
-                  {teamMembers.map((exec) => (
-                    <option key={exec._id || exec.id} value={exec._id || exec.id}>
-                      {exec.name} {exec.department ? `• ${exec.department}` : ""}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-          </div>
-        )}
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Active Member Filter Banner if member is selected in Team Scope */}
-      {ownershipScope === "team" && selectedExecutiveFilter !== "all" && (
+      {/* Active Member Filter Banner if member is selected in Organization or Team Scope */}
+      {ownershipScope !== "mine" && selectedExecutiveFilter !== "all" && (
         <div className="flex items-center justify-between gap-2 rounded-xl bg-primary/10 border border-primary/20 px-3.5 py-2 text-xs font-semibold text-primary">
           <div className="flex items-center gap-2 min-w-0">
             <Users className="h-4 w-4 shrink-0" />
             <span className="truncate">
-              Filtering team visits &amp; tasks for:{" "}
+              Filtering visits &amp; tasks for:{" "}
               <strong>
-                {teamMembers.find((m) => String(m._id || m.id) === selectedExecutiveFilter)?.name ||
+                {allowedExecutives.find((m) => String(m._id || m.id) === selectedExecutiveFilter)?.name ||
                   selectedExecutiveFilter}
               </strong>
             </span>

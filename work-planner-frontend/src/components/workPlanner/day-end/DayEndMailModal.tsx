@@ -366,6 +366,23 @@ export function DayEndMailModal({
     return null;
   }, [dbUserSettings, targetExecId]);
 
+  const effectivePolicies = (effectiveSettings as any)?.effectivePolicies || {};
+  const dayEndCutoffTime: string = effectivePolicies.dayEndCutoffTime || "";
+  const isPastDayEndCutoff = useMemo(() => {
+    if (!dayEndCutoffTime || !plan?.plan_date) return false;
+    const [ch, cm] = String(dayEndCutoffTime).split(":").map(Number);
+    if (isNaN(ch)) return false;
+    const nowIST = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+    const planIST = new Date(new Date(plan.plan_date).getTime() + 5.5 * 60 * 60 * 1000);
+    const nowDay = nowIST.toISOString().slice(0, 10);
+    const planDay = planIST.toISOString().slice(0, 10);
+    if (nowDay > planDay) return true;
+    if (nowDay === planDay) {
+      return nowIST.getUTCHours() * 60 + nowIST.getUTCMinutes() > ch * 60 + (cm || 0);
+    }
+    return false;
+  }, [dayEndCutoffTime, plan?.plan_date]);
+
   // Form State
   const [toEmail, setToEmail] = useState("");
   const [ccEmails, setCcEmails] = useState<string[]>([]);
@@ -869,6 +886,12 @@ function extractErrorMessage(err: unknown, fallbackMsg: string): string {
           </button>
         </div>
       </div>
+
+      {isPastDayEndCutoff && (
+        <div className="mx-4 mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs font-medium text-amber-600 dark:text-amber-400">
+          Past your <strong>{dayEndCutoffTime}</strong> Day-End cutoff — this submission will be recorded as a <strong>Late Day-End</strong>.
+        </div>
+      )}
 
       {/* Email Header Fields */}
       <div className="border-b border-border bg-card p-3 sm:p-4 space-y-2.5 sm:space-y-3 shrink-0 text-xs overflow-x-hidden">

@@ -51,7 +51,7 @@ import {
   formatWorkPlanLocation,
   formatWorkPlanSummaryText,
 } from "../shared/workPlanUtils";
-import { calculateDateRange, type DateFilterPreset, toYmdString } from "../shared/DashboardDateFilter";
+import { calculateDateRange, type DateFilterPreset, toYmdString } from "../dashboard/DashboardDateFilter";
 import { usePdfCompanyLetterhead } from "../shared/pdfCompanyLetterhead";
 import { downloadPdfReport } from "../shared/exportPdfReport";
 import { downloadExcelReport } from "../shared/exportExcelReport";
@@ -2180,11 +2180,13 @@ export function DownloadExpensesModal({
                             {/* User Claims */}
                             {userGroup.expenses.map((e, idx) => {
                               const isBike = e.category === "Travel" && e.sub_category === "Private Bike";
+                              const isCar = e.category === "Travel" && e.sub_category === "Private Car";
                               const startKm = e.start_reading ?? null;
                               const closeKm = e.closing_reading ?? null;
+                              const rateTag = isBike || isCar ? ` @ ₹${(e as any).rate_per_km ?? (isCar ? 6 : 3.5)}` : "";
                               const odoText =
                                 startKm != null && closeKm != null
-                                  ? `${startKm.toLocaleString()} → ${closeKm.toLocaleString()} (${(closeKm - startKm).toLocaleString()} KM${isBike ? " @ ₹3.5" : ""})`
+                                  ? `${startKm.toLocaleString()} → ${closeKm.toLocaleString()} (${(closeKm - startKm).toLocaleString()} KM${rateTag})`
                                   : "—";
 
                               const isAuth = e.status === "authorized" || e.status === "approved";
@@ -2382,11 +2384,13 @@ export function DownloadExpensesModal({
                     filteredClaims.map((e, idx) => {
                       const exec = resolveExpenseSalesUser(e);
                       const isBike = e.category === "Travel" && e.sub_category === "Private Bike";
+                      const isCar = e.category === "Travel" && e.sub_category === "Private Car";
                       const startKm = e.start_reading ?? null;
                       const closeKm = e.closing_reading ?? null;
+                      const rateTag = isBike || isCar ? ` @ ₹${(e as any).rate_per_km ?? (isCar ? 6 : 3.5)}` : "";
                       const odoText =
                         startKm != null && closeKm != null
-                          ? `${startKm.toLocaleString()} → ${closeKm.toLocaleString()} (${(closeKm - startKm).toLocaleString()} KM${isBike ? " @ ₹3.5" : ""})`
+                          ? `${startKm.toLocaleString()} → ${closeKm.toLocaleString()} (${(closeKm - startKm).toLocaleString()} KM${rateTag})`
                           : "—";
 
                       const isAuth = e.status === "authorized" || e.status === "approved";

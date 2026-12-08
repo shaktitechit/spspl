@@ -41,12 +41,13 @@ router.post('/tickets/:id/read', controller.markTicketAsRead);
 // Replies & Collaboration
 router.post('/tickets/:id/replies', controller.addReply);
 router.post('/tickets/:id/tag-users', controller.tagUsers);
+router.delete('/tickets/:id/tag/:userId', controller.removeTaggedUser);
 
 // Lifecycle Transitions
 router.post('/tickets/:id/acknowledge', controller.acknowledgeTicket);
 router.post('/tickets/:id/propose-solution', controller.proposeSolution);
-router.post('/tickets/:id/resolve', controller.resolveTicket); // Creator only
-router.post('/tickets/:id/reopen', controller.reopenTicket); // Creator only
+router.post('/tickets/:id/resolve', controller.resolveTicket); // Creator or Admin
+router.post('/tickets/:id/reopen', controller.reopenTicket); // Creator or Admin
 router.post('/tickets/:id/cancel', controller.cancelTicket); // Creator only
 
 module.exports = router;

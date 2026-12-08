@@ -272,14 +272,15 @@ function assertExpenseCreate(body) {
   if (body.end_reading_image) {
     assertObjectId(body.end_reading_image, 'end_reading_image');
   }
-  if (category === 'Travel' && String(body.sub_category || '').trim() === 'Private Bike') {
+  const subCat = String(body.sub_category || '').trim();
+  if (category === 'Travel' && (subCat === 'Private Bike' || subCat === 'Private Car')) {
     const start = Number(body.start_reading);
     const closing = Number(body.closing_reading);
     if (!Number.isFinite(start) || start < 0) {
-      throw new ApiError(400, 'start_reading is required for Private Bike expenses');
+      throw new ApiError(400, `start_reading is required for ${subCat} expenses`);
     }
     if (!Number.isFinite(closing) || closing < 0) {
-      throw new ApiError(400, 'closing_reading is required for Private Bike expenses');
+      throw new ApiError(400, `closing_reading is required for ${subCat} expenses`);
     }
     if (closing < start) {
       throw new ApiError(400, 'closing_reading must be greater than or equal to start_reading');

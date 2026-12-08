@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useMemo, useState } from "react";
 import {
   Mail,
   Send,
@@ -17,6 +17,7 @@ import {
   Users,
 } from "lucide-react";
 import type { WorkPlanRecord } from "@/types/workPlanner";
+import { useGetUserSettingsQuery } from "@/store/api/workPlannerApiSlice";
 import { resolvePublicAssetUrl, withAccessToken } from "@/lib/env";
 import { readSessionFromStorage } from "@/utils/authStorage";
 
@@ -76,6 +77,31 @@ export function DayEndSection({
 }: DayEndSectionProps) {
   const [bodyExpanded, setBodyExpanded] = useState(true);
   const sessionToken = readSessionFromStorage()?.token;
+  const planSalesUserId =
+    typeof plan.sales_user === "object" && plan.sales_user
+      ? String(plan.sales_user._id || plan.sales_user.id || "")
+      : String(plan.sales_user || "");
+  const { data: userSettings } = useGetUserSettingsQuery(planSalesUserId, {
+    skip: !planSalesUserId,
+  });
+  const effectivePolicies = (userSettings as any)?.effectivePolicies || {};
+  const dayEndCutoffTime: string = effectivePolicies.dayEndCutoffTime || "";
+  const blockNextDayIfPending = Boolean(effectivePolicies.blockNextDayPlanIfDayEndPending);
+
+  const isPastDayEndCutoff = useMemo(() => {
+    if (!dayEndCutoffTime || !plan.plan_date || isCompleted) return false;
+    const [ch, cm] = String(dayEndCutoffTime).split(":").map(Number);
+    if (isNaN(ch)) return false;
+    const nowIST = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+    const planIST = new Date(new Date(plan.plan_date).getTime() + 5.5 * 60 * 60 * 1000);
+    const nowDay = nowIST.toISOString().slice(0, 10);
+    const planDay = planIST.toISOString().slice(0, 10);
+    if (nowDay > planDay) return true;
+    if (nowDay === planDay) {
+      return nowIST.getUTCHours() * 60 + nowIST.getUTCMinutes() > ch * 60 + (cm || 0);
+    }
+    return false;
+  }, [dayEndCutoffTime, plan.plan_date, isCompleted]);
 
   const visits = plan.visits || [];
   const works = plan.works || [];
@@ -116,13 +142,20 @@ export function DayEndSection({
 
         <div className="flex flex-wrap items-center gap-2">
           {isCompleted ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              Day End Completed
-              {formattedCompletedDate && (
-                <span className="text-[11px] font-normal text-muted">({formattedCompletedDate})</span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-3 py-1 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                Day End Completed
+                {formattedCompletedDate && (
+                  <span className="text-[11px] font-normal text-muted">({formattedCompletedDate})</span>
+                )}
+              </span>
+              {dayEnd?.is_late_day_end && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-500/30 px-2.5 py-0.5 text-[11px] font-bold text-amber-600 dark:text-amber-400">
+                  Late Day-End
+                </span>
               )}
-            </span>
+            </div>
           ) : (
             <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/15 px-3 py-1 text-xs font-semibold text-amber-600 dark:text-amber-400">
               <Clock className="h-3.5 w-3.5" />
@@ -142,6 +175,36 @@ export function DayEndSection({
           )}
         </div>
       </div>
+
+      {/* Per-User Day-End Policy Bar */}
+      {!isCompleted && (dayEndCutoffTime || blockNextDayIfPending) && (
+        <div
+          className={`rounded-xl border px-3.5 py-2 text-[11px] font-medium flex flex-wrap items-center justify-between gap-2 ${
+            isPastDayEndCutoff
+              ? "border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-400"
+              : "border-border bg-surface-muted/60 text-muted"
+          }`}
+        >
+          <div className="flex items-center gap-1.5">
+            <Clock className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              {dayEndCutoffTime ? (
+                <>
+                  Day-End Cutoff: <strong className="text-foreground">{dayEndCutoffTime}</strong>
+                  {isPastDayEndCutoff && " — Past cutoff (will be marked Late Day-End)"}
+                </>
+              ) : (
+                "Day-End Report Pending"
+              )}
+            </span>
+          </div>
+          {blockNextDayIfPending && (
+            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400">
+              Next-day planning blocked until completed
+            </span>
+          )}
+        </div>
+      )}
 
       {/* Case 1: Day End has been submitted */}
       {dayEnd ? (

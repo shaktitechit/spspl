@@ -10,7 +10,10 @@ import {
   useRemoveExpenseMutation,
   useSubmitExpenseMutation,
   useSubmitAllExpensesMutation,
+  useGetUserSettingsQuery,
+  useGetPortalSettingsQuery,
 } from "@/store/api/workPlannerApiSlice";
+import { getPortalAdminSettings } from "@/utils/portalAdminSettings";
 import { isWpElevated, readSessionFromStorage } from "@/utils/authStorage";
 import type { WorkPlanExpenseRecord, WorkPlanRecord, WorkPlanExpenseAttachment } from "@/types/workPlanner";
 import { ExpenseFormModal, type ExpenseFormPayload } from "./ExpenseFormModal";
@@ -92,10 +95,26 @@ export function ExpenseListSection({
   const visits = plan.visits || [];
 
   const isPlanCompleted = plan.status === "completed";
-  const windowOpen = isElevated || canAddExpenseForPlanDate(plan.plan_date);
+  const planSalesUserId =
+    typeof plan.sales_user === "object" && plan.sales_user
+      ? String(plan.sales_user._id || plan.sales_user.id || "")
+      : String(plan.sales_user || "");
+  const { data: userSettingsData } = useGetUserSettingsQuery(planSalesUserId, {
+    skip: !planSalesUserId,
+  });
+  const { data: portalSettingsData } = useGetPortalSettingsQuery(undefined);
+  const effectivePolicy =
+    (userSettingsData as any)?.effectivePolicies ||
+    portalSettingsData ||
+    getPortalAdminSettings();
+  const expenseWindowDays = Math.max(1, Number(effectivePolicy?.expenseSubmissionWindowDays ?? 3));
+  const bikeRate = Number(effectivePolicy?.fuelRateTwoWheelerPerKm ?? 3.5);
+  const fourWheelerRate = Number(effectivePolicy?.fuelRateFourWheelerPerKm ?? 6.0);
+
+  const windowOpen = isElevated || canAddExpenseForPlanDate(plan.plan_date, new Date(), expenseWindowDays);
   const windowHint = isElevated
     ? "Elevated Authority: You can add and edit expense claims anytime for yourself and subordinates without date restrictions."
-    : expenseAddWindowHint(plan.plan_date);
+    : expenseAddWindowHint(plan.plan_date, expenseWindowDays);
 
   const canAddExpense = windowOpen;
   const disabledReason = !windowOpen ? windowHint : "";
@@ -258,7 +277,7 @@ export function ExpenseListSection({
               const id = exp._id || exp.id || "";
               const isDraft = exp.status === "draft" || exp.status === "rejected";
               const isSubmitted = exp.status === "submitted";
-              const isBike = exp.category === "Travel" && exp.sub_category === "Private Bike";
+              const isBike = exp.category === "Travel" && (exp.sub_category === "Private Bike" || exp.sub_category === "Private Car");
 
               const attList: (WorkPlanExpenseAttachment | string)[] = [];
               if (Array.isArray(exp.attachments) && exp.attachments.length > 0) {
@@ -459,12 +478,13 @@ export function ExpenseListSection({
                       <td className="px-4 py-3 font-semibold">{exp.category}</td>
                       <td className="px-4 py-3 text-muted">
                         <div className="font-medium text-foreground">{exp.sub_category || "—"}</div>
-                        {exp.category === "Travel" && exp.sub_category === "Private Bike" ? (
+                        {exp.category === "Travel" && (exp.sub_category === "Private Bike" || exp.sub_category === "Private Car") ? (
                           <div className="mt-0.5 text-[10px] text-primary font-medium">
                             {exp.start_reading ?? "—"} → {exp.closing_reading ?? "—"} KM
                             {exp.start_reading != null && exp.closing_reading != null ? (
                               <span className="ml-1 text-muted">
-                                ({Math.max(0, exp.closing_reading - exp.start_reading)} KM @ ₹3.5/km)
+                                ({Math.max(0, exp.closing_reading - exp.start_reading)} KM @ ₹
+                                {(exp as any).rate_per_km ?? (exp.sub_category === "Private Car" ? fourWheelerRate : bikeRate)}/km)
                               </span>
                             ) : null}
                           </div>
@@ -641,6 +661,8 @@ export function ExpenseListSection({
           initial={editingExpense}
           defaultDate={plan.plan_date}
           planStatus={plan.status}
+          salesUserId={planSalesUserId}
+          windowDays={expenseWindowDays}
           onClose={() => {
             setFormOpen(false);
             setEditingExpense(null);

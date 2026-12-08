@@ -15,6 +15,35 @@ export type PlanTypeSetting = {
   ccEmails: string[];
 };
 
+export type UserPolicyOverrides = {
+  planSubmissionCutoffTime?: string | null;
+  maxAdvancePlanningDays?: number | null;
+  allowBackdatedPlans?: boolean | null;
+  maxAllowedBackdatedDays?: number | null;
+  morningPlanningReminderTime?: string | null;
+  defaultPlanType?: string | null;
+
+  dayEndCutoffTime?: string | null;
+  eveningDayEndReminderTime?: string | null;
+  blockNextDayPlanIfDayEndPending?: boolean | null;
+  directiveEscalationHours?: number | null;
+
+  blockPlanningIfSeniorObjectionsUnresolved?: boolean | null;
+
+  dailyOutstationAllowanceLimit?: number | null;
+  fuelRateTwoWheelerPerKm?: number | null;
+  fuelRateFourWheelerPerKm?: number | null;
+  receiptRequiredThresholdAmount?: number | null;
+  expenseSubmissionWindowDays?: number | null;
+  twoLevelApprovalRequired?: boolean | null;
+
+  mandatoryGpsCheckIn?: boolean | null;
+  geofenceToleranceMeters?: number | null;
+  mandatoryVisitPhoto?: boolean | null;
+  minVisitDurationMinutes?: number | null;
+  allowOfflineVisitLogging?: boolean | null;
+};
+
 export type UserWorkPlannerSettings = {
   userId: string;
   assignedManagerId?: string;
@@ -23,6 +52,9 @@ export type UserWorkPlannerSettings = {
   ccEmails: string[];
   planTypeSettings?: Record<string, PlanTypeSetting>;
   customWorkTemplates: CustomWorkTaskTemplate[];
+  useCustomPolicies?: boolean;
+  policyOverrides?: UserPolicyOverrides;
+  effectivePolicies?: Record<string, any>;
   updatedAt?: string;
 };
 

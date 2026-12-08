@@ -95,6 +95,20 @@ async function tagUsers(req, res) {
   }
 }
 
+async function removeTaggedUser(req, res) {
+  try {
+    const ticket = await helpDeskService.removeTaggedUser(req.user, req.params.id, req.params.userId);
+    return res.json({
+      success: true,
+      message: 'Tagged collaborator removed successfully.',
+      data: ticket,
+    });
+  } catch (err) {
+    logger.error(`[HelpDeskController] removeTaggedUser error: ${err.message}`);
+    return res.status(400).json({ success: false, message: err.message });
+  }
+}
+
 async function acknowledgeTicket(req, res) {
   try {
     const ticket = await helpDeskService.acknowledgeTicket(req.user, req.params.id);
@@ -258,6 +272,7 @@ module.exports = {
   markTicketAsRead,
   addReply,
   tagUsers,
+  removeTaggedUser,
   acknowledgeTicket,
   proposeSolution,
   resolveTicket,

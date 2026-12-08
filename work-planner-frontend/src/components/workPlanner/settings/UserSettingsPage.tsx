@@ -51,8 +51,11 @@ import {
   saveUserWorkPlannerSettings,
   type CustomWorkTaskTemplate,
   type PlanTypeSetting,
+  type UserPolicyOverrides,
   type UserWorkPlannerSettings,
 } from "@/utils/userWorkPlannerSettings";
+import { UserTemplatesConfigPage } from "./UserTemplatesConfigPage";
+import { UserPolicyRulesPanel } from "./UserPolicyRulesPanel";
 
 function getUserDepartmentName(u: any): string {
   if (!u || !u.department) return "";
@@ -84,7 +87,7 @@ export function UserSettingsPage({ userId, hideBreadcrumb = false, readOnly = fa
   const isElevatedNonAdmin = isWpElevated(sessionUser) && !adminAccess;
   const isSelf = Boolean(sessionUser) && String(sessionUser?._id || (sessionUser as any)?.id || "") === String(userId);
   const canAccess = managerAccess || isSelf;
-  const teamDirectoryHref = adminAccess ? "/dashboard/assigned-teams" : "/dashboard/my-team";
+  const teamDirectoryHref = adminAccess ? "/dashboard/organisation" : "/dashboard/my-team";
 
   const { data: usersData, isLoading: loadingUsers } = useGetUsersQuery(undefined, { skip: !adminAccess });
   const { data: myTeamData, isLoading: loadingMyTeam } = useGetMyTeamQuery(undefined, { skip: !isElevatedNonAdmin });
@@ -134,7 +137,14 @@ export function UserSettingsPage({ userId, hideBreadcrumb = false, readOnly = fa
   }, [rawUsers]);
 
   // Top-Level Main Navigation Tab State
-  const [mainTab, setMainTab] = useState<"plan_types" | "global_defaults" | "custom_tasks">("plan_types");
+  const [mainTab, setMainTab] = useState<
+    "plan_types" | "global_defaults" | "custom_tasks" | "templates" | "policy_rules"
+  >("plan_types");
+
+  // Per-User Policy & Rules State
+  const [useCustomPolicies, setUseCustomPolicies] = useState(false);
+  const [policyOverrides, setPolicyOverrides] = useState<UserPolicyOverrides>({});
+  const [effectivePolicies, setEffectivePolicies] = useState<Record<string, any>>({});
 
   // Global Settings State
   const [assignedManagerId, setAssignedManagerId] = useState("");
@@ -178,6 +188,13 @@ export function UserSettingsPage({ userId, hideBreadcrumb = false, readOnly = fa
       if (dbSettings.assignedManagerId !== undefined) setAssignedManagerId(dbSettings.assignedManagerId || "");
       if (Array.isArray(dbSettings.ccEmails)) setCcEmails(dbSettings.ccEmails);
       if (Array.isArray(dbSettings.customWorkTemplates)) setCustomWorkTemplates(dbSettings.customWorkTemplates);
+      if (dbSettings.useCustomPolicies !== undefined) setUseCustomPolicies(Boolean(dbSettings.useCustomPolicies));
+      if (dbSettings.policyOverrides && typeof dbSettings.policyOverrides === "object") {
+        setPolicyOverrides(dbSettings.policyOverrides);
+      }
+      if (dbSettings.effectivePolicies && typeof dbSettings.effectivePolicies === "object") {
+        setEffectivePolicies(dbSettings.effectivePolicies);
+      }
 
       if (dbSettings.planTypeSettings && typeof dbSettings.planTypeSettings === "object") {
         setPlanTypeSettings((prev) => {
@@ -430,6 +447,8 @@ export function UserSettingsPage({ userId, hideBreadcrumb = false, readOnly = fa
       ccEmails,
       planTypeSettings,
       customWorkTemplates,
+      useCustomPolicies,
+      policyOverrides,
     };
 
     saveUserWorkPlannerSettings(userId, payload);
@@ -628,6 +647,43 @@ export function UserSettingsPage({ userId, hideBreadcrumb = false, readOnly = fa
           >
             {customWorkTemplates.length}
           </span>
+        </button>
+
+        {adminAccess && (
+          <button
+            type="button"
+            onClick={() => setMainTab("templates")}
+            className={`flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
+              mainTab === "templates"
+                ? "bg-primary text-primary-foreground shadow-xs"
+                : "text-muted hover:text-foreground hover:bg-surface-muted"
+            }`}
+          >
+            <Compass className="h-4 w-4" />
+            Tasks &amp; Visits Templates
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={() => setMainTab("policy_rules")}
+          className={`flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
+            mainTab === "policy_rules"
+              ? "bg-primary text-primary-foreground shadow-xs"
+              : "text-muted hover:text-foreground hover:bg-surface-muted"
+          }`}
+        >
+          <ShieldCheck className="h-4 w-4" />
+          Policy &amp; Rules
+          {useCustomPolicies && (
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                mainTab === "policy_rules" ? "bg-white/20 text-white" : "bg-primary/10 text-primary"
+              }`}
+            >
+              Custom
+            </span>
+          )}
         </button>
       </div>
 
@@ -1067,7 +1123,22 @@ export function UserSettingsPage({ userId, hideBreadcrumb = false, readOnly = fa
       )}
 
       {/* Bottom Save Action Bar */}
-      {!readOnly && (
+      {mainTab === "templates" && adminAccess && (
+        <UserTemplatesConfigPage userParam={userId} initialTab="tasks" embedded />
+      )}
+
+      {mainTab === "policy_rules" && (
+        <UserPolicyRulesPanel
+          useCustomPolicies={useCustomPolicies}
+          onToggleCustomPolicies={setUseCustomPolicies}
+          policyOverrides={policyOverrides}
+          onChangeOverrides={setPolicyOverrides}
+          effectivePolicies={effectivePolicies}
+          readOnly={readOnly}
+        />
+      )}
+
+      {!readOnly && mainTab !== "templates" && (
         <div className="flex items-center justify-between border-t border-border/60 pt-4">
           <Link
             href={teamDirectoryHref}

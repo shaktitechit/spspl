@@ -41,6 +41,7 @@ import {
   useAcknowledgeHelpTicketMutation,
   useProposeHelpSolutionMutation,
   useTagCollaboratorsMutation,
+  useRemoveTaggedUserMutation,
   useReopenHelpTicketMutation,
   useCancelHelpTicketMutation,
   useUploadHelpDeskAttachmentMutation,
@@ -55,7 +56,7 @@ import type {
   HelpTicketPriority,
   HelpTicketStatus,
 } from "@/types/helpDesk";
-import { readSessionFromStorage } from "@/utils/authStorage";
+import { readSessionFromStorage, isWpAdmin } from "@/utils/authStorage";
 
 function formatRelativeTime(dateStr?: string | null): string {
   if (!dateStr) return "Never";
@@ -264,6 +265,8 @@ export function HelpTicketDetailModal({
     useProposeHelpSolutionMutation();
   const [tagCollaborators, { isLoading: isTagging }] =
     useTagCollaboratorsMutation();
+  const [removeTaggedUser, { isLoading: isRemovingTag }] =
+    useRemoveTaggedUserMutation();
   const [reopenTicket, { isLoading: isReopening }] =
     useReopenHelpTicketMutation();
   const [cancelTicket, { isLoading: isCancelling }] =
@@ -306,7 +309,15 @@ export function HelpTicketDetailModal({
       )
   );
 
-  const canResolve = Boolean(ticket?.permissions?.canResolve ?? isCreator);
+  const canResolve = Boolean(
+    ticket?.permissions?.canResolve ?? (isCreator || isWpAdmin(currentUser))
+  );
+  const canRemoveTagged = Boolean(
+    ticket &&
+      ticket.status !== "resolved" &&
+      ticket.status !== "cancelled" &&
+      (isCreator || isTagged || isWpAdmin(currentUser))
+  );
   const canProposeSolution = Boolean(
     ticket?.permissions?.canProposeSolution ??
       (isTagged &&
@@ -804,8 +815,8 @@ export function HelpTicketDetailModal({
                         </div>
                       )}
 
-                    {/* CREATOR ACTION BAR */}
-                    {isCreator && ticket.status === "solution_proposed" && (
+                    {/* CREATOR OR ADMIN ACTION BAR */}
+                    {canResolve && ticket.status === "solution_proposed" && (
                       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-t border-purple-500/20 pt-3">
                         <div className="flex items-center gap-1.5 text-[11px] text-purple-300">
                           <Lock className="h-3.5 w-3.5 shrink-0" />
@@ -1244,8 +1255,8 @@ export function HelpTicketDetailModal({
                   mobileTab === "discussion" ? "hidden lg:block" : "block"
                 }`}
               >
-                {/* CREATOR ACTION: RESOLVE DIRECTLY BUTTON */}
-                {isCreator && ticket.status !== "resolved" && ticket.status !== "cancelled" && (
+                {/* CREATOR OR ADMIN ACTION: RESOLVE DIRECTLY BUTTON */}
+                {canResolve && ticket.status !== "resolved" && ticket.status !== "cancelled" && (
                   <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 space-y-2 shadow-xs">
                     <div className="flex items-center gap-2 text-xs font-bold text-emerald-400">
                       <Shield className="h-4 w-4" />
@@ -1309,21 +1320,50 @@ export function HelpTicketDetailModal({
                               </div>
                             </div>
 
-                            {isAck ? (
-                              <span
-                                title={`Acknowledged on ${new Date(
-                                  tu.acknowledged_at!
-                                ).toLocaleString()}`}
-                                className="flex items-center gap-1 text-[9px] font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full shrink-0 border border-emerald-500/20"
-                              >
-                                <CheckCheck className="h-3 w-3" />
-                                Active
-                              </span>
-                            ) : (
-                              <span className="text-[9px] font-medium text-muted bg-surface-muted px-2 py-0.5 rounded-full shrink-0">
-                                Notified
-                              </span>
-                            )}
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              {isAck ? (
+                                <span
+                                  title={`Acknowledged on ${new Date(
+                                    tu.acknowledged_at!
+                                  ).toLocaleString()}`}
+                                  className="flex items-center gap-1 text-[9px] font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full shrink-0 border border-emerald-500/20"
+                                >
+                                  <CheckCheck className="h-3 w-3" />
+                                  Active
+                                </span>
+                              ) : (
+                                <span className="text-[9px] font-medium text-muted bg-surface-muted px-2 py-0.5 rounded-full shrink-0">
+                                  Notified
+                                </span>
+                              )}
+                              {canRemoveTagged && (
+                                <button
+                                  type="button"
+                                  disabled={isRemovingTag}
+                                  onClick={async () => {
+                                    const uid = String(
+                                      typeof tu.user === "object" && tu.user
+                                        ? (tu.user as any)._id || (tu.user as any).id
+                                        : tu.user
+                                    );
+                                    if (!uid) return;
+                                    try {
+                                      await removeTaggedUser({
+                                        ticketId: ticket._id,
+                                        userId: uid,
+                                      }).unwrap();
+                                      toast.success(`Removed ${tu.name || "member"} from ticket.`);
+                                    } catch (err: any) {
+                                      toast.error(err?.data?.message || "Failed to remove tagged member.");
+                                    }
+                                  }}
+                                  title={`Remove ${tu.name || "member"}`}
+                                  className="flex h-5 w-5 items-center justify-center rounded-full text-muted hover:bg-rose-500/15 hover:text-rose-400 transition cursor-pointer disabled:opacity-50"
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              )}
+                            </div>
                           </div>
 
                           <div className="flex items-center justify-between pt-1 border-t border-border/40 text-[9px] text-muted">
@@ -1448,13 +1488,34 @@ export function HelpTicketDetailModal({
                 </button>
               </div>
 
-              <input
-                type="text"
-                placeholder="Search user by name, email, or department..."
-                value={tagSearch}
-                onChange={(e) => setTagSearch(e.target.value)}
-                className="w-full rounded-xl border border-border bg-surface-muted px-3 py-2 text-xs text-foreground placeholder:text-muted focus:border-primary focus:outline-none"
-              />
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  placeholder="Search user by name, email, or department..."
+                  value={tagSearch}
+                  onChange={(e) => setTagSearch(e.target.value)}
+                  className="flex-1 rounded-xl border border-border bg-surface-muted px-3 py-2 text-xs text-foreground placeholder:text-muted focus:border-primary focus:outline-none"
+                />
+                {filteredUsersToTag.length > 0 && (() => {
+                  const filteredIds = filteredUsersToTag.map((u: any) => String(u._id || u.id));
+                  const allSelected = filteredIds.every((id: string) => selectedUserIds.includes(id));
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (allSelected) {
+                          setSelectedUserIds((prev) => prev.filter((id) => !filteredIds.includes(id)));
+                        } else {
+                          setSelectedUserIds((prev) => Array.from(new Set([...prev, ...filteredIds])));
+                        }
+                      }}
+                      className="rounded-xl border border-primary/30 bg-primary/10 px-2.5 py-2 text-[11px] font-semibold text-primary hover:bg-primary/20 transition cursor-pointer shrink-0"
+                    >
+                      {allSelected ? "Deselect All" : "Select All"}
+                    </button>
+                  );
+                })()}
+              </div>
 
               <div className="max-h-60 overflow-y-auto space-y-1.5 pr-1 overscroll-contain">
                 {filteredUsersToTag.length === 0 ? (

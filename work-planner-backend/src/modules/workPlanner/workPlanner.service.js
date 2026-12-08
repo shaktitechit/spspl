@@ -114,7 +114,7 @@ function applyAuthorityRemarks(doc, body, user) {
       ? body.priority
       : 'medium';
     const expectedFollowupDate = body.expected_followup_date ? new Date(body.expected_followup_date) : undefined;
-    const initialStatus = remarkType === 'appreciation' ? 'responded' : 'pending_response';
+    const initialStatus = remarkType === 'objection' ? 'pending_response' : 'responded';
 
     doc.authority_remarks.push({
       remark: remarkText,
@@ -257,7 +257,7 @@ async function assertCanEditVisits(plan, user) {
 
 async function assertValidPlanDateForUser(planDateInput, user) {
   if (isWpElevated(user)) return;
-  const settings = await portalSettingsService.getEffectiveSettings();
+  const settings = await portalSettingsService.getEffectiveSettingsForUser(userId(user));
   const pDate = startOfDay(planDateInput);
 
   // 1.b Check advance planning days limit
@@ -292,33 +292,45 @@ async function assertValidPlanDateForUser(planDateInput, user) {
 }
 
 async function assertPlanningRestrictions(salesUserId, planDateInput, user) {
-  if (isWpElevated(user)) return;
-  const settings = await portalSettingsService.getEffectiveSettings();
-  const { WorkPlan } = getModels();
+  if (
+    isWpAdmin(user) ||
+    (isWpElevated(user) && String(salesUserId || '') !== String(userId(user) || ''))
+  ) {
+    return;
+  }
+  const settings = await portalSettingsService.getEffectiveSettingsForUser(salesUserId || userId(user));
+  const { WorkPlan, WorkPlanVisit, WorkPlanWork, WorkPlanExpense } = getModels();
 
-  // 3. Other Restrictions: Block planning if objections by senior are not resolved
+  // 3. Other Restrictions: Block planning if objections by senior have not been replied to
   if (settings.blockPlanningIfSeniorObjectionsUnresolved) {
-    const unresolvedObjectionPlan = await WorkPlan.findOne({
+    const pendingObjectionMatch = {
       sales_user: salesUserId,
       deletedAt: null,
       authority_remarks: {
         $elemMatch: {
           remark_type: 'objection',
-          status: { $in: ['pending_response', 'responded'] },
+          status: 'pending_response',
         },
       },
-    })
-      .select('plan_date authority_remarks')
-      .lean();
+    };
 
-    if (unresolvedObjectionPlan) {
-      const objection = (unresolvedObjectionPlan.authority_remarks || []).find(
-        (r) => r.remark_type === 'objection' && r.status !== 'resolved'
+    const [objPlan, objVisit, objWork, objExpense] = await Promise.all([
+      WorkPlan.findOne(pendingObjectionMatch).select('plan_date authority_remarks').lean(),
+      WorkPlanVisit ? WorkPlanVisit.findOne(pendingObjectionMatch).select('plan_date authority_remarks').lean() : null,
+      WorkPlanWork ? WorkPlanWork.findOne(pendingObjectionMatch).select('plan_date authority_remarks').lean() : null,
+      WorkPlanExpense ? WorkPlanExpense.findOne(pendingObjectionMatch).select('expense_date authority_remarks').lean() : null,
+    ]);
+
+    const firstBlocking = objPlan || objVisit || objWork || objExpense;
+    if (firstBlocking) {
+      const objection = (firstBlocking.authority_remarks || []).find(
+        (r) => r.remark_type === 'objection' && r.status === 'pending_response'
       );
-      const formattedDate = new Date(unresolvedObjectionPlan.plan_date).toISOString().slice(0, 10);
+      const rawDate = firstBlocking.plan_date || firstBlocking.expense_date;
+      const formattedDate = rawDate ? new Date(rawDate).toISOString().slice(0, 10) : 'a previous record';
       throw new ApiError(
         400,
-        `Cannot create/submit plan: You have an unresolved senior objection on plan for ${formattedDate}: "${objection?.remark || 'Senior objection pending'}". Please resolve it with your senior first.`,
+        `Cannot create/submit plan: You have a pending senior objection for ${formattedDate}: "${objection?.remark || 'Senior objection pending'}". Please reply to this objection first.`,
       );
     }
   }
@@ -582,6 +594,29 @@ async function completePlan(id, user, dayEndData = null) {
   plan.status = 'completed';
   plan.updated_by = userId(user);
 
+  const userSettings = await portalSettingsService.getEffectiveSettingsForUser(
+    plan.sales_user || userId(user)
+  );
+  let isLateDayEnd = false;
+  if (userSettings?.dayEndCutoffTime) {
+    const [cutoffH, cutoffM] = String(userSettings.dayEndCutoffTime).split(':').map(Number);
+    if (!isNaN(cutoffH)) {
+      const nowIST = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+      const planIST = new Date(new Date(plan.plan_date).getTime() + 5.5 * 60 * 60 * 1000);
+      const nowDayKey = nowIST.toISOString().slice(0, 10);
+      const planDayKey = planIST.toISOString().slice(0, 10);
+      if (nowDayKey > planDayKey) {
+        isLateDayEnd = true;
+      } else if (nowDayKey === planDayKey) {
+        const nowMinutes = nowIST.getUTCHours() * 60 + nowIST.getUTCMinutes();
+        const cutoffMinutes = cutoffH * 60 + (cutoffM || 0);
+        if (nowMinutes > cutoffMinutes) {
+          isLateDayEnd = true;
+        }
+      }
+    }
+  }
+
   if (dayEndData && typeof dayEndData === 'object') {
     const rawAtts = dayEndData.attachment_ids || dayEndData.attachmentIds || dayEndData.attachments;
     const validAttachmentIds = Array.isArray(rawAtts)
@@ -592,6 +627,7 @@ async function completePlan(id, user, dayEndData = null) {
 
     plan.day_end = {
       completed_at: new Date(),
+      is_late_day_end: isLateDayEnd,
       from_email: dayEndData.from_email || user.email,
       from_name: dayEndData.from_name || user.name || '',
       to_email: dayEndData.to_email || '',
@@ -1286,7 +1322,7 @@ async function submit(id, user, body = {}) {
   await assertPlanningRestrictions(plan.sales_user, plan.plan_date, user);
 
   // 1.a Check morning plan cutoff time
-  const portalSettings = await portalSettingsService.getEffectiveSettings();
+  const portalSettings = await portalSettingsService.getEffectiveSettingsForUser(plan.sales_user || userId(user));
   if (portalSettings.planSubmissionCutoffTime) {
     const [cutoffH, cutoffM] = portalSettings.planSubmissionCutoffTime.split(':').map(Number);
     if (!isNaN(cutoffH)) {
@@ -2361,6 +2397,8 @@ async function stats(query = {}, user) {
   if (filter.sales_user) {
     if (filter.sales_user.$in) {
       salesUserMatch = { 'plan.sales_user': { $in: filter.sales_user.$in } };
+    } else if (filter.sales_user.$nin) {
+      salesUserMatch = { 'plan.sales_user': { $nin: filter.sales_user.$nin } };
     } else if (filter.sales_user.$ne) {
       salesUserMatch = { 'plan.sales_user': { $ne: filter.sales_user.$ne } };
     } else {
@@ -2654,7 +2692,7 @@ async function resolveExpenseVisit(planId, visitId) {
   return visit._id;
 }
 
-function applyExpenseFields(expense, body, { isCreate = false, fuelRateTwoWheelerPerKm } = {}) {
+function applyExpenseFields(expense, body, { isCreate = false, fuelRateTwoWheelerPerKm, fuelRateFourWheelerPerKm } = {}) {
   if (isCreate || body.expense_date !== undefined) {
     expense.expense_date = startOfDay(body.expense_date);
   }
@@ -2720,8 +2758,11 @@ function applyExpenseFields(expense, body, { isCreate = false, fuelRateTwoWheele
 
   const isPrivateBike =
     expense.category === 'Travel' && expense.sub_category === 'Private Bike';
+  const isPrivateCar =
+    expense.category === 'Travel' && expense.sub_category === 'Private Car';
+  const isPrivateVehicle = isPrivateBike || isPrivateCar;
 
-  if (isPrivateBike) {
+  if (isPrivateVehicle) {
     if (isCreate || body.start_reading !== undefined) {
       expense.start_reading = Number(body.start_reading);
     }
@@ -2732,10 +2773,12 @@ function applyExpenseFields(expense, body, { isCreate = false, fuelRateTwoWheele
     const closing = Number(expense.closing_reading);
     if (Number.isFinite(start) && Number.isFinite(closing) && closing >= start) {
       expense.total_km = Math.round((closing - start) * 100) / 100;
-      const bikeRate = Number(fuelRateTwoWheelerPerKm || 4.5);
-      expense.rate_per_km = bikeRate;
-      // Auto-calculate amount at configured rupees per km
-      expense.amount = Math.round(expense.total_km * bikeRate * 100) / 100;
+      const vehicleRate = isPrivateCar
+        ? Number(fuelRateFourWheelerPerKm ?? 6.0)
+        : Number(fuelRateTwoWheelerPerKm ?? 3.5);
+      expense.rate_per_km = vehicleRate;
+      // Auto-calculate amount at configured rupees per km (2W / 4W)
+      expense.amount = Math.round(expense.total_km * vehicleRate * 100) / 100;
     }
     if (body.start_reading_image !== undefined) {
       expense.start_reading_image =
@@ -2764,16 +2807,19 @@ function applyExpenseFields(expense, body, { isCreate = false, fuelRateTwoWheele
 }
 
 function assertPrivateBikeExpense(expense) {
-  if (expense.category !== 'Travel' || expense.sub_category !== 'Private Bike') {
+  if (
+    expense.category !== 'Travel' ||
+    (expense.sub_category !== 'Private Bike' && expense.sub_category !== 'Private Car')
+  ) {
     return;
   }
   const start = Number(expense.start_reading);
   const closing = Number(expense.closing_reading);
   if (!Number.isFinite(start) || start < 0) {
-    throw new ApiError(400, 'start_reading is required for Private Bike expenses');
+    throw new ApiError(400, `start_reading is required for ${expense.sub_category} expenses`);
   }
   if (!Number.isFinite(closing) || closing < 0) {
-    throw new ApiError(400, 'closing_reading is required for Private Bike expenses');
+    throw new ApiError(400, `closing_reading is required for ${expense.sub_category} expenses`);
   }
   if (closing < start) {
     throw new ApiError(400, 'closing_reading must be greater than or equal to start_reading');
@@ -3049,15 +3095,27 @@ async function addExpense(planId, body, user) {
   if (!plan) throw new ApiError(404, 'Work plan not found');
   await assertCanManageExpense(plan, user);
 
-  const settings = await portalSettingsService.getEffectiveSettings();
+  const settings = await portalSettingsService.getEffectiveSettingsForUser(plan.sales_user || userId(user));
 
   // 4. Expense submission allowed back days window
-  const windowDays = Number(settings.expenseSubmissionWindowDays || 7);
+  const windowDays = Math.max(1, Number(settings.expenseSubmissionWindowDays ?? 3));
   if (!isWpElevated(user) && !isExpenseAddWindowOpen(plan.plan_date, new Date(), windowDays)) {
     throw new ApiError(
       400,
-      `Expenses can only be added within ${windowDays} days from the work plan date. Earlier or later entries are not allowed.`,
+      `Expenses can only be added within ${windowDays} ${windowDays === 1 ? 'day' : 'days'} from the work plan date. Earlier or later entries are not allowed.`,
     );
+  }
+  if (!isWpElevated(user) && body.expense_date) {
+    const expDay = startOfDay(body.expense_date);
+    const minDay = startOfDay(plan.plan_date);
+    const maxDay = new Date(minDay);
+    maxDay.setUTCDate(maxDay.getUTCDate() + (windowDays - 1));
+    if (expDay < minDay || expDay > endOfDay(maxDay)) {
+      throw new ApiError(
+        400,
+        `Expense date must be within ${windowDays} ${windowDays === 1 ? 'day' : 'days'} from the work plan date.`,
+      );
+    }
   }
 
   const visitId = await resolveExpenseVisit(planId, body.work_plan_visit || null);
@@ -3070,7 +3128,18 @@ async function addExpense(planId, body, user) {
     created_by: userId(user),
     updated_by: userId(user),
   });
-  applyExpenseFields(expense, body, { isCreate: true, fuelRateTwoWheelerPerKm: settings.fuelRateTwoWheelerPerKm });
+  applyExpenseFields(expense, body, {
+    isCreate: true,
+    fuelRateTwoWheelerPerKm: settings.fuelRateTwoWheelerPerKm,
+    fuelRateFourWheelerPerKm: settings.fuelRateFourWheelerPerKm,
+  });
+  const dailyLimit = Number(settings.dailyOutstationAllowanceLimit ?? 600);
+  if (!isWpElevated(user) && dailyLimit > 0 && Number(expense.amount) > dailyLimit) {
+    throw new ApiError(
+      400,
+      `Expense amount (₹${expense.amount}) exceeds your daily spending limit of ₹${dailyLimit}.`,
+    );
+  }
   assertPrivateBikeExpense(expense);
   assertSalesExpenseReceipt(expense, user, settings.receiptRequiredThresholdAmount);
   await expense.save();
@@ -3097,7 +3166,7 @@ async function updateExpense(planId, expenseId, body, user) {
   if (!expense) throw new ApiError(404, 'Expense not found');
   await assertCanEditExpense(expense, plan, user);
 
-  const settings = await portalSettingsService.getEffectiveSettings();
+  const settings = await portalSettingsService.getEffectiveSettingsForUser(plan.sales_user || userId(user));
 
   if (body.work_plan_visit !== undefined) {
     expense.work_plan_visit = await resolveExpenseVisit(
@@ -3105,7 +3174,11 @@ async function updateExpense(planId, expenseId, body, user) {
       body.work_plan_visit || null,
     );
   }
-  applyExpenseFields(expense, body, { isCreate: false, fuelRateTwoWheelerPerKm: settings.fuelRateTwoWheelerPerKm });
+  applyExpenseFields(expense, body, {
+    isCreate: false,
+    fuelRateTwoWheelerPerKm: settings.fuelRateTwoWheelerPerKm,
+    fuelRateFourWheelerPerKm: settings.fuelRateFourWheelerPerKm,
+  });
 
   if (expense.status === 'rejected') {
     expense.status = 'draft';
@@ -3114,6 +3187,13 @@ async function updateExpense(planId, expenseId, body, user) {
     expense.approved_at = undefined;
   }
 
+  const dailyLimit = Number(settings.dailyOutstationAllowanceLimit ?? 600);
+  if (!isWpElevated(user) && dailyLimit > 0 && Number(expense.amount) > dailyLimit) {
+    throw new ApiError(
+      400,
+      `Expense amount (₹${expense.amount}) exceeds your daily spending limit of ₹${dailyLimit}.`,
+    );
+  }
   assertPrivateBikeExpense(expense);
   assertSalesExpenseReceipt(expense, user, settings.receiptRequiredThresholdAmount);
   expense.updated_by = userId(user);
@@ -4081,6 +4161,8 @@ async function getUserSettings(targetUserId, currentUser) {
     .populate('plan_type_settings.assigned_manager', 'name email department')
     .lean();
 
+  const effectivePolicies = await portalSettingsService.getEffectiveSettingsForUser(targetUserId);
+
   if (!settings) {
     return {
       userId: String(targetUserId),
@@ -4090,6 +4172,9 @@ async function getUserSettings(targetUserId, currentUser) {
       ccEmails: [],
       planTypeSettings: {},
       customWorkTemplates: [],
+      useCustomPolicies: false,
+      policyOverrides: {},
+      effectivePolicies,
     };
   }
 
@@ -4125,6 +4210,9 @@ async function getUserSettings(targetUserId, currentUser) {
       planned_end_time: t.planned_end_time || '',
       work_type: t.work_type || 'default',
     })),
+    useCustomPolicies: Boolean(settings.use_custom_policies),
+    policyOverrides: settings.policy_overrides || {},
+    effectivePolicies,
     updatedAt: settings.updatedAt,
   };
 }
@@ -4175,6 +4263,20 @@ async function updateUserSettings(targetUserId, payload, currentUser) {
       planned_end_time: String(t.planned_end_time || '').trim(),
       work_type: t.work_type === 'optional' ? 'optional' : 'default',
     }));
+  }
+
+  if (payload.useCustomPolicies !== undefined) {
+    updateFields.use_custom_policies = Boolean(payload.useCustomPolicies);
+  }
+  if (payload.policyOverrides && typeof payload.policyOverrides === 'object') {
+    const cleanOverrides = {};
+    for (const key of portalSettingsService.POLICY_OVERRIDE_KEYS) {
+      if (key in payload.policyOverrides) {
+        const val = payload.policyOverrides[key];
+        cleanOverrides[key] = val === undefined ? null : val;
+      }
+    }
+    updateFields.policy_overrides = cleanOverrides;
   }
 
   await UserWorkPlannerSettings.findOneAndUpdate(
@@ -4975,13 +5077,13 @@ async function getSeniorRemarksFeed(query = {}, user) {
   const stats = {
     total: filtered.length,
     appreciation_count: filtered.filter((i) => i.remark_type === 'appreciation').length,
-    objection_count: filtered.filter((i) => i.remark_type === 'objection' && i.status !== 'resolved').length,
+    objection_count: filtered.filter((i) => i.remark_type === 'objection' && i.status === 'pending_response').length,
     total_objections_count: filtered.filter((i) => i.remark_type === 'objection').length,
-    instruction_count: filtered.filter((i) => i.remark_type === 'instruction' && i.status !== 'resolved').length,
+    instruction_count: filtered.filter((i) => i.remark_type === 'instruction').length,
     total_instructions_count: filtered.filter((i) => i.remark_type === 'instruction').length,
-    pending_response_count: filtered.filter((i) => i.status === 'pending_response').length,
-    responded_count: filtered.filter((i) => i.status === 'responded').length,
-    resolved_count: filtered.filter((i) => i.status === 'resolved').length,
+    pending_response_count: filtered.filter((i) => i.remark_type === 'objection' && i.status === 'pending_response').length,
+    responded_count: filtered.filter((i) => i.status === 'responded' || i.status === 'resolved').length,
+    resolved_count: filtered.filter((i) => i.status === 'responded' || i.status === 'resolved').length,
   };
 
   return { items: filtered, stats };
@@ -4998,11 +5100,11 @@ async function addJuniorFollowup(body, user) {
   if (target_type === 'plan') {
     doc = await WorkPlan.findById(target_id);
   } else if (target_type === 'visit') {
-    doc = await WorkPlanVisit.findById(target_id);
+    doc = await WorkPlanVisit.findById(target_id).populate('work_plan', 'sales_user');
   } else if (target_type === 'task') {
-    doc = await WorkPlanWork.findById(target_id);
+    doc = await WorkPlanWork.findById(target_id).populate('work_plan', 'sales_user');
   } else if (target_type === 'expense') {
-    doc = await WorkPlanExpense.findById(target_id);
+    doc = await WorkPlanExpense.findById(target_id).populate('work_plan', 'sales_user');
   } else {
     throw new ApiError(400, `Invalid target_type: ${target_type}`);
   }
@@ -5142,10 +5244,10 @@ async function addJuniorFollowup(body, user) {
   const isTargetExecutive = targetSalesUserId && actorId === targetSalesUserId;
   const isSeniorActor = !isTargetExecutive && (isElevated || actorId !== targetSalesUserId);
 
-  // Preserve supervisor role for senior feedback, or Executive for junior responses
+  // Preserve real access role for both senior feedback and subordinate responses
   let respondentRole = isSeniorActor
     ? (uRole === 'Executive' ? 'Senior Authority' : uRole)
-    : 'Executive';
+    : uRole;
   const respondentName = user?.name || user?.email || (isSeniorActor ? 'Senior Authority' : 'Executive');
 
   // Closed loop status transitions
@@ -5178,6 +5280,7 @@ async function addJuniorFollowup(body, user) {
     created_at: new Date(),
   });
 
+  doc.markModified('authority_remarks');
   await doc.save();
 
   if (isSeniorActor) {
@@ -5235,11 +5338,11 @@ async function updateSeniorRemarkStatus(body, user) {
   if (target_type === 'plan') {
     doc = await WorkPlan.findById(target_id);
   } else if (target_type === 'visit') {
-    doc = await WorkPlanVisit.findById(target_id);
+    doc = await WorkPlanVisit.findById(target_id).populate('work_plan', 'sales_user');
   } else if (target_type === 'task') {
-    doc = await WorkPlanWork.findById(target_id);
+    doc = await WorkPlanWork.findById(target_id).populate('work_plan', 'sales_user');
   } else if (target_type === 'expense') {
-    doc = await WorkPlanExpense.findById(target_id);
+    doc = await WorkPlanExpense.findById(target_id).populate('work_plan', 'sales_user');
   } else {
     throw new ApiError(400, `Invalid target_type: ${target_type}`);
   }
@@ -5330,6 +5433,7 @@ async function updateSeniorRemarkStatus(body, user) {
     }
   }
 
+  doc.markModified('authority_remarks');
   await doc.save();
 
   if (status === 'resolved') {

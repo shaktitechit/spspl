@@ -52,6 +52,7 @@ const workPlanSchema = new mongoose.Schema(
       enum: ["on_call", "on_direct_meeting", "on_email", "other"],
     },
     submitted_at: Date,
+    is_late_submission: { type: Boolean, default: false },
     approved_by: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     approved_at: Date,
     rejection_reason: { type: String, trim: true },
@@ -117,6 +118,7 @@ const workPlanSchema = new mongoose.Schema(
     ],
     day_end: {
       completed_at: Date,
+      is_late_day_end: { type: Boolean, default: false },
       from_email: { type: String, trim: true },
       from_name: { type: String, trim: true },
       to_email: { type: String, trim: true },

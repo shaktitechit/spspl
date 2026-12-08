@@ -2,15 +2,22 @@
 
 import { useState, useCallback } from "react";
 import Link from "next/link";
-import { Plus, CalendarDays, FileText, DollarSign, BookOpen, ArrowRight } from "lucide-react";
-import { WorkPlannerStatsWidgets } from "@/components/workPlanner/shared/WorkPlannerStatsWidgets";
-import { DashboardDateFilter, type DateRange } from "@/components/workPlanner/shared/DashboardDateFilter";
+import { Plus, CalendarDays, FileText, BookOpen, ArrowRight } from "lucide-react";
+import {
+  DashboardFilterBar,
+  WorkPlannerStatsWidgets,
+  getDefaultScopeForUser,
+  type DashboardScope,
+  type DateRange,
+} from "@/components/workPlanner/dashboard";
 import { isWpElevated, readSessionFromStorage } from "@/utils/authStorage";
 
 export default function DashboardPage() {
   const user = readSessionFromStorage()?.user;
   const elevatedRole = isWpElevated(user);
 
+  const [scope, setScope] = useState<DashboardScope>(() => getDefaultScopeForUser(user));
+  const [salesUser, setSalesUser] = useState<string>("all");
   const [dateRange, setDateRange] = useState<{ from: string; to: string }>({
     from: "",
     to: "",
@@ -52,11 +59,22 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Date Filter Bar */}
-      <DashboardDateFilter onChange={handleDateRangeChange} />
+      {/* Unified Scope, Member & Date Filter Bar */}
+      <DashboardFilterBar
+        scope={scope}
+        onScopeChange={setScope}
+        salesUser={salesUser}
+        onSalesUserChange={setSalesUser}
+        onDateRangeChange={handleDateRangeChange}
+      />
 
-      {/* Analytical Widgets */}
-      <WorkPlannerStatsWidgets fromDate={dateRange.from} toDate={dateRange.to} />
+      {/* Analytical Widgets (Single Unified Scope View) */}
+      <WorkPlannerStatsWidgets
+        scope={scope}
+        salesUser={salesUser}
+        fromDate={dateRange.from}
+        toDate={dateRange.to}
+      />
 
       {/* Quick Action Navigation Grid */}
       <div className="grid gap-4 md:grid-cols-3">

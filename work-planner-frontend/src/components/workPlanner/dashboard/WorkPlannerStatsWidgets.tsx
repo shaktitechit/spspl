@@ -6,20 +6,18 @@ import {
   Building2,
   CalendarDays,
   CheckCircle,
-  ClipboardList,
   Home,
   IndianRupee,
   MapPin,
-  Sun,
   ShieldCheck,
+  Sun,
   Wallet,
   type LucideIcon,
 } from "lucide-react";
 import { useGetStatsQuery } from "@/store/api/workPlannerApiSlice";
-import { isWpElevated, readSessionFromStorage } from "@/utils/authStorage";
-import type { WorkPlannerStats } from "@/types/workPlanner";
-
-type OwnershipScope = "mine" | "team";
+import { readSessionFromStorage } from "@/utils/authStorage";
+import { getDefaultScopeForUser } from "./DashboardFilterBar";
+import type { DashboardScope } from "./types";
 
 type StatCard = {
   key: string;
@@ -33,6 +31,27 @@ type StatCard = {
   Icon: LucideIcon;
 };
 
+const SCOPE_META: Record<
+  DashboardScope,
+  { title: string; tag: string; subtitle: string }
+> = {
+  organization: {
+    title: "Organization Overview",
+    tag: "Organization",
+    subtitle: "Organization-wide field visits, tasks, leave, and expense claims",
+  },
+  team: {
+    title: "Team Overview",
+    tag: "Team Oversight",
+    subtitle: "Team-wide field visits, tasks, leave, and expense claims",
+  },
+  mine: {
+    title: "My Overview",
+    tag: "Personal",
+    subtitle: "Your field visits, tasks, leave, and expense claims summary",
+  },
+};
+
 function formatMoney(n?: number) {
   const v = Number(n) || 0;
   return v.toLocaleString(undefined, {
@@ -41,43 +60,53 @@ function formatMoney(n?: number) {
   });
 }
 
-function StatsBlock({
-  title,
-  subtitle,
-  tag,
-  scope,
-  fromDate,
-  toDate,
-}: {
-  title: string;
-  subtitle: string;
-  tag?: string;
-  scope?: OwnershipScope;
+export type WorkPlannerStatsWidgetsProps = {
+  scope?: DashboardScope;
+  salesUser?: string;
   fromDate?: string;
   toDate?: string;
-}) {
+};
+
+export function WorkPlannerStatsWidgets({
+  scope,
+  salesUser,
+  fromDate,
+  toDate,
+}: WorkPlannerStatsWidgetsProps = {}) {
+  const user = readSessionFromStorage()?.user;
+  const activeScope: DashboardScope = scope ?? getDefaultScopeForUser(user);
+  const meta = SCOPE_META[activeScope];
+
   const queryParams = useMemo(() => {
-    const q: Record<string, string | undefined> = {};
+    const q: Record<string, string | undefined> = {
+      scope: activeScope,
+    };
     if (fromDate && toDate) {
       q.from = fromDate;
       q.to = toDate;
     }
-    if (scope) {
-      q.scope = scope;
+    if (activeScope !== "mine" && salesUser && salesUser !== "all") {
+      q.sales_user = salesUser;
     }
-    return Object.keys(q).length > 0 ? q : undefined;
-  }, [fromDate, toDate, scope]);
+    return q;
+  }, [activeScope, salesUser, fromDate, toDate]);
 
   const { data, isLoading: loading } = useGetStatsQuery(queryParams);
 
   const typeCounts = data?.by_plan_type ?? {};
   const planCount = data?.total_plans ?? 0;
 
-  const scopeParam = scope ? `scope=${scope}` : "";
+  const scopeParam = `scope=${activeScope}`;
   const dateParams = fromDate && toDate ? `from=${fromDate}&to=${toDate}` : "";
+  const userParam =
+    activeScope !== "mine" && salesUser && salesUser !== "all"
+      ? `sales_user=${salesUser}`
+      : "";
 
   function buildUrl(basePath: string, extraParams: string = "") {
-    const params = [extraParams, scopeParam, dateParams].filter(Boolean).join("&");
+    const params = [extraParams, scopeParam, userParam, dateParams]
+      .filter(Boolean)
+      .join("&");
     return params ? `${basePath}?${params}` : basePath;
   }
 
@@ -200,15 +229,13 @@ function StatsBlock({
         <div>
           <div className="flex items-center gap-2">
             <h3 className="text-xs font-bold uppercase tracking-wider text-muted">
-              {title}
+              {meta.title}
             </h3>
-            {tag && (
-              <span className="rounded-md bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">
-                {tag}
-              </span>
-            )}
+            <span className="rounded-md bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary">
+              {meta.tag}
+            </span>
           </div>
-          <p className="text-xs text-muted mt-0.5">{subtitle}</p>
+          <p className="text-xs text-muted mt-0.5">{meta.subtitle}</p>
         </div>
         <Link
           href={buildUrl("/dashboard/plans")}
@@ -354,53 +381,6 @@ function StatsBlock({
           </div>
         </div>
       ) : null}
-    </div>
-  );
-}
-
-export type WorkPlannerStatsWidgetsProps = {
-  fromDate?: string;
-  toDate?: string;
-};
-
-export function WorkPlannerStatsWidgets({
-  fromDate,
-  toDate,
-}: WorkPlannerStatsWidgetsProps = {}) {
-  const user = readSessionFromStorage()?.user;
-  const elevatedRole = isWpElevated(user);
-
-  if (!elevatedRole) {
-    return (
-      <StatsBlock
-        title="Work Planner Overview"
-        subtitle="Field visits, tasks, leave, and expense claims summary"
-        scope="mine"
-        fromDate={fromDate}
-        toDate={toDate}
-      />
-    );
-  }
-
-  return (
-    <div className="space-y-6 sm:space-y-8 w-full">
-      <StatsBlock
-        title="My Overview"
-        tag="Personal"
-        subtitle="Your own field visits, tasks, leave, and expense claims"
-        scope="mine"
-        fromDate={fromDate}
-        toDate={toDate}
-      />
-
-      <StatsBlock
-        title="Team Overview"
-        tag="Team Oversight"
-        subtitle="Team-wide field visits, tasks, leave, and expense claims"
-        scope="team"
-        fromDate={fromDate}
-        toDate={toDate}
-      />
     </div>
   );
 }

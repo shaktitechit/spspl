@@ -68,6 +68,7 @@ const TRAVEL_SUB_CATEGORIES = Object.freeze([
   'Bus',
   'Bike Ride',
   'Private Bike',
+  'Private Car',
   'Train',
   'Parking',
 ]);

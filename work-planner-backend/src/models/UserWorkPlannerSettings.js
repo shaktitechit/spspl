@@ -36,6 +36,43 @@ const planTypeSettingSchema = new mongoose.Schema({
   ],
 });
 
+const userPolicyOverridesSchema = new mongoose.Schema(
+  {
+    // 1. Work Planning & Submission Rules
+    planSubmissionCutoffTime: { type: String, trim: true, default: null },
+    maxAdvancePlanningDays: { type: Number, min: 1, max: 60, default: null },
+    allowBackdatedPlans: { type: Boolean, default: null },
+    maxAllowedBackdatedDays: { type: Number, min: 0, max: 30, default: null },
+    morningPlanningReminderTime: { type: String, trim: true, default: null },
+    defaultPlanType: { type: String, trim: true, default: null },
+
+    // 2. Day End Reporting & Notifications
+    dayEndCutoffTime: { type: String, trim: true, default: null },
+    eveningDayEndReminderTime: { type: String, trim: true, default: null },
+    blockNextDayPlanIfDayEndPending: { type: Boolean, default: null },
+    directiveEscalationHours: { type: Number, default: null },
+
+    // 3. Restrictions
+    blockPlanningIfSeniorObjectionsUnresolved: { type: Boolean, default: null },
+
+    // 4. Expense Claims & Allowance Limits
+    dailyOutstationAllowanceLimit: { type: Number, default: null },
+    fuelRateTwoWheelerPerKm: { type: Number, default: null },
+    fuelRateFourWheelerPerKm: { type: Number, default: null },
+    receiptRequiredThresholdAmount: { type: Number, default: null },
+    expenseSubmissionWindowDays: { type: Number, default: null },
+    twoLevelApprovalRequired: { type: Boolean, default: null },
+
+    // 5. Field Visits & GPS Geofencing Policies
+    mandatoryGpsCheckIn: { type: Boolean, default: null },
+    geofenceToleranceMeters: { type: Number, default: null },
+    mandatoryVisitPhoto: { type: Boolean, default: null },
+    minVisitDurationMinutes: { type: Number, default: null },
+    allowOfflineVisitLogging: { type: Boolean, default: null },
+  },
+  { _id: false }
+);
+
 const userWorkPlannerSettingsSchema = new mongoose.Schema(
   {
     user: {
@@ -61,6 +98,9 @@ const userWorkPlannerSettingsSchema = new mongoose.Schema(
     // Per plan type configuration
     plan_type_settings: [planTypeSettingSchema],
     custom_work_templates: [customWorkTaskTemplateSchema],
+    // Per-user Policy & Rules Overrides (inherits from Portal Settings when null/disabled)
+    use_custom_policies: { type: Boolean, default: false },
+    policy_overrides: { type: userPolicyOverridesSchema, default: () => ({}) },
     created_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     updated_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   },

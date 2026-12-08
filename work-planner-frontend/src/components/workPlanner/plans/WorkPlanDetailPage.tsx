@@ -63,8 +63,6 @@ import type {
   WorkPlanWorkRecord,
 } from "@/types/workPlanner";
 import {
-  canAddExpenseForPlanDate,
-  expenseAddWindowHint,
   formatDiscussionMethod,
   formatLocalityCity,
   getVisitLocationDisplay,
@@ -592,6 +590,11 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
                 Work Plan ({formatPlanDate(plan.plan_date)})
               </h1>
               {renderPlanStatusBadge(plan.status)}
+              {plan.is_late_submission && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-500/30 px-2.5 py-0.5 text-[11px] font-bold text-amber-600 dark:text-amber-400">
+                  Late Submission
+                </span>
+              )}
             </div>
             <p className="text-xs text-muted flex items-center flex-wrap gap-x-2 gap-y-1 mt-0.5">
               <span>Executive: <span className="font-medium text-foreground">{salesUserLabel(plan.sales_user)}</span></span>

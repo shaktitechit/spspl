@@ -33,6 +33,7 @@ import { isWpAdmin, isWpElevated, isWpManager, isWpCoordinator, hasWorkPlannerPo
 import { resolveRoleLabels } from "@/utils/resolveRoleLabels";
 import type { WorkPlanRecord, WorkPlanExpenseRecord } from "@/types/workPlanner";
 import { formatPlanDate, formatCurrency, salesUserLabel } from "../shared/workPlanUtils";
+import { PortalSettingsPage } from "./PortalSettingsPage";
 
 function getUserDepartmentName(u: any): string {
   if (!u || !u.department) return "";
@@ -42,7 +43,7 @@ function getUserDepartmentName(u: any): string {
   return String(u.department);
 }
 
-export type TeamDirectoryMode = "my-team" | "assigned-teams";
+export type TeamDirectoryMode = "my-team" | "assigned-teams" | "organisation" | "team";
 
 export function AssignedUsersPage({ mode = "my-team" }: { mode?: TeamDirectoryMode }) {
   const sessionUser = useMemo(() => readSessionFromStorage()?.user, []);
@@ -50,30 +51,29 @@ export function AssignedUsersPage({ mode = "my-team" }: { mode?: TeamDirectoryMo
   const managerAccess = isWpManager(sessionUser);
   const coordinatorAccess = isWpCoordinator(sessionUser);
   const elevatedAccess = isWpElevated(sessionUser);
-  const canAccess =
-    mode === "assigned-teams" ? adminAccess : elevatedAccess;
+  const isOrgMode = mode === "assigned-teams" || mode === "organisation";
+  const canAccess = isOrgMode ? adminAccess : elevatedAccess;
 
-  const pageTitle = mode === "assigned-teams" ? "Assigned Teams" : "My Team";
-  const pageBadge =
-    mode === "assigned-teams"
-      ? "Admin View"
-      : adminAccess
-      ? "Admin View"
-      : managerAccess
-      ? "Manager View"
-      : coordinatorAccess
-      ? "Coordinator View"
-      : "Team View";
-  const pageSubtitle =
-    mode === "assigned-teams"
-      ? "All Work Planner teams, plan activity, and expense claims across the organisation."
-      : "Your direct reports and your own Work Planner activity.";
-  const kpiLabel = mode === "assigned-teams" ? "Team Members" : "My Team";
-  const accessDeniedTitle = mode === "assigned-teams" ? "Admin Access Required" : "Elevated Access Required";
-  const accessDeniedBody =
-    mode === "assigned-teams"
-      ? "Assigned Teams is restricted to Work Planner admins."
-      : "My Team is restricted to coordinators, managers, and administrators.";
+  const pageTitle = isOrgMode ? "Organisation" : "Team";
+  const pageBadge = isOrgMode
+    ? "Admin View"
+    : adminAccess
+    ? "Admin View"
+    : managerAccess
+    ? "Manager View"
+    : coordinatorAccess
+    ? "Coordinator View"
+    : "Team View";
+  const pageSubtitle = isOrgMode
+    ? "All organisation Work Planner users, team assignments, and default portal policy & rules."
+    : "Your team members, work plan activity, and individual profile settings.";
+  const kpiLabel = isOrgMode ? "Organisation Users" : "Team Members";
+  const accessDeniedTitle = isOrgMode ? "Admin Access Required" : "Elevated Access Required";
+  const accessDeniedBody = isOrgMode
+    ? "Organisation management is restricted to Work Planner admins."
+    : "Team management is restricted to coordinators, managers, and administrators.";
+
+  const [orgTab, setOrgTab] = useState<"users" | "portal_policies">("users");
 
   const [searchQuery, setSearchQuery] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("all");
@@ -99,12 +99,23 @@ export function AssignedUsersPage({ mode = "my-team" }: { mode?: TeamDirectoryMo
     skip: !elevatedAccess,
   });
 
-  // rawUsers: for admins use auth API result; for managers use my-team members directly
+  const currentUserId = String(sessionUser?._id || (sessionUser as any)?.id || "");
+
+  // rawUsers: for admins use auth API result; for managers/coordinators use my-team members excluding self
   const rawUsers = useMemo(() => {
-    if (adminAccess) return Array.isArray(usersData) ? (usersData as any[]).filter(hasWorkPlannerPortalAccess) : [];
-    // Manager mode: myTeamData.members comes from the WP backend with full user info
-    return Array.isArray(myTeamData?.members) ? myTeamData.members : [];
-  }, [adminAccess, usersData, myTeamData]);
+    const base = adminAccess
+      ? Array.isArray(usersData)
+        ? (usersData as any[]).filter(hasWorkPlannerPortalAccess)
+        : []
+      : Array.isArray(myTeamData?.members)
+      ? myTeamData.members
+      : [];
+
+    if (!isOrgMode && currentUserId) {
+      return base.filter((u: any) => String(u._id || u.id || "") !== currentUserId);
+    }
+    return base;
+  }, [adminAccess, usersData, myTeamData, isOrgMode, currentUserId]);
 
   const plans: WorkPlanRecord[] = plansRes?.data || [];
   const expenses: WorkPlanExpenseRecord[] = expensesRes?.data || [];
@@ -383,6 +394,15 @@ export function AssignedUsersPage({ mode = "my-team" }: { mode?: TeamDirectoryMo
         </div>
 
         <div className="flex items-center gap-2">
+          {isOrgMode && adminAccess && (
+            <Link
+              href="/dashboard/team-manager"
+              className="flex items-center gap-2 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-semibold text-foreground hover:bg-surface-muted transition shadow-2xs"
+            >
+              <Users className="h-3.5 w-3.5 text-primary" />
+              <span>Team Hierarchy</span>
+            </Link>
+          )}
           <button
             type="button"
             onClick={handleRefreshAll}
@@ -396,7 +416,48 @@ export function AssignedUsersPage({ mode = "my-team" }: { mode?: TeamDirectoryMo
         </div>
       </div>
 
-      {/* Summary KPI Cards */}
+      {/* Merged Organisation Tabs (Admin Only): Users Directory vs Default Policy & Rules */}
+      {isOrgMode && adminAccess && (
+        <div className="flex items-center gap-1.5 rounded-2xl border border-border bg-card p-1.5 shadow-2xs overflow-x-auto">
+          <button
+            type="button"
+            onClick={() => setOrgTab("users")}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+              orgTab === "users"
+                ? "bg-primary text-primary-foreground shadow-xs"
+                : "text-muted hover:text-foreground hover:bg-surface-muted"
+            }`}
+          >
+            <Users className="h-4 w-4" />
+            <span>Users Directory</span>
+            <span
+              className={`rounded-full px-2 py-0.5 text-[10px] font-extrabold ${
+                orgTab === "users" ? "bg-white/20 text-white" : "bg-primary/10 text-primary"
+              }`}
+            >
+              {summaryStats.totalAssignedUsers}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setOrgTab("portal_policies")}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-bold transition cursor-pointer whitespace-nowrap ${
+              orgTab === "portal_policies"
+                ? "bg-primary text-primary-foreground shadow-xs"
+                : "text-muted hover:text-foreground hover:bg-surface-muted"
+            }`}
+          >
+            <ShieldCheck className="h-4 w-4" />
+            <span>Default Policy &amp; Rules</span>
+          </button>
+        </div>
+      )}
+
+      {isOrgMode && adminAccess && orgTab === "portal_policies" ? (
+        <PortalSettingsPage />
+      ) : (
+        <>
+          {/* Summary KPI Cards */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <div className="relative overflow-hidden rounded-2xl border border-border bg-card p-4 shadow-2xs hover:shadow-xs transition">
           <div className="flex items-center justify-between">
@@ -1057,6 +1118,8 @@ export function AssignedUsersPage({ mode = "my-team" }: { mode?: TeamDirectoryMo
             </div>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   );

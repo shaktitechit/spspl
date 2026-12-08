@@ -55,7 +55,7 @@ import { SettlementVoucherModal } from "./SettlementVoucherModal";
 import { RequestAdvanceModal } from "./RequestAdvanceModal";
 import { DownloadExpensesModal } from "./DownloadExpensesModal";
 import type { PassbookLedgerEntry } from "@/types/workPlanner";
-import { calculateDateRange } from "../shared/DashboardDateFilter";
+import { calculateDateRange } from "../dashboard/DashboardDateFilter";
 
 function renderPassbookStatusBadge(status: string | undefined, entryType: string) {
   const s = (status || "").toLowerCase();

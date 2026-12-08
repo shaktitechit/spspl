@@ -95,13 +95,14 @@ async function canAccessSalesUser(actor, salesUserRef) {
 
 /**
  * Mutates `filter` with sales_user scope for list/stats/expenses queries.
- * Supports query.scope = 'mine' | 'team' for elevated users (admin/manager).
+ * Supports query.scope = 'mine' | 'team' | 'organization' (alias 'org' | 'all').
  */
 async function applySalesUserFilter(filter, user, query = {}) {
   const visible = await getVisibleSalesUserIds(user);
   const selfId = String(userId(user) || '');
   const selfOid = asObjectId(selfId);
-  const scope = String(query.scope || query.ownership || '').toLowerCase();
+  const rawScope = String(query.scope || query.ownership || '').toLowerCase().trim();
+  const scope = rawScope === 'org' || rawScope === 'all' ? 'organization' : rawScope;
 
   const userParam =
     query.sales_user ||

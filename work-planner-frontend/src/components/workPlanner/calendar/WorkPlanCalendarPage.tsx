@@ -2,13 +2,12 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   Building2,
   Briefcase,
-  Calendar,
   ChevronLeft,
   ChevronRight,
-  Clock,
   ExternalLink,
   FileText,
   List,
@@ -27,8 +26,12 @@ import {
 import { useGetUsersQuery } from "@/store/api/authApiSlice";
 import type { WorkPlanRecord, WorkPlanStatus } from "@/types/workPlanner";
 import {
+  getAllowedScopesForUser,
+  getDefaultScopeForUser,
+  type DashboardScope,
+} from "../dashboard";
+import {
   formatPlanDate,
-  formatTime,
   planActivityLabel,
   planIdOf,
   planTypeShort,
@@ -128,7 +131,9 @@ function hasWorkPlannerAccess(u: ExecutiveUser | any, sessionUserId?: string): b
 }
 
 export function WorkPlanCalendarPage() {
+  const searchParams = useSearchParams();
   const user = readSessionFromStorage()?.user;
+  const currentUserId = String(user?._id || (user as { id?: string })?.id || "");
   const adminRole = isWpAdmin(user);
   const managerRole = isWpManager(user);
   const elevatedRole = isWpElevated(user);
@@ -136,16 +141,20 @@ export function WorkPlanCalendarPage() {
   const [currentMonth, setCurrentMonth] = useState<Date>(() => startOfMonth(new Date()));
   const [selectedYmd, setSelectedYmd] = useState<string | null>(() => toYmd(new Date()));
 
-  // Role Scoping & Team / Executive filter
-  const [ownershipScope, setOwnershipScope] = useState<"mine" | "team">(
-    elevatedRole ? "team" : "mine"
-  );
+  const allowedScopes = useMemo(() => getAllowedScopesForUser(user), [user]);
+  const [ownershipScope, setOwnershipScope] = useState<DashboardScope>(() => {
+    const requested = (searchParams.get("scope") || "").toLowerCase();
+    const valid = allowedScopes.some((s) => s.id === requested);
+    return valid ? (requested as DashboardScope) : getDefaultScopeForUser(user);
+  });
   const [selectedTeamFilter, setSelectedTeamFilter] = useState<string>("all");
-  const [selectedExecutiveFilter, setSelectedExecutiveFilter] = useState<string>("all");
+  const [selectedExecutiveFilter, setSelectedExecutiveFilter] = useState<string>(
+    searchParams.get("sales_user") || searchParams.get("user") || "all"
+  );
 
   const { data: usersData } = useGetUsersQuery(undefined, { skip: !adminRole });
   const { data: tree } = useGetTeamTreeQuery(undefined, { skip: !adminRole });
-  const { data: myTeamData } = useGetMyTeamQuery(undefined, { skip: adminRole || !managerRole });
+  const { data: myTeamData } = useGetMyTeamQuery(undefined, { skip: adminRole || !elevatedRole });
 
   const allUsers = useMemo<ExecutiveUser[]>(() => {
     if (adminRole) return (usersData as ExecutiveUser[]) || [];
@@ -190,20 +199,20 @@ export function WorkPlanCalendarPage() {
       });
     }
 
-    if (managerRole && user?._id) {
+    if (managerRole && currentUserId) {
       const myTeamMembers = (myTeamData?.members || []) as Array<{ _id?: string; id?: string }>;
-      const memberIds = [String(user._id), ...myTeamMembers.map((m) => String(m._id || m.id || ""))];
+      const memberIds = [currentUserId, ...myTeamMembers.map((m) => String(m._id || m.id || ""))];
       return [
         {
-          id: String(user._id),
-          name: `${user.name} (My Reporting Team)`,
+          id: currentUserId,
+          name: `${user?.name || "Manager"} (My Reporting Team)`,
           memberIds,
         },
       ];
     }
 
     return [];
-  }, [adminRole, managerRole, elevatedRole, tree, myTeamData, user]);
+  }, [adminRole, managerRole, elevatedRole, tree, myTeamData, user, currentUserId]);
 
   // Allowed Executives for executive dropdown
   const allowedExecutives = useMemo<ExecutiveUser[]>(() => {
@@ -211,8 +220,8 @@ export function WorkPlanCalendarPage() {
       if (!user) return [];
       return [
         {
-          _id: user._id || (user as { id?: string }).id || "",
-          id: user._id || (user as { id?: string }).id || "",
+          _id: currentUserId,
+          id: currentUserId,
           name: `${user.name} (Self)`,
           email: user.email,
           department: user.department,
@@ -220,28 +229,33 @@ export function WorkPlanCalendarPage() {
       ];
     }
 
-    // If a specific Team is selected, scope allowed executives to that team
+    let baseList: ExecutiveUser[];
     if (selectedTeamFilter !== "all") {
       const team = teamOptions.find((t) => t.id === selectedTeamFilter);
       if (team) {
         const teamMemberSet = new Set(team.memberIds);
-        return allUsers.filter((u) => teamMemberSet.has(String(u._id || u.id || "")));
+        baseList = allUsers.filter((u) => teamMemberSet.has(String(u._id || u.id || "")));
+      } else {
+        baseList = [];
       }
+    } else if (adminRole) {
+      baseList = allUsers.filter((u) => hasWorkPlannerAccess(u, currentUserId));
+    } else {
+      const myTeamMembers = (myTeamData?.members || []) as Array<{ _id?: string; id?: string }>;
+      const teamIdSet = new Set<string>(
+        myTeamMembers.map((m) => String(m._id || m.id || ""))
+      );
+      if (currentUserId) {
+        teamIdSet.add(currentUserId);
+      }
+      baseList = allUsers.filter((u) => teamIdSet.has(String(u._id || u.id || "")));
     }
 
-    if (adminRole) {
-      return allUsers.filter((u) => hasWorkPlannerAccess(u, user?._id));
+    if (ownershipScope === "team") {
+      return baseList.filter((u) => String(u._id || u.id || "") !== currentUserId);
     }
-
-    const myTeamMembers = (myTeamData?.members || []) as Array<{ _id?: string; id?: string }>;
-    const teamIdSet = new Set<string>(
-      myTeamMembers.map((m) => String(m._id || m.id || ""))
-    );
-    if (user?._id) {
-      teamIdSet.add(String(user._id));
-    }
-    return allUsers.filter((u) => teamIdSet.has(String(u._id || u.id || "")));
-  }, [allUsers, user, adminRole, elevatedRole, myTeamData, selectedTeamFilter, teamOptions]);
+    return baseList;
+  }, [allUsers, user, currentUserId, adminRole, elevatedRole, myTeamData, selectedTeamFilter, teamOptions, ownershipScope]);
 
   const fromYmd = useMemo(() => toYmd(startOfMonth(currentMonth)), [currentMonth]);
   const toYmdVal = useMemo(() => toYmd(endOfMonth(currentMonth)), [currentMonth]);
@@ -257,7 +271,7 @@ export function WorkPlanCalendarPage() {
     if (elevatedRole) {
       q.scope = ownershipScope;
     }
-    if (selectedExecutiveFilter && selectedExecutiveFilter !== "all") {
+    if (ownershipScope !== "mine" && selectedExecutiveFilter && selectedExecutiveFilter !== "all") {
       q.sales_user = selectedExecutiveFilter;
     }
     return q;
@@ -270,17 +284,26 @@ export function WorkPlanCalendarPage() {
   const plans = useMemo(() => {
     if (!elevatedRole) return rawPlans;
     if (ownershipScope === "mine") {
-      const currentUid = String(user?._id || "");
       return rawPlans.filter((p) => {
         const sUserId =
           typeof p.sales_user === "object"
             ? p.sales_user?._id || p.sales_user?.id || ""
             : String(p.sales_user || "");
-        return sUserId === currentUid;
+        return sUserId === currentUserId;
       });
     }
 
     let result = rawPlans;
+
+    if (ownershipScope === "team" && selectedTeamFilter === "all" && selectedExecutiveFilter === "all") {
+      result = result.filter((p) => {
+        const sUserId =
+          typeof p.sales_user === "object"
+            ? p.sales_user?._id || p.sales_user?.id || ""
+            : String(p.sales_user || "");
+        return !currentUserId || sUserId !== currentUserId;
+      });
+    }
 
     // Apply Team Filter if selected
     if (selectedTeamFilter !== "all") {
@@ -309,7 +332,7 @@ export function WorkPlanCalendarPage() {
     }
 
     return result;
-  }, [rawPlans, elevatedRole, ownershipScope, selectedTeamFilter, teamOptions, selectedExecutiveFilter, user]);
+  }, [rawPlans, elevatedRole, ownershipScope, selectedTeamFilter, teamOptions, selectedExecutiveFilter, currentUserId]);
 
   const monthLabel = useMemo(() => {
     return currentMonth.toLocaleDateString("en-IN", {
@@ -392,77 +415,85 @@ export function WorkPlanCalendarPage() {
           </button>
         </div>
 
-        {/* Elevated Controls: My vs Team & Executive Filtering */}
-        {elevatedRole && (
-          <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-0.5 sm:flex-wrap">
-            <div className="flex items-center gap-1 rounded-xl border border-border bg-card p-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setOwnershipScope("mine");
-                  setSelectedExecutiveFilter("all");
-                }}
-                className={`rounded-lg px-3 py-1 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${
-                  ownershipScope === "mine"
-                    ? "bg-primary text-primary-foreground shadow-xs"
-                    : "text-muted hover:bg-surface-muted hover:text-foreground"
-                }`}
-              >
-                My Plans
-              </button>
-              <button
-                type="button"
-                onClick={() => setOwnershipScope("team")}
-                className={`rounded-lg px-3 py-1 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${
-                  ownershipScope === "team"
-                    ? "bg-primary text-primary-foreground shadow-xs"
-                    : "text-muted hover:bg-surface-muted hover:text-foreground"
-                }`}
-              >
-                {adminRole ? "All Members" : "My Team"}
-              </button>
-            </div>
-
-            {/* Team Filter Dropdown when viewing team (admin sees all manager teams) */}
-            {ownershipScope === "team" && teamOptions.length > 0 && (
-              <div className="flex items-center gap-1.5 bg-card border border-border px-2.5 py-1 rounded-xl shrink-0">
-                <Network className="h-3.5 w-3.5 text-muted" />
-                <select
-                  value={selectedTeamFilter}
-                  onChange={(e) => {
-                    setSelectedTeamFilter(e.target.value);
+        {/* Role-Based Scope & Team / Executive Filtering */}
+        <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-0.5 sm:flex-wrap">
+          {allowedScopes.length > 1 ? (
+            <div
+              role="group"
+              aria-label="Calendar scope filter"
+              className="flex items-center gap-1 rounded-xl border border-border bg-surface-muted p-0.5 shrink-0"
+            >
+              {allowedScopes.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setOwnershipScope(opt.id);
+                    setSelectedTeamFilter("all");
                     setSelectedExecutiveFilter("all");
                   }}
-                  className="bg-transparent text-xs font-semibold text-foreground outline-none cursor-pointer max-w-[140px] sm:max-w-[170px]"
+                  className={`rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap active:scale-95 transition cursor-pointer ${
+                    ownershipScope === opt.id
+                      ? "bg-card text-foreground shadow-xs"
+                      : "text-muted hover:text-foreground"
+                  }`}
                 >
-                  <option value="all">All Teams</option>
-                  {teamOptions.map((t) => (
-                    <option key={t.id} value={t.id}>{t.name}</option>
-                  ))}
-                </select>
-              </div>
-            )}
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface-muted px-3 py-1.5 text-xs font-semibold text-foreground shrink-0">
+              <User className="h-3.5 w-3.5 text-primary" />
+              My Scope
+            </span>
+          )}
 
-            {/* Executive Filter Dropdown when viewing team */}
-            {ownershipScope === "team" && (
-              <div className="flex items-center gap-1.5 bg-card border border-border px-2.5 py-1 rounded-xl shrink-0">
-                <Users className="h-3.5 w-3.5 text-muted" />
-                <select
-                  value={selectedExecutiveFilter}
-                  onChange={(e) => setSelectedExecutiveFilter(e.target.value)}
-                  className="bg-transparent text-xs font-semibold text-foreground outline-none cursor-pointer max-w-[140px] sm:max-w-[180px]"
-                >
-                  <option value="all">All Executives</option>
-                  {allowedExecutives.map((exec) => (
-                    <option key={exec._id || exec.id} value={exec._id || exec.id}>
-                      {exec.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-          </div>
-        )}
+          {/* Team Filter Dropdown when viewing Organization or Team */}
+          {elevatedRole && ownershipScope !== "mine" && teamOptions.length > 0 && (
+            <div className="flex items-center gap-1.5 bg-card border border-border px-2.5 py-1.5 rounded-xl shrink-0">
+              <Network className="h-3.5 w-3.5 text-muted" />
+              <select
+                aria-label="Filter by team"
+                value={selectedTeamFilter}
+                onChange={(e) => {
+                  setSelectedTeamFilter(e.target.value);
+                  setSelectedExecutiveFilter("all");
+                }}
+                className="bg-transparent text-xs font-semibold text-foreground outline-none cursor-pointer max-w-[140px] sm:max-w-[170px]"
+              >
+                <option value="all">All Teams</option>
+                {teamOptions.map((t) => (
+                  <option key={t.id} value={t.id}>{t.name}</option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* Executive Filter Dropdown when viewing Organization or Team */}
+          {elevatedRole && ownershipScope !== "mine" && (
+            <div className="flex items-center gap-1.5 bg-card border border-border px-2.5 py-1.5 rounded-xl shrink-0">
+              <Users className="h-3.5 w-3.5 text-muted" />
+              <select
+                aria-label="Filter by member"
+                value={selectedExecutiveFilter}
+                onChange={(e) => setSelectedExecutiveFilter(e.target.value)}
+                className="bg-transparent text-xs font-semibold text-foreground outline-none cursor-pointer max-w-[160px] sm:max-w-[190px]"
+              >
+                <option value="all">
+                  {ownershipScope === "organization"
+                    ? "All Organization Members"
+                    : "All Team Members"}
+                </option>
+                {allowedExecutives.map((exec) => (
+                  <option key={exec._id || exec.id} value={exec._id || exec.id}>
+                    {exec.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
 
         <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-0.5 sm:flex-wrap">
           <Link

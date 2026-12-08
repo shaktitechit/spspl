@@ -90,11 +90,13 @@ function getInitials(name: string): string {
 export interface UserTemplatesConfigPageProps {
   userParam: string;
   initialTab?: "tasks" | "visits";
+  embedded?: boolean;
 }
 
 export function UserTemplatesConfigPage({
   userParam,
   initialTab = "tasks",
+  embedded = false,
 }: UserTemplatesConfigPageProps) {
   const router = useRouter();
   const sessionUser = useMemo(() => readSessionFromStorage()?.user, []);
@@ -654,40 +656,41 @@ export function UserTemplatesConfigPage({
   const visitOutcomeCount = visitTemplate?.outcomeTemplate.fields.length || 0;
 
   return (
-    <div className="space-y-6 font-sans pb-28 max-w-7xl mx-auto">
+    <div className={embedded ? "space-y-6 font-sans" : "space-y-6 font-sans pb-28 max-w-7xl mx-auto"}>
       {/* Top Header & Breadcrumbs */}
-      <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex items-center gap-3">
-          <Link
-            href="/dashboard/settings"
-            className="flex h-10 w-10 items-center justify-center rounded-2xl border border-border bg-card text-muted hover:text-foreground hover:bg-surface-muted transition shadow-2xs"
-            title="Back to Portal Settings"
-          >
-            <ArrowLeft className="h-5 w-5" />
-          </Link>
-          <div>
-            <div className="flex items-center gap-2 text-xs font-semibold text-muted">
-              <Link href="/dashboard/settings" className="hover:text-primary transition">
-                Portal Settings
-              </Link>
-              <span>/</span>
-              <span className="text-foreground">
-                {activeModule === "tasks" ? "Custom Tasks" : "Visit Template"}
-              </span>
-              <span>/</span>
-              <span className="text-primary font-bold">{targetUser?.name || targetIdentifier}</span>
+      {!embedded && (
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex items-center gap-3">
+            <Link
+              href="/dashboard/settings"
+              className="flex h-10 w-10 items-center justify-center rounded-2xl border border-border bg-card text-muted hover:text-foreground hover:bg-surface-muted transition shadow-2xs"
+              title="Back to Portal Settings"
+            >
+              <ArrowLeft className="h-5 w-5" />
+            </Link>
+            <div>
+              <div className="flex items-center gap-2 text-xs font-semibold text-muted">
+                <Link href="/dashboard/settings" className="hover:text-primary transition">
+                  Portal Settings
+                </Link>
+                <span>/</span>
+                <span className="text-foreground">
+                  {activeModule === "tasks" ? "Custom Tasks" : "Visit Template"}
+                </span>
+                <span>/</span>
+                <span className="text-primary font-bold">{targetUser?.name || targetIdentifier}</span>
+              </div>
+              <h1 className="text-xl sm:text-2xl font-black text-foreground tracking-tight mt-0.5">
+                User Tasks &amp; Visits Designer
+              </h1>
             </div>
-            <h1 className="text-xl sm:text-2xl font-black text-foreground tracking-tight mt-0.5">
-              User Tasks &amp; Visits Designer
-            </h1>
           </div>
-        </div>
 
-        {/* Global Action Buttons */}
-        <div className="flex items-center gap-2">
-          {activeModule === "tasks" ? (
-            <>
-              <button
+          {/* Global Action Buttons */}
+          <div className="flex items-center gap-2">
+            {activeModule === "tasks" ? (
+              <>
+                <button
                 type="button"
                 onClick={handleCreateNewTask}
                 className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2 text-xs font-bold text-foreground hover:bg-surface-muted transition shadow-2xs"
@@ -729,6 +732,58 @@ export function UserTemplatesConfigPage({
           )}
         </div>
       </div>
+      )}
+
+      {embedded && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card p-3.5 shadow-2xs">
+          <div className="text-xs font-bold text-foreground">
+            {activeModule === "tasks" ? "Custom Task Templates" : "Field Visit Form & Outcome Template"}
+          </div>
+          <div className="flex items-center gap-2">
+            {activeModule === "tasks" ? (
+              <>
+                <button
+                  type="button"
+                  onClick={handleCreateNewTask}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface-muted px-3 py-1.5 text-xs font-bold text-foreground hover:bg-card transition cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5 text-primary" />
+                  <span>New Task</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isSavingTasks}
+                  onClick={handleSaveAllTasks}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-xs font-bold text-primary-foreground shadow-sm hover:opacity-90 transition disabled:opacity-50 cursor-pointer"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>{isSavingTasks ? "Saving..." : "Save Tasks"}</span>
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setShowResetModal(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/20 bg-rose-500/5 px-3 py-1.5 text-xs font-bold text-rose-500 hover:bg-rose-500/10 transition cursor-pointer"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  <span>Reset Defaults</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isSavingVisitTemplate || !visitTemplate}
+                  onClick={handleSaveVisitTemplate}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 transition disabled:opacity-50 cursor-pointer"
+                >
+                  <Save className="h-3.5 w-3.5" />
+                  <span>{isSavingVisitTemplate ? "Saving..." : "Save Visit Template"}</span>
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* Target User Banner Card with Live Counters */}
       <div className="rounded-3xl border border-border bg-gradient-to-r from-card via-card to-primary/5 p-5 shadow-xs">

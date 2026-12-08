@@ -48,6 +48,8 @@ import {
   useRemoveWorkMutation,
   useRollbackWorkMutation,
   useGetUserSettingsQuery,
+  useGetSeniorRemarksFeedQuery,
+  useGetPlansQuery,
   useGetMyTeamQuery,
   useGetEligibleManagersQuery,
   useLazyGetWorkPlanDraftQuery,
@@ -297,15 +299,6 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
       // ignore
     }
   }, [initialDate]);
-
-  const minPlanDate = useMemo(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 2);
-    const year = d.getFullYear();
-    const month = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${year}-${month}-${day}`;
-  }, []);
 
   const [loading, setLoading] = useState(Boolean(planId));
   const [submitting, setSubmitting] = useState(false);
@@ -825,6 +818,108 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
     if (targetUserId) return getUserWorkPlannerSettings(targetUserId);
     return null;
   }, [dbUserSettings, targetUserId]);
+
+  const effectivePolicies = (effectiveSettings as any)?.effectivePolicies || {};
+  const currentSessionUserId = String(sessionUser?._id || (sessionUser as any)?.id || "");
+  const isOwnPlan = !targetUserId || targetUserId === currentSessionUserId;
+  const blockOnPendingObjections =
+    !adminRole &&
+    isOwnPlan &&
+    !planId &&
+    Boolean(effectivePolicies.blockPlanningIfSeniorObjectionsUnresolved);
+  const { data: pendingObjectionsFeed } = useGetSeniorRemarksFeedQuery(
+    { scope: "mine", remark_type: "objection", status: "pending_response" },
+    { skip: !blockOnPendingObjections || !dbUserSettings }
+  );
+  const hasBlockingObjections =
+    blockOnPendingObjections && (pendingObjectionsFeed?.items?.length ?? 0) > 0;
+
+  const blockOnPendingDayEnd =
+    !adminRole &&
+    isOwnPlan &&
+    !planId &&
+    Boolean(effectivePolicies.blockNextDayPlanIfDayEndPending);
+  const { data: recentPlansFeed } = useGetPlansQuery(
+    { scope: "mine", limit: 20 },
+    { skip: !blockOnPendingDayEnd || !dbUserSettings }
+  );
+  const blockingPriorPlan = useMemo(() => {
+    if (!blockOnPendingDayEnd || !planDate) return null;
+    const list = Array.isArray(recentPlansFeed?.data) ? recentPlansFeed.data : [];
+    const priorNonLeave = list
+      .filter((p) => {
+        const d = p.plan_date ? String(p.plan_date).slice(0, 10) : "";
+        return d && d < planDate && p.plan_type !== "Leave";
+      })
+      .sort((a, b) => String(b.plan_date).localeCompare(String(a.plan_date)));
+    const latest = priorNonLeave[0];
+    return latest && latest.status !== "completed" ? latest : null;
+  }, [blockOnPendingDayEnd, planDate, recentPlansFeed]);
+  const hasBlockingDayEnd = Boolean(blockingPriorPlan);
+
+  useEffect(() => {
+    if (hasBlockingObjections) {
+      toast.warning(
+        "You have pending senior objection(s). Please reply to them before creating a new work plan.",
+        { id: "blocked-pending-objections" }
+      );
+      router.replace("/dashboard/senior-remarks?type=objection&status=pending_response&scope=mine&blocked=1");
+      return;
+    }
+    if (hasBlockingDayEnd && blockingPriorPlan) {
+      const priorDateStr = String(blockingPriorPlan.plan_date || "").slice(0, 10);
+      toast.warning(
+        `Day-End report for previous workday (${priorDateStr}) is pending. Please complete it before creating a new work plan.`,
+        { id: "blocked-pending-day-end" }
+      );
+      router.replace("/dashboard/plans?scope=mine&day_end_pending=1");
+    }
+  }, [hasBlockingObjections, hasBlockingDayEnd, blockingPriorPlan, router]);
+  const allowBackdated = Boolean(effectivePolicies.allowBackdatedPlans);
+  const maxBackDays = allowBackdated ? Number(effectivePolicies.maxAllowedBackdatedDays ?? 2) : 0;
+  const maxAdvanceDays = Number(effectivePolicies.maxAdvancePlanningDays ?? 14);
+
+  const minPlanDate = useMemo(() => {
+    if (elevatedRole) return undefined;
+    const d = new Date();
+    d.setDate(d.getDate() - Math.max(0, maxBackDays));
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  }, [elevatedRole, maxBackDays]);
+
+  const maxPlanDate = useMemo(() => {
+    if (elevatedRole) return undefined;
+    const d = new Date();
+    d.setDate(d.getDate() + Math.max(1, maxAdvanceDays));
+    const year = d.getFullYear();
+    const month = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return `${year}-${month}-${day}`;
+  }, [elevatedRole, maxAdvanceDays]);
+
+  const isPastPlanCutoff = useMemo(() => {
+    const cutoff = effectivePolicies.planSubmissionCutoffTime;
+    if (!cutoff || !planDate) return false;
+    const nowIST = new Date(Date.now() + 5.5 * 60 * 60 * 1000);
+    const todayIstYmd = nowIST.toISOString().slice(0, 10);
+    if (planDate !== todayIstYmd) return false;
+    const [ch, cm] = String(cutoff).split(":").map(Number);
+    if (isNaN(ch)) return false;
+    const nowMins = nowIST.getUTCHours() * 60 + nowIST.getUTCMinutes();
+    const cutoffMins = ch * 60 + (cm || 0);
+    return nowMins > cutoffMins;
+  }, [effectivePolicies.planSubmissionCutoffTime, planDate]);
+
+  useEffect(() => {
+    if (!planId && !copyId && !planType && effectivePolicies.defaultPlanType) {
+      const validTypes = ["Visits", "Tasks & Visits", "Leave", "Work From Home", "Work From Office"];
+      if (validTypes.includes(effectivePolicies.defaultPlanType)) {
+        setPlanType(effectivePolicies.defaultPlanType);
+      }
+    }
+  }, [planId, copyId, planType, effectivePolicies.defaultPlanType]);
 
   const allUsers = useMemo<ExecutiveUser[]>(() => {
     if (adminRole && usersData) return (usersData as ExecutiveUser[]) || [];
@@ -2435,7 +2530,15 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
 
     if (minPlanDate && planDate < minPlanDate) {
       toast.error(
-        `Work plans cannot be created or edited for dates earlier than 2 days before today (${minPlanDate}).`
+        allowBackdated
+          ? `Work plans cannot be created or edited earlier than ${maxBackDays} days before today (${minPlanDate}).`
+          : `Backdated work plans are not permitted by your policy rules (earliest allowed: ${minPlanDate}).`
+      );
+      return;
+    }
+    if (maxPlanDate && planDate > maxPlanDate) {
+      toast.error(
+        `Work plans can only be planned up to ${maxAdvanceDays} days in advance (latest allowed: ${maxPlanDate}).`
       );
       return;
     }
@@ -2782,16 +2885,27 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
     } catch (err: unknown) {
       const msg = extractErrorMessage(err, "Failed to save work plan and send email");
       toast.error(msg);
+      if (msg.toLowerCase().includes("pending senior objection")) {
+        setCreateMailModalOpen(false);
+        router.replace("/dashboard/senior-remarks?type=objection&status=pending_response&scope=mine&blocked=1");
+      } else if (msg.toLowerCase().includes("day-end debrief report")) {
+        setCreateMailModalOpen(false);
+        router.replace("/dashboard/plans?scope=mine&day_end_pending=1");
+      }
       throw err;
     } finally {
       setSubmitting(false);
     }
   }
 
-  if (loading) {
+  if (loading || hasBlockingObjections || hasBlockingDayEnd) {
     return (
       <div className="flex h-64 items-center justify-center text-muted font-sans">
-        Loading work plan details…
+        {hasBlockingObjections
+          ? "Pending senior objection(s) found — redirecting to Directives & Objections…"
+          : hasBlockingDayEnd
+          ? "Previous Day-End report is pending — redirecting to Plans…"
+          : "Loading work plan details…"}
       </div>
     );
   }
@@ -3153,6 +3267,7 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
                 required
                 value={planDate}
                 min={minPlanDate}
+                max={maxPlanDate}
                 onChange={(e) => {
                   prevFetchedKey.current = "";
                   setPlanDate(e.target.value);
@@ -3166,9 +3281,19 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
                 <span>ℹ️ <strong>Sunday (Weekly Off)</strong> — Creating a work plan for Sunday is optional (only required if working).</span>
               </div>
             )}
-            {minPlanDate && (
+            {isPastPlanCutoff && (
+              <div className="mt-2 flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                <Clock className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  Past your <strong>{effectivePolicies.planSubmissionCutoffTime}</strong> plan submission cutoff — submitting today&apos;s plan now will be flagged as <strong>Late Submission</strong>.
+                </span>
+              </div>
+            )}
+            {(minPlanDate || maxPlanDate) && (
               <p className="mt-1 text-[11px] text-muted font-medium">
-                ℹ️ Work plans can be scheduled from {minPlanDate} onwards (up to 2 days prior to today).
+                ℹ️ Allowed range: {minPlanDate || "Any"} to {maxPlanDate || "Any"} (
+                {allowBackdated ? `up to ${maxBackDays}d backdated` : "no backdating"}, up to {maxAdvanceDays}d advance
+                {effectivePolicies.planSubmissionCutoffTime ? ` • Cutoff ${effectivePolicies.planSubmissionCutoffTime}` : ""}).
               </p>
             )}
           </div>

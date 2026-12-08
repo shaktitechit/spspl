@@ -516,11 +516,13 @@ export const EXPENSE_ADD_WINDOW_DAYS = 3;
 export function canAddExpenseForPlanDate(
   planDate: unknown,
   now: Date = new Date(),
+  windowDays: number = EXPENSE_ADD_WINDOW_DAYS,
 ): boolean {
   if (!planDate) return false;
   const pDate = new Date(String(planDate));
   if (Number.isNaN(pDate.getTime())) return false;
 
+  const effectiveDays = Math.max(1, Number(windowDays) || EXPENSE_ADD_WINDOW_DAYS);
   const pYear = pDate.getUTCFullYear();
   const pMonth = pDate.getUTCMonth();
   const pDay = pDate.getUTCDate();
@@ -531,7 +533,7 @@ export function canAddExpenseForPlanDate(
   const nDay = nDate.getDate();
 
   const start = new Date(Date.UTC(pYear, pMonth, pDay, 0, 0, 0, 0));
-  const end = new Date(Date.UTC(pYear, pMonth, pDay + (EXPENSE_ADD_WINDOW_DAYS - 1), 23, 59, 59, 999));
+  const end = new Date(Date.UTC(pYear, pMonth, pDay + (effectiveDays - 1), 23, 59, 59, 999));
   const current = new Date(Date.UTC(nYear, nMonth, nDay, 12, 0, 0, 0));
 
   return current.getTime() >= start.getTime() && current.getTime() <= end.getTime();
@@ -540,11 +542,13 @@ export function canAddExpenseForPlanDate(
 export function isWindowEnded(
   planDate: unknown,
   now: Date = new Date(),
+  windowDays: number = EXPENSE_ADD_WINDOW_DAYS,
 ): boolean {
   if (!planDate) return false;
   const pDate = new Date(String(planDate));
   if (Number.isNaN(pDate.getTime())) return false;
 
+  const effectiveDays = Math.max(1, Number(windowDays) || EXPENSE_ADD_WINDOW_DAYS);
   const pYear = pDate.getUTCFullYear();
   const pMonth = pDate.getUTCMonth();
   const pDay = pDate.getUTCDate();
@@ -555,7 +559,7 @@ export function isWindowEnded(
   const nDay = nDate.getDate();
 
   const end = new Date(
-    Date.UTC(pYear, pMonth, pDay + (EXPENSE_ADD_WINDOW_DAYS - 1), 23, 59, 59, 999)
+    Date.UTC(pYear, pMonth, pDay + (effectiveDays - 1), 23, 59, 59, 999)
   );
   const current = new Date(Date.UTC(nYear, nMonth, nDay, 12, 0, 0, 0));
 
@@ -587,27 +591,34 @@ function formatWindowDate(d: Date): string {
 export function planItemWindowHint(
   item: "Expenses" | "Visits" | "Tasks" | "Work plans",
   planDate: unknown,
-  action: string = item === "Expenses" ? "added" : "completed"
+  action: string = item === "Expenses" ? "added" : "completed",
+  windowDays: number = EXPENSE_ADD_WINDOW_DAYS
 ): string {
+  const effectiveDays = Math.max(1, Number(windowDays) || EXPENSE_ADD_WINDOW_DAYS);
+  const daysUnit = effectiveDays === 1 ? "day" : "days";
+  const nextDays = effectiveDays - 1;
   if (!planDate) {
-    return `${item} can only be ${action} from the work plan day through the next 2 days (3 days total). Earlier or later entries are not allowed.`;
+    return `${item} can only be ${action} from the work plan day through the next ${nextDays} ${nextDays === 1 ? "day" : "days"} (${effectiveDays} ${daysUnit} total). Earlier or later entries are not allowed.`;
   }
   const pDate = new Date(String(planDate));
   if (Number.isNaN(pDate.getTime())) {
-    return `${item} can only be ${action} from the work plan day through the next 2 days (3 days total). Earlier or later entries are not allowed.`;
+    return `${item} can only be ${action} from the work plan day through the next ${nextDays} ${nextDays === 1 ? "day" : "days"} (${effectiveDays} ${daysUnit} total). Earlier or later entries are not allowed.`;
   }
   const start = new Date(
     Date.UTC(pDate.getUTCFullYear(), pDate.getUTCMonth(), pDate.getUTCDate())
   );
   const end = new Date(
-    Date.UTC(pDate.getUTCFullYear(), pDate.getUTCMonth(), pDate.getUTCDate() + 2)
+    Date.UTC(pDate.getUTCFullYear(), pDate.getUTCMonth(), pDate.getUTCDate() + nextDays)
   );
 
-  return `${item} can only be ${action} from ${formatWindowDate(start)} through ${formatWindowDate(end)} (3 days total). Earlier or later entries are not allowed.`;
+  return `${item} can only be ${action} from ${formatWindowDate(start)} through ${formatWindowDate(end)} (${effectiveDays} ${daysUnit} total). Earlier or later entries are not allowed.`;
 }
 
-export function expenseAddWindowHint(planDate: unknown): string {
-  return planItemWindowHint("Expenses", planDate, "added");
+export function expenseAddWindowHint(
+  planDate: unknown,
+  windowDays: number = EXPENSE_ADD_WINDOW_DAYS
+): string {
+  return planItemWindowHint("Expenses", planDate, "added", windowDays);
 }
 
 export function visitWindowHint(planDate: unknown): string {

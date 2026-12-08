@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { X, Paperclip, FileText, Upload, Trash2, Bike, Calculator, AlertCircle } from "lucide-react";
+import { X, Paperclip, FileText, Upload, Trash2, Bike, Car, Calculator, AlertCircle } from "lucide-react";
 import {
   WORK_PLAN_EXPENSE_CATEGORIES,
   WORK_PLAN_EXPENSE_PAYMENT_MODES,
@@ -13,8 +13,13 @@ import {
   type WorkPlanVisitRecord,
   type WorkPlanExpenseAttachment,
 } from "@/types/workPlanner";
-import { useUploadExpenseReceiptMutation, useGetPortalSettingsQuery } from "@/store/api/workPlannerApiSlice";
+import {
+  useUploadExpenseReceiptMutation,
+  useGetPortalSettingsQuery,
+  useGetUserSettingsQuery,
+} from "@/store/api/workPlannerApiSlice";
 import { getPortalAdminSettings } from "@/utils/portalAdminSettings";
+import { readSessionFromStorage } from "@/utils/authStorage";
 
 const inputClass =
   "w-full rounded-lg border border-border bg-surface-muted px-3 py-2 text-sm text-foreground outline-none focus:border-primary focus:ring-2 focus:ring-primary/20 disabled:opacity-50";
@@ -45,6 +50,8 @@ export type ExpenseFormModalProps = {
   defaultVisitId?: string | null;
   defaultDate?: string | null;
   planStatus?: string;
+  salesUserId?: string;
+  windowDays?: number;
   onClose: () => void;
   onConfirm: (payload: ExpenseFormPayload) => void | Promise<void>;
 };
@@ -64,6 +71,8 @@ export function ExpenseFormModal({
   defaultVisitId,
   defaultDate,
   planStatus,
+  salesUserId,
+  windowDays,
   onClose,
   onConfirm,
 }: ExpenseFormModalProps) {
@@ -88,10 +97,25 @@ export function ExpenseFormModal({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
 
+  const sessionUser = readSessionFromStorage()?.user;
+  const targetUserId = salesUserId || String(sessionUser?._id || (sessionUser as { id?: string })?.id || "");
+  const { data: userSettingsData } = useGetUserSettingsQuery(targetUserId, {
+    skip: !open || !targetUserId,
+  });
   const { data: portalSettingsData } = useGetPortalSettingsQuery(undefined);
-  const portalPolicy = portalSettingsData || getPortalAdminSettings();
+  const portalPolicy =
+    (userSettingsData as any)?.effectivePolicies ||
+    portalSettingsData ||
+    getPortalAdminSettings();
   const receiptThreshold = Number(portalPolicy?.receiptRequiredThresholdAmount ?? 200);
-  const bikeRatePerKm = Number(portalPolicy?.fuelRateTwoWheelerPerKm ?? 4.5);
+  const bikeRatePerKm = Number(portalPolicy?.fuelRateTwoWheelerPerKm ?? 3.5);
+  const fourWheelerRatePerKm = Number(portalPolicy?.fuelRateFourWheelerPerKm ?? 6.0);
+  const dailyOutstationLimit = Number(portalPolicy?.dailyOutstationAllowanceLimit ?? 600);
+  const twoLevelApprovalRequired = Boolean(portalPolicy?.twoLevelApprovalRequired);
+  const submissionWindowDays = Math.max(
+    1,
+    Number(windowDays ?? portalPolicy?.expenseSubmissionWindowDays ?? 3)
+  );
 
   useEffect(() => {
     if (open) {
@@ -143,8 +167,12 @@ export function ExpenseFormModal({
   }, [open, initial, defaultVisitId, defaultDate]);
 
   const isPrivateBike = category === "Travel" && subCategory === "Private Bike";
+  const isPrivateCar = category === "Travel" && subCategory === "Private Car";
+  const isPrivateVehicle = isPrivateBike || isPrivateCar;
+  const activeVehicleRate = isPrivateCar ? fourWheelerRatePerKm : bikeRatePerKm;
+  const vehicleLabel = isPrivateCar ? "Private Car" : "Private Bike";
 
-  // Reactive calculation for Private Bike (3.5 rupees per km)
+  // Reactive calculation for Private Bike / Private Car using user's configured 2W / 4W rate
   const startNum = parseFloat(startReading);
   const closingNum = parseFloat(closingReading);
   const hasValidReadings =
@@ -153,29 +181,31 @@ export function ExpenseFormModal({
     closingNum >= startNum &&
     startNum >= 0;
   const calculatedKm = hasValidReadings ? Math.round((closingNum - startNum) * 100) / 100 : 0;
-  const calculatedBikeAmount = hasValidReadings ? Math.round(calculatedKm * 3.5 * 100) / 100 : 0;
+  const calculatedVehicleAmount = hasValidReadings
+    ? Math.round(calculatedKm * activeVehicleRate * 100) / 100
+    : 0;
 
-  // Auto calculate amount when readings change for Private Bike
+  // Auto calculate amount when readings change for Private Bike / Private Car
   const handleStartReadingChange = (val: string) => {
     setStartReading(val);
-    if (isPrivateBike) {
+    if (isPrivateVehicle) {
       const s = parseFloat(val);
       const c = parseFloat(closingReading);
       if (!isNaN(s) && !isNaN(c) && c >= s && s >= 0) {
         const km = Math.round((c - s) * 100) / 100;
-        setAmount(String(Math.round(km * bikeRatePerKm * 100) / 100));
+        setAmount(String(Math.round(km * activeVehicleRate * 100) / 100));
       }
     }
   };
 
   const handleClosingReadingChange = (val: string) => {
     setClosingReading(val);
-    if (isPrivateBike) {
+    if (isPrivateVehicle) {
       const s = parseFloat(startReading);
       const c = parseFloat(val);
       if (!isNaN(s) && !isNaN(c) && c >= s && s >= 0) {
         const km = Math.round((c - s) * 100) / 100;
-        setAmount(String(Math.round(km * bikeRatePerKm * 100) / 100));
+        setAmount(String(Math.round(km * activeVehicleRate * 100) / 100));
       }
     }
   };
@@ -183,13 +213,14 @@ export function ExpenseFormModal({
   if (!open) return null;
 
   const numAmt = Number(amount) || 0;
+  const exceedsDailyLimit = dailyOutstationLimit > 0 && numAmt > dailyOutstationLimit;
   const isDocumentRequired = numAmt > receiptThreshold;
   const totalAttachmentsCount = selectedFiles.length + existingAttachments.length;
   const minExpenseDate = defaultDate ? ymd(defaultDate) : undefined;
   const maxExpenseDate = defaultDate
     ? (() => {
         const d = new Date(defaultDate);
-        d.setUTCDate(d.getUTCDate() + 2);
+        d.setUTCDate(d.getUTCDate() + (submissionWindowDays - 1));
         return ymd(d);
       })()
     : undefined;
@@ -200,21 +231,23 @@ export function ExpenseFormModal({
       errs.expenseDate = "Expense date is required";
     } else if (minExpenseDate && maxExpenseDate) {
       if (expenseDate < minExpenseDate || expenseDate > maxExpenseDate) {
-        errs.expenseDate = `Expenses can only be added from ${minExpenseDate} through ${maxExpenseDate} (3 days total). Earlier or later entries are not allowed.`;
+        errs.expenseDate = `Expenses can only be added from ${minExpenseDate} through ${maxExpenseDate} (${submissionWindowDays} ${submissionWindowDays === 1 ? "day" : "days"} total). Earlier or later entries are not allowed.`;
       }
     }
     if (!amount || Number.isNaN(numAmt) || numAmt < 0) {
       errs.amount = "Valid non-negative amount is required";
+    } else if (exceedsDailyLimit) {
+      errs.amount = `Amount (₹${numAmt}) exceeds your daily spending limit of ₹${dailyOutstationLimit}. Form submission is not allowed.`;
     }
 
-    if (isPrivateBike) {
+    if (isPrivateVehicle) {
       const sr = Number(startReading);
       const cr = Number(closingReading);
       if (startReading === "" || Number.isNaN(sr) || sr < 0) {
-        errs.startReading = "Valid start reading is required for Private Bike";
+        errs.startReading = `Valid start reading is required for ${vehicleLabel}`;
       }
       if (closingReading === "" || Number.isNaN(cr) || cr < 0) {
-        errs.closingReading = "Valid closing reading is required for Private Bike";
+        errs.closingReading = `Valid closing reading is required for ${vehicleLabel}`;
       }
       if (!errs.startReading && !errs.closingReading && cr < sr) {
         errs.closingReading = "Closing reading must be greater than or equal to start reading";
@@ -279,8 +312,8 @@ export function ExpenseFormModal({
           bill_date: billDate || undefined,
           description: description.trim() || undefined,
           work_plan_visit: visitId || null,
-          start_reading: isPrivateBike ? Number(startReading) : null,
-          closing_reading: isPrivateBike ? Number(closingReading) : null,
+          start_reading: isPrivateVehicle ? Number(startReading) : null,
+          closing_reading: isPrivateVehicle ? Number(closingReading) : null,
           receipt_attachment: primaryReceiptId,
           attachments: allAttachmentIds,
         });
@@ -359,7 +392,7 @@ export function ExpenseFormModal({
               />
               {minExpenseDate && maxExpenseDate ? (
                 <p className="mt-1 text-[11px] text-muted">
-                  3-day window: {minExpenseDate} to {maxExpenseDate}
+                  {submissionWindowDays}-day window: {minExpenseDate} to {maxExpenseDate}
                 </p>
               ) : null}
               {errors.expenseDate ? (
@@ -390,9 +423,19 @@ export function ExpenseFormModal({
               <label className={labelClass}>Travel Mode / Sub-Category</label>
               <select
                 value={subCategory}
-                onChange={(e) =>
-                  setSubCategory(e.target.value as WorkPlanExpenseTravelSubCategory)
-                }
+                onChange={(e) => {
+                  const nextSub = e.target.value as WorkPlanExpenseTravelSubCategory;
+                  setSubCategory(nextSub);
+                  if (nextSub === "Private Bike" || nextSub === "Private Car") {
+                    const s = parseFloat(startReading);
+                    const c = parseFloat(closingReading);
+                    if (!isNaN(s) && !isNaN(c) && c >= s && s >= 0) {
+                      const km = Math.round((c - s) * 100) / 100;
+                      const rate = nextSub === "Private Car" ? fourWheelerRatePerKm : bikeRatePerKm;
+                      setAmount(String(Math.round(km * rate * 100) / 100));
+                    }
+                  }
+                }}
                 disabled={isSaving || isUploading}
                 className={inputClass}
               >
@@ -405,15 +448,15 @@ export function ExpenseFormModal({
             </div>
           ) : null}
 
-          {isPrivateBike ? (
+          {isPrivateVehicle ? (
             <div className="rounded-lg border border-primary/20 bg-primary/5 p-3.5 space-y-2.5">
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-primary">
-                  <Bike className="h-4 w-4" />
-                  Private Bike Mileage Calculator
+                  {isPrivateCar ? <Car className="h-4 w-4" /> : <Bike className="h-4 w-4" />}
+                  {vehicleLabel} Mileage Calculator
                 </div>
                 <span className="rounded bg-primary/10 px-2 py-0.5 text-[11px] font-bold text-primary">
-                  ₹3.50 / KM
+                  ₹{activeVehicleRate.toFixed(2)} / KM ({isPrivateCar ? "4W" : "2W"})
                 </span>
               </div>
 
@@ -457,16 +500,16 @@ export function ExpenseFormModal({
                   <div className="flex items-center gap-1.5 text-muted">
                     <Calculator className="h-3.5 w-3.5 text-primary" />
                     <span>
-                      Distance: <strong className="text-foreground">{calculatedKm} KM</strong> × ₹3.5/km
+                      Distance: <strong className="text-foreground">{calculatedKm} KM</strong> × ₹{activeVehicleRate}/km
                     </span>
                   </div>
                   <div className="font-bold text-primary text-sm">
-                    = ₹{calculatedBikeAmount.toFixed(2)}
+                    = ₹{calculatedVehicleAmount.toFixed(2)}
                   </div>
                 </div>
               ) : (
                 <p className="text-[11px] text-muted italic">
-                  Enter start & closing readings to automatically compute distance and amount at ₹3.5/km.
+                  Enter start & closing readings to automatically compute distance and amount at ₹{activeVehicleRate}/km.
                 </p>
               )}
             </div>
@@ -508,6 +551,31 @@ export function ExpenseFormModal({
                 ))}
               </select>
             </div>
+          </div>
+
+          {/* Active Per-User Expense & Allowance Limits Summary */}
+          <div className="rounded-lg border border-border bg-surface-muted/50 px-3 py-2 text-[11px] text-muted space-y-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>
+                Outstation Limit: <strong className="text-foreground">₹{dailyOutstationLimit}</strong> •
+                2W: <strong className="text-foreground">₹{bikeRatePerKm}/km</strong> •
+                4W: <strong className="text-foreground">₹{fourWheelerRatePerKm}/km</strong> •
+                Receipt &gt; <strong className="text-foreground">₹{receiptThreshold}</strong>
+              </span>
+              {twoLevelApprovalRequired && (
+                <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary">
+                  2-Level Approval
+                </span>
+              )}
+            </div>
+            {dailyOutstationLimit > 0 && numAmt > dailyOutstationLimit && (
+              <div className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-semibold">
+                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                <span>
+                  Amount (₹{numAmt}) exceeds your Daily Outstation Allowance Limit of ₹{dailyOutstationLimit}.
+                </span>
+              </div>
+            )}
           </div>
 
           {visits && visits.length > 0 ? (
@@ -708,11 +776,11 @@ export function ExpenseFormModal({
           </button>
           <button
             type="button"
-            disabled={isSaving || isUploading}
+            disabled={isSaving || isUploading || exceedsDailyLimit}
             onClick={handleSave}
-            className="w-full sm:w-auto inline-flex items-center justify-center rounded-xl bg-primary px-5 py-2.5 text-xs sm:text-sm font-bold text-primary-foreground hover:bg-primary-hover active:scale-[0.98] disabled:opacity-50 transition cursor-pointer shadow-md"
+            className="w-full sm:w-auto inline-flex items-center justify-center rounded-xl bg-primary px-5 py-2.5 text-xs sm:text-sm font-bold text-primary-foreground hover:bg-primary-hover active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer shadow-md"
           >
-            {isUploading ? "Uploading Documents…" : isSaving ? "Saving…" : editing ? "Save Changes" : "Submit Claim"}
+            {isUploading ? "Uploading Documents…" : isSaving ? "Saving…" : editing ? "Save Changes" : "Save Claim"}
           </button>
         </div>
       </div>

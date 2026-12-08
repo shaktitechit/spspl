@@ -112,6 +112,18 @@ export const helpDeskApiSlice = baseApi.injectEndpoints({
       ],
     }),
 
+    removeTaggedUser: builder.mutation<HelpTicketRecord, { ticketId: string; userId: string }>({
+      query: ({ ticketId, userId }) => ({
+        url: `/help-desk/tickets/${ticketId}/tag/${userId}`,
+        method: "DELETE",
+      }),
+      transformResponse: (res: { success: boolean; data: HelpTicketRecord }) => res.data,
+      invalidatesTags: (result, error, { ticketId }) => [
+        { type: "HelpDesk", id: ticketId },
+        { type: "HelpDesk", id: "LIST" },
+      ],
+    }),
+
     acknowledgeHelpTicket: builder.mutation<HelpTicketRecord, string>({
       query: (ticketId) => ({
         url: `/help-desk/tickets/${ticketId}/acknowledge`,
@@ -247,6 +259,7 @@ export const {
   useCreateHelpTicketMutation,
   useAddHelpReplyMutation,
   useTagCollaboratorsMutation,
+  useRemoveTaggedUserMutation,
   useAcknowledgeHelpTicketMutation,
   useProposeHelpSolutionMutation,
   useResolveHelpTicketMutation,

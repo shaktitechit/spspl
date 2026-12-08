@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
+  AlertTriangle,
+  Building2,
   CalendarDays,
   Copy,
-  Download,
   ExternalLink,
   Plus,
   RefreshCw,
@@ -14,8 +15,8 @@ import {
   Search,
   FileSpreadsheet,
   MessageSquare,
+  User,
   Users,
-  ShieldAlert,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -26,13 +27,16 @@ import {
 import { useGetUsersQuery } from "@/store/api/authApiSlice";
 import {
   isWpAdmin,
-  isWpManager,
-  isWpCoordinator,
   isWpElevated,
   hasWorkPlannerPortalAccess,
   readSessionFromStorage,
 } from "@/utils/authStorage";
 import type { WorkPlanRecord } from "@/types/workPlanner";
+import {
+  getAllowedScopesForUser,
+  getDefaultScopeForUser,
+  type DashboardScope,
+} from "../dashboard";
 import { ConfirmDeleteWorkPlanModal } from "./ConfirmDeleteWorkPlanModal";
 import { DownloadWorkPlansModal } from "./DownloadWorkPlansModal";
 import { DownloadExpensesModal } from "../expenses/DownloadExpensesModal";
@@ -47,37 +51,64 @@ import {
   renderPlanStatusBadge,
   salesUserLabel,
 } from "../shared/workPlanUtils";
-
 import { CopyWorkPlanModal } from "./CopyWorkPlanModal";
-import { TeamPlansPage } from "./TeamPlansPage";
 
-export type OwnershipScope = "mine" | "team";
+export type OwnershipScope = DashboardScope;
 
 export interface WorkPlansPageProps {
   forcedScope?: OwnershipScope;
 }
 
+const SCOPE_HEADER_META: Record<
+  DashboardScope,
+  { title: string; tag: string; subtitle: string }
+> = {
+  organization: {
+    title: "Organization Work Plans",
+    tag: "Organization",
+    subtitle: "All portal members' work plans — review itineraries, field activity, and approvals",
+  },
+  team: {
+    title: "Team Work Plans",
+    tag: "Team Oversight",
+    subtitle: "Your team's work plans — supervise, coordinate, and track daily field execution",
+  },
+  mine: {
+    title: "Work Plans",
+    tag: "Personal",
+    subtitle: "Plan and track daily field visits, tasks, and expense entries",
+  },
+};
+
 export function WorkPlansPage({ forcedScope }: WorkPlansPageProps = {}) {
   const searchParams = useSearchParams();
 
-  // If forcedScope is team or query param scope is team, render dedicated TeamPlansPage
-  if (forcedScope === "team" || searchParams.get("scope") === "team") {
-    return <TeamPlansPage />;
-  }
-
   const user = readSessionFromStorage()?.user;
-  const currentUserId = String(user?._id || (user as any)?.id || "");
+  const currentUserId = String(user?._id || (user as { id?: string })?.id || "");
+  const adminRole = isWpAdmin(user);
   const elevatedRole = isWpElevated(user);
+
+  const allowedScopes = useMemo(() => getAllowedScopesForUser(user), [user]);
+
+  const [scope, setScope] = useState<DashboardScope>(() => {
+    const requested = (forcedScope || searchParams.get("scope") || "").toLowerCase();
+    const valid = allowedScopes.some((s) => s.id === requested);
+    return valid ? (requested as DashboardScope) : getDefaultScopeForUser(user);
+  });
 
   const initialStatus = searchParams.get("status") || "all";
   const initialPlanType = searchParams.get("plan_type") || "all";
   const initialSearch = searchParams.get("search") || searchParams.get("q") || "";
+  const initialExecutive = searchParams.get("sales_user") || searchParams.get("user") || "all";
+  const initialFrom = searchParams.get("from") || "";
+  const initialTo = searchParams.get("to") || "";
 
   const [statusFilter, setStatusFilter] = useState(initialStatus);
   const [planTypeFilter, setPlanTypeFilter] = useState(initialPlanType);
   const [searchQuery, setSearchQuery] = useState(initialSearch);
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  const [selectedExecutiveFilter, setSelectedExecutiveFilter] = useState<string>(initialExecutive);
+  const [dateFrom, setDateFrom] = useState(initialFrom);
+  const [dateTo, setDateTo] = useState(initialTo);
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage] = useState(15);
   const [downloadOpen, setDownloadOpen] = useState(false);
@@ -86,24 +117,63 @@ export function WorkPlansPage({ forcedScope }: WorkPlansPageProps = {}) {
 
   const [deletePlanMut] = useDeletePlanMutation();
 
+  const { data: usersData } = useGetUsersQuery(undefined, { skip: !adminRole });
+  const { data: myTeamData } = useGetMyTeamQuery(undefined, {
+    skip: adminRole || !elevatedRole,
+  });
+
+  const memberOptions = useMemo(() => {
+    if (!elevatedRole || scope === "mine") return [];
+    const list: Array<{ _id: string; name: string; department?: string }> = [];
+    const seen = new Set<string>();
+
+    const addMember = (m: any) => {
+      if (!m) return;
+      const mId = String(m._id || m.id || "");
+      if (!mId || seen.has(mId)) return;
+      if (scope === "team" && mId === currentUserId) return;
+      seen.add(mId);
+      list.push({
+        _id: mId,
+        name: m.name || m.email || "Unnamed Member",
+        department: m.department || "",
+      });
+    };
+
+    if (adminRole) {
+      if (Array.isArray(usersData)) {
+        usersData.filter((u) => hasWorkPlannerPortalAccess(u)).forEach(addMember);
+      }
+    } else if (Array.isArray(myTeamData?.members)) {
+      myTeamData.members.forEach(addMember);
+    }
+
+    return list.sort((a, b) => a.name.localeCompare(b.name));
+  }, [elevatedRole, adminRole, scope, usersData, myTeamData, currentUserId]);
+
   const queryParams = useMemo(() => {
     const q: Record<string, string | number | undefined> = {
       page: currentPage,
       limit: itemsPerPage,
-      scope: "mine",
+      scope,
     };
     if (statusFilter && statusFilter !== "all") q.status = statusFilter;
     if (planTypeFilter && planTypeFilter !== "all") q.plan_type = planTypeFilter;
     if (dateFrom) q.from = dateFrom;
     if (dateTo) q.to = dateTo;
+    if (scope !== "mine" && selectedExecutiveFilter && selectedExecutiveFilter !== "all") {
+      q.sales_user = selectedExecutiveFilter;
+    }
     return q;
   }, [
     currentPage,
     itemsPerPage,
+    scope,
     statusFilter,
     planTypeFilter,
     dateFrom,
     dateTo,
+    selectedExecutiveFilter,
   ]);
 
   const { data: plansRes, isLoading: loading, refetch: loadData } = useGetPlansQuery(queryParams);
@@ -112,27 +182,41 @@ export function WorkPlansPage({ forcedScope }: WorkPlansPageProps = {}) {
   const total = plansRes?.total || 0;
   const pages = plansRes?.pages || 0;
 
-  // STRICTLY filter to own plans so My Plans contains only my plans!
-  const myPlans = useMemo(() => {
+  const scopedPlans = useMemo(() => {
     return rawPlans.filter((r) => {
       const planSalesId =
         typeof r.sales_user === "object" && r.sales_user
           ? String(r.sales_user._id || r.sales_user.id || "")
           : String(r.sales_user || "");
-      if (currentUserId && planSalesId && planSalesId !== currentUserId) {
+
+      if (scope === "mine") {
+        if (currentUserId && planSalesId && planSalesId !== currentUserId) {
+          return false;
+        }
+        return true;
+      }
+
+      if (scope === "team" && selectedExecutiveFilter === "all") {
+        if (currentUserId && planSalesId && planSalesId === currentUserId) {
+          return false;
+        }
+      }
+
+      if (selectedExecutiveFilter !== "all" && planSalesId !== selectedExecutiveFilter) {
         return false;
       }
+
       return true;
     });
-  }, [rawPlans, currentUserId]);
+  }, [rawPlans, scope, currentUserId, selectedExecutiveFilter]);
 
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; label: string } | null>(null);
 
   const filteredPlans = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return myPlans;
-    return myPlans.filter((r) => {
+    if (!q) return scopedPlans;
+    return scopedPlans.filter((r) => {
       const sales = salesUserLabel(r.sales_user).toLowerCase();
       const remarks = (r.remarks || "").toLowerCase();
       const location = [
@@ -166,7 +250,13 @@ export function WorkPlansPage({ forcedScope }: WorkPlansPageProps = {}) {
         method.includes(q)
       );
     });
-  }, [myPlans, searchQuery]);
+  }, [scopedPlans, searchQuery]);
+
+  function handleScopeChange(nextScope: DashboardScope) {
+    setScope(nextScope);
+    setSelectedExecutiveFilter("all");
+    setCurrentPage(1);
+  }
 
   async function handleDeleteConfirm() {
     if (!deleteTarget) return;
@@ -183,18 +273,39 @@ export function WorkPlansPage({ forcedScope }: WorkPlansPageProps = {}) {
     }
   }
 
+  const headerMeta = SCOPE_HEADER_META[scope];
+  const isDayEndPendingRedirect = searchParams.get("day_end_pending") === "1";
+  const ScopeIcon =
+    scope === "organization" ? Building2 : scope === "team" ? Users : User;
+
   return (
     <div className="space-y-3.5 sm:space-y-4 font-sans w-full max-w-full">
+      {isDayEndPendingRedirect && (
+        <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 sm:p-4 flex items-start gap-2.5 text-xs text-amber-700 dark:text-amber-300">
+          <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
+          <div>
+            <p className="font-bold">Work Plan Creation Blocked — Pending Day-End Report</p>
+            <p className="mt-0.5 opacity-90">
+              Please open your previous incomplete work plan below and submit its Day-End report before creating a new work plan.
+            </p>
+          </div>
+        </div>
+      )}
+
       {/* Top action header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-card p-3.5 sm:p-4 rounded-2xl border border-border shadow-2xs">
         <div>
-          <h1 className="text-lg sm:text-xl font-bold text-foreground">
-            {elevatedRole ? "My Work Plans" : "Work Plans Management"}
-          </h1>
-          <p className="text-[11px] sm:text-xs text-muted">
-            {elevatedRole
-              ? "Your own work plans — create, track, and complete personal field visits"
-              : "Plan and track daily field visits, tasks, and expense entries"}
+          <div className="flex items-center gap-2 flex-wrap">
+            <h1 className="text-lg sm:text-xl font-bold text-foreground">
+              {headerMeta.title}
+            </h1>
+            <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 border border-primary/20 px-2 py-0.5 text-[10px] font-bold text-primary uppercase tracking-wider">
+              <ScopeIcon className="h-3 w-3" />
+              <span>{headerMeta.tag}</span>
+            </span>
+          </div>
+          <p className="text-[11px] sm:text-xs text-muted mt-0.5">
+            {headerMeta.subtitle}
           </p>
         </div>
         <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-0.5 sm:flex-wrap">
@@ -231,23 +342,86 @@ export function WorkPlansPage({ forcedScope }: WorkPlansPageProps = {}) {
         </div>
       </div>
 
-      {/* My Plans vs Team Plans Pages Switcher (for seniors) */}
-      {elevatedRole && (
-        <div className="flex items-center gap-1 rounded-xl border border-border bg-card p-1 overflow-x-auto scrollbar-none">
-          <Link
-            href="/dashboard/plans"
-            className="rounded-lg px-4 py-1.5 text-xs font-bold whitespace-nowrap active:scale-95 transition bg-primary text-primary-foreground shadow-xs"
-          >
-            My Plans
-          </Link>
-          <Link
-            href="/dashboard/plans/team"
-            className="rounded-lg px-4 py-1.5 text-xs font-semibold whitespace-nowrap active:scale-95 transition text-muted hover:bg-surface-muted hover:text-foreground"
-          >
-            Team Plans
-          </Link>
+      {/* Unified Role-Based Scope + Member Filter Bar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 rounded-2xl border border-border bg-card p-3 shadow-2xs">
+        <div className="flex items-center gap-2">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+            <ScopeIcon className="h-4 w-4" />
+          </div>
+          <div>
+            <div className="text-xs font-bold uppercase tracking-wider text-foreground">
+              Plans Scope
+            </div>
+            <div className="text-[11px] text-muted">
+              {scope === "organization"
+                ? "Viewing organization-wide plans"
+                : scope === "team"
+                ? "Viewing team members' plans"
+                : "Viewing your personal plans"}
+            </div>
+          </div>
         </div>
-      )}
+
+        <div className="flex flex-wrap items-center gap-2">
+          {allowedScopes.length > 1 ? (
+            <div
+              role="group"
+              aria-label="Plans scope filter"
+              className="inline-flex rounded-xl border border-border bg-surface-muted p-0.5 text-xs"
+            >
+              {allowedScopes.map((opt) => {
+                const active = scope === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => handleScopeChange(opt.id)}
+                    className={`rounded-lg px-3 py-1.5 font-semibold transition cursor-pointer ${
+                      active
+                        ? "bg-card text-foreground shadow-xs"
+                        : "text-muted hover:text-foreground"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <span className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface-muted px-3 py-1.5 text-xs font-semibold text-foreground">
+              <User className="h-3.5 w-3.5 text-primary" />
+              My Scope
+            </span>
+          )}
+
+          {elevatedRole && scope !== "mine" && memberOptions.length > 0 && (
+            <div className="flex items-center gap-1.5 rounded-xl border border-border bg-surface-muted px-2.5 py-1.5 text-xs">
+              <Users className="h-3.5 w-3.5 text-primary shrink-0" />
+              <select
+                aria-label="Filter by member"
+                value={selectedExecutiveFilter}
+                onChange={(e) => {
+                  setSelectedExecutiveFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
+                className="bg-transparent text-xs font-semibold text-foreground outline-none cursor-pointer max-w-[200px] truncate"
+              >
+                <option value="all">
+                  {scope === "organization"
+                    ? `All Organization Members (${memberOptions.length})`
+                    : `All Team Members (${memberOptions.length})`}
+                </option>
+                {memberOptions.map((member) => (
+                  <option key={member._id} value={member._id}>
+                    {member.name}
+                    {member.department ? ` • ${member.department}` : ""}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+        </div>
+      </div>
 
       {/* Status tabs */}
       <div className="flex items-center gap-1 rounded-xl border border-border bg-card p-1.5 overflow-x-auto scrollbar-none">
@@ -259,7 +433,7 @@ export function WorkPlansPage({ forcedScope }: WorkPlansPageProps = {}) {
               setStatusFilter(tab.id);
               setCurrentPage(1);
             }}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap active:scale-95 transition shrink-0 ${
+            className={`rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap active:scale-95 transition shrink-0 cursor-pointer ${
               statusFilter === tab.id
                 ? "bg-primary text-primary-foreground shadow-xs"
                 : "text-muted hover:bg-surface-muted hover:text-foreground"
@@ -278,7 +452,11 @@ export function WorkPlansPage({ forcedScope }: WorkPlansPageProps = {}) {
             type="text"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search location, remarks..."
+            placeholder={
+              scope === "mine"
+                ? "Search location, remarks..."
+                : "Search member, location, remarks..."
+            }
             className="w-full rounded-xl border border-border bg-surface-muted pl-9 pr-3 py-2 text-xs text-foreground placeholder:text-muted outline-none focus:border-primary focus:ring-1 focus:ring-primary"
           />
         </div>
@@ -303,14 +481,20 @@ export function WorkPlansPage({ forcedScope }: WorkPlansPageProps = {}) {
             <input
               type="date"
               value={dateFrom}
-              onChange={(e) => setDateFrom(e.target.value)}
+              onChange={(e) => {
+                setDateFrom(e.target.value);
+                setCurrentPage(1);
+              }}
               className="w-full sm:w-auto rounded-xl border border-border bg-surface-muted px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
             />
             <span className="text-xs text-muted shrink-0">to</span>
             <input
               type="date"
               value={dateTo}
-              onChange={(e) => setDateTo(e.target.value)}
+              onChange={(e) => {
+                setDateTo(e.target.value);
+                setCurrentPage(1);
+              }}
               className="w-full sm:w-auto rounded-xl border border-border bg-surface-muted px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
             />
           </div>
@@ -393,7 +577,6 @@ export function WorkPlansPage({ forcedScope }: WorkPlansPageProps = {}) {
                   </div>
                 )}
 
-                {/* Card Action Buttons */}
                 <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/60">
                   <div className="flex items-center gap-1.5">
                     <button
@@ -548,8 +731,8 @@ export function WorkPlansPage({ forcedScope }: WorkPlansPageProps = {}) {
                               type="button"
                               onClick={() =>
                                 setDeleteTarget({
-                                    id,
-                                    label: `Plan for ${formatPlanDate(r.plan_date)}`,
+                                  id,
+                                  label: `Plan for ${formatPlanDate(r.plan_date)}`,
                                 })
                               }
                               className="rounded p-1 text-muted hover:bg-rose-500/10 hover:text-rose-500 active:scale-95 transition cursor-pointer"

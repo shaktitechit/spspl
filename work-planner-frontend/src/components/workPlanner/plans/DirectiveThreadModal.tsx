@@ -35,7 +35,7 @@ import {
   useUpdateSeniorRemarkStatusMutation,
   useUploadWorkPlanAttachmentMutation,
 } from "@/store/api/workPlannerApiSlice";
-import { readSessionFromStorage, isWpElevated, isWpAdmin } from "@/utils/authStorage";
+import { readSessionFromStorage, isWpElevated, isWpAdmin, roleLabel } from "@/utils/authStorage";
 import type { SeniorRemarkFeedItem, FollowupActionStatus, FollowupAttachmentItem } from "@/types/workPlanner";
 import { formatPlanDate, formatDateTime } from "../shared/workPlanUtils";
 import { DayEndRichEditor } from "../day-end/DayEndRichEditor";
@@ -124,7 +124,7 @@ export function DirectiveThreadModal({
   if (!open || !activeItem) return null;
 
   const isJuniorOwner = currentUserId === String(activeItem.sales_user._id);
-  const isSeniorActor = elevatedRole || !isJuniorOwner;
+  const isSeniorActor = !isJuniorOwner && elevatedRole;
   const canResolve = isWpAdmin(sessionUser) || (elevatedRole && !isJuniorOwner);
 
   const isObjection = activeItem.remark_type === "objection";
@@ -242,23 +242,55 @@ export function DirectiveThreadModal({
           : "Follow-up response submitted successfully!"
       );
 
-      // Instantly update active thread state
-      if (res?.remark) {
+      // Instantly update active thread state (controller returns { success: true, data: remark })
+      const rawData = (res as any)?.data;
+      const updatedRemark =
+        rawData && Array.isArray(rawData.followup_remarks)
+          ? rawData
+          : rawData?.remark || res?.remark || ((res as any)?.followup_remarks ? res : null);
+
+      if (updatedRemark) {
         setActiveItem((prev) =>
           prev
             ? {
                 ...prev,
-                remark_type: res.remark.remark_type || prev.remark_type,
-                status: res.remark.status || prev.status,
-                followup_remarks: Array.isArray(res.remark.followup_remarks)
-                  ? res.remark.followup_remarks
+                remark_type: updatedRemark.remark_type || prev.remark_type,
+                status: updatedRemark.status || prev.status,
+                followup_remarks: Array.isArray(updatedRemark.followup_remarks)
+                  ? updatedRemark.followup_remarks
                   : prev.followup_remarks,
-                resolved_at: res.remark.resolved_at || prev.resolved_at,
-                resolved_by_name: res.remark.resolved_by_name || prev.resolved_by_name,
+                resolved_at: updatedRemark.resolved_at || prev.resolved_at,
+                resolved_by_name: updatedRemark.resolved_by_name || prev.resolved_by_name,
                 resolution_remarks:
-                  res.remark.resolution_remarks !== undefined
-                    ? res.remark.resolution_remarks
+                  updatedRemark.resolution_remarks !== undefined
+                    ? updatedRemark.resolution_remarks
                     : prev.resolution_remarks,
+              }
+            : null
+        );
+      } else {
+        // Optimistic fallback if response shape differs
+        setActiveItem((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: isSeniorActor
+                  ? seniorActionMode === "request_revision" || seniorActionMode === "guidance"
+                    ? "pending_response"
+                    : prev.status
+                  : "responded",
+                followup_remarks: [
+                  ...(prev.followup_remarks || []),
+                  {
+                    response: clean,
+                    user: currentUserId,
+                    user_name: sessionUser?.name || sessionUser?.email || "User",
+                    role: isSeniorActor ? "Senior Authority" : roleLabel(sessionUser),
+                    action_status: isSeniorActor ? "completed" : actionStatus,
+                    attachments: attachmentDetails,
+                    created_at: new Date().toISOString(),
+                  },
+                ],
               }
             : null
         );
@@ -512,15 +544,15 @@ export function DirectiveThreadModal({
 
                 <div className="space-y-0.5">
                   <span className="text-[10px] text-muted uppercase font-bold tracking-wider">
-                    Closed Loop Cycle
+                    Reply Requirement
                   </span>
                   <div className="font-semibold text-foreground">
-                    {activeItem.status === "resolved" ? (
-                      <span className="text-emerald-600 dark:text-emerald-400">Resolved & Closed</span>
-                    ) : activeItem.status === "responded" ? (
-                      <span className="text-sky-600 dark:text-sky-400">Under Senior Review</span>
+                    {!isObjection ? (
+                      <span className="text-emerald-600 dark:text-emerald-400">No Reply Needed</span>
+                    ) : activeItem.status === "responded" || activeItem.status === "resolved" ? (
+                      <span className="text-emerald-600 dark:text-emerald-400">Replied</span>
                     ) : (
-                      <span className="text-amber-600 dark:text-amber-400">Awaiting Action</span>
+                      <span className="text-rose-600 dark:text-rose-400">Mandatory Reply Required</span>
                     )}
                   </div>
                 </div>
@@ -583,10 +615,25 @@ export function DirectiveThreadModal({
               ) : (
                 <div className="space-y-3">
                   {activeItem.followup_remarks.map((f, idx) => {
+                    const isTargetOwnerReply = Boolean(
+                      f.user && String(f.user) === String(activeItem.sales_user?._id || "")
+                    );
                     const isSeniorSpeaker =
-                      f.role &&
-                      ["Senior Authority", "Manager", "Admin", "Super Admin", "senior_authority", "manager", "admin", "super_admin"].includes(
-                        String(f.role).trim()
+                      !isTargetOwnerReply &&
+                      Boolean(
+                        f.role &&
+                          [
+                            "Senior Authority",
+                            "Coordinator",
+                            "Manager",
+                            "Admin",
+                            "Super Admin",
+                            "senior_authority",
+                            "coordinator",
+                            "manager",
+                            "admin",
+                            "super_admin",
+                          ].includes(String(f.role).trim())
                       );
                     const isActionCompleted = f.action_status === "completed";
                     const isClarification = f.action_status === "clarification_provided";
@@ -638,7 +685,13 @@ export function DirectiveThreadModal({
                               <div className="inline-flex items-center gap-1 rounded-md bg-secondary border border-border px-2 py-0.5 text-[10px] font-bold text-foreground">
                                 <User className="h-3 w-3 text-primary" />
                                 <span>{f.user_name || activeItem.sales_user.name}</span>
-                                <span className="text-muted font-normal">(Executive)</span>
+                                <span className="text-muted font-normal">
+                                  (
+                                  {isJuniorOwner && currentUserId && String(f.user || "") === currentUserId
+                                    ? roleLabel(sessionUser)
+                                    : f.role || "Executive"}
+                                  )
+                                </span>
                               </div>
                             )}
 
@@ -794,25 +847,43 @@ export function DirectiveThreadModal({
               </div>
             )}
 
-            {/* Reply / Closed-Loop Follow-up Form */}
-            {activeItem.status !== "resolved" && (
+            {/* Guidance / Appreciation: No Reply Needed Banner */}
+            {!isObjection && (
+              <div className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-3.5 text-xs text-emerald-700 dark:text-emerald-400 flex items-center gap-2 font-medium">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>
+                  {isAppreciation
+                    ? "Appreciation note — no reply is required from the subordinate."
+                    : "Guidance / Directive note — no reply is required from the subordinate."}
+                </span>
+              </div>
+            )}
+
+            {/* Objection Reply Banner when already replied */}
+            {isObjection && (activeItem.status === "responded" || activeItem.status === "resolved") && (
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs text-emerald-700 dark:text-emerald-400 flex items-center gap-2 font-semibold">
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>Replied — Subordinate has submitted a response for this objection.</span>
+              </div>
+            )}
+
+            {/* Reply Form (Mandatory for Objections; no separate resolution needed) */}
+            {isObjection && (
               <form onSubmit={handleSendFollowup} className="rounded-xl border border-border bg-surface-muted/40 p-4 space-y-3">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-bold text-foreground flex items-center gap-1.5">
                     {isSeniorActor ? (
                       <>
                         <ShieldCheck className="h-3.5 w-3.5 text-primary" />
-                        <span>Senior Action &amp; Closed-Loop Review</span>
+                        <span>Senior Follow-up on Objection</span>
                       </>
                     ) : (
                       <>
-                        <Send className="h-3.5 w-3.5 text-primary" />
+                        <Send className="h-3.5 w-3.5 text-rose-500" />
                         <span>
-                          {isObjection
-                            ? "Submit Clarification / Corrective Action"
-                            : isAppreciation
-                            ? "Acknowledge & Reply"
-                            : "Submit Progress & Follow-up Response"}
+                          {activeItem.status === "pending_response"
+                            ? "Mandatory Reply Required — Submit Clarification"
+                            : "Add Additional Follow-up Reply"}
                         </span>
                       </>
                     )}
@@ -823,7 +894,7 @@ export function DirectiveThreadModal({
                 {/* Senior vs Executive Mode Controls */}
                 {isSeniorActor ? (
                   <div className="space-y-1.5">
-                    <span className="text-[11px] font-semibold text-muted">Select Senior Closed-Loop Action:</span>
+                    <span className="text-[11px] font-semibold text-muted">Select Senior Follow-up Action:</span>
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
@@ -835,7 +906,7 @@ export function DirectiveThreadModal({
                         }`}
                       >
                         <MessageSquare className="h-3 w-3" />
-                        <span>Add Guidance / Instruction</span>
+                        <span>Add Follow-up Note</span>
                       </button>
 
                       <button
@@ -848,20 +919,7 @@ export function DirectiveThreadModal({
                         }`}
                       >
                         <AlertTriangle className="h-3 w-3" />
-                        <span>Request Revision / Action Required</span>
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => setSeniorActionMode("resolve")}
-                        className={`rounded-lg px-2.5 py-1 text-xs font-bold border transition cursor-pointer flex items-center gap-1 ${
-                          seniorActionMode === "resolve"
-                            ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-600 dark:text-emerald-400"
-                            : "bg-surface-muted border-border text-muted hover:text-foreground"
-                        }`}
-                      >
-                        <CheckCircle2 className="h-3 w-3" />
-                        <span>Approve &amp; Resolve (Close Loop)</span>
+                        <span>Request Further Reply</span>
                       </button>
                     </div>
                   </div>
@@ -1065,86 +1123,14 @@ export function DirectiveThreadModal({
                     )}
                     <span>
                       {isSeniorActor
-                        ? seniorActionMode === "resolve"
-                          ? "Confirm & Resolve Directive"
-                          : seniorActionMode === "request_revision"
-                          ? "Send Revision Request"
-                          : "Post Guidance Remark"
-                        : "Post Follow-up Remark"}
+                        ? seniorActionMode === "request_revision"
+                          ? "Request Further Reply"
+                          : "Post Follow-up Note"
+                        : "Submit Reply"}
                     </span>
                   </button>
                 </div>
               </form>
-            )}
-
-            {/* Senior Resolve Controls & Reopen Options */}
-            {canResolve && (
-              <div className="rounded-xl border border-border bg-card p-4 space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <ShieldCheck className="h-4 w-4 text-primary" />
-                    <h4 className="text-xs font-bold text-foreground">Senior Authority Controls</h4>
-                  </div>
-
-                  {activeItem.status === "resolved" ? (
-                    <button
-                      type="button"
-                      onClick={handleReopen}
-                      disabled={isUpdatingStatus}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-bold text-muted hover:text-foreground hover:bg-surface-muted transition cursor-pointer"
-                    >
-                      <RefreshCw className="h-3 w-3" />
-                      <span>Reopen Directive</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => setShowResolveInput(!showResolveInput)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/15 border border-emerald-500/30 px-3 py-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/25 transition cursor-pointer"
-                    >
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                      <span>Mark as Resolved &amp; Closed</span>
-                    </button>
-                  )}
-                </div>
-
-                {showResolveInput && activeItem.status !== "resolved" && (
-                  <div className="space-y-2 pt-2 border-t border-border animate-in fade-in duration-150">
-                    <label className="text-xs font-medium text-foreground">
-                      Resolution Note / Closure Remarks:
-                    </label>
-                    <input
-                      type="text"
-                      value={resolutionRemarks}
-                      onChange={(e) => setResolutionRemarks(e.target.value)}
-                      placeholder="e.g. Corrective action accepted, target achieved..."
-                      className="w-full rounded-xl border border-border bg-surface-muted px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
-                    />
-                    <div className="flex justify-end gap-2 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => setShowResolveInput(false)}
-                        className="rounded-lg border border-border px-3 py-1.5 text-xs text-muted hover:text-foreground"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleResolve}
-                        disabled={isUpdatingStatus}
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-1.5 text-xs font-bold text-white hover:bg-emerald-700 transition cursor-pointer"
-                      >
-                        {isUpdatingStatus ? (
-                          <Loader2 className="h-3 w-3 animate-spin" />
-                        ) : (
-                          <CheckCircle2 className="h-3.5 w-3.5" />
-                        )}
-                        <span>Confirm &amp; Resolve</span>
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </div>
             )}
           </div>
 

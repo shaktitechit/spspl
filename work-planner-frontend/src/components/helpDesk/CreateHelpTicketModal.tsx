@@ -387,14 +387,69 @@ export function CreateHelpTicketModal({
 
             {/* Tag Collaborators Section */}
             <div className="space-y-2 rounded-xl border border-border bg-surface-muted/30 p-3 sm:p-3.5">
-              <div className="flex items-center justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <label className="text-xs font-bold uppercase tracking-wider text-muted flex items-center gap-1.5">
                   <Users className="h-3.5 w-3.5 text-primary" /> Tag Teammates *
                 </label>
-                <span className="text-xs text-primary font-bold">
-                  {selectedUserIds.length} Selected
-                </span>
+                <div className="flex items-center gap-2">
+                  {filteredUsers.length > 0 && (() => {
+                    const filteredIds = filteredUsers.map((u) => String(u._id || u.id));
+                    const allFilteredSelected = filteredIds.every((id) => selectedUserIds.includes(id));
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (allFilteredSelected) {
+                            setSelectedUserIds((prev) => prev.filter((id) => !filteredIds.includes(id)));
+                          } else {
+                            setSelectedUserIds((prev) => Array.from(new Set([...prev, ...filteredIds])));
+                          }
+                        }}
+                        className="rounded-lg border border-primary/30 bg-primary/10 px-2 py-0.5 text-[11px] font-semibold text-primary hover:bg-primary/20 transition cursor-pointer"
+                      >
+                        {allFilteredSelected ? "Deselect All" : `Select All (${filteredIds.length})`}
+                      </button>
+                    );
+                  })()}
+                  {selectedUserIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedUserIds([])}
+                      className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2 py-0.5 text-[11px] font-semibold text-rose-400 hover:bg-rose-500/20 transition cursor-pointer"
+                    >
+                      Clear ({selectedUserIds.length})
+                    </button>
+                  )}
+                  <span className="text-xs text-primary font-bold">
+                    {selectedUserIds.length} Selected
+                  </span>
+                </div>
               </div>
+
+              {/* Selected Teammates Removable Chips */}
+              {selectedUserIds.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 pt-0.5">
+                  {selectedUserIds.map((id) => {
+                    const u = availableUsers.find((usr) => String(usr._id || usr.id) === id);
+                    return (
+                      <span
+                        key={id}
+                        className="inline-flex items-center gap-1 rounded-full border border-primary/30 bg-primary/10 pl-2.5 pr-1.5 py-0.5 text-[11px] font-medium text-primary"
+                      >
+                        <span className="truncate max-w-[140px]">{u?.name || "Member"}</span>
+                        <button
+                          type="button"
+                          onClick={() => toggleUserTag(id)}
+                          title={`Remove ${u?.name || "member"}`}
+                          className="rounded-full p-0.5 hover:bg-primary/20 text-primary transition cursor-pointer"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </span>
+                    );
+                  })}
+                </div>
+              )}
 
               {/* Search User Input */}
               <div className="relative">

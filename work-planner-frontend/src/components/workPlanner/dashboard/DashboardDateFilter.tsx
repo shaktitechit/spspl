@@ -1,19 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Calendar, Filter } from "lucide-react";
-import { formatPlanDate } from "./workPlanUtils";
+import { Filter } from "lucide-react";
+import { formatPlanDate } from "../shared/workPlanUtils";
+import type { DateFilterPreset, DateRange } from "./types";
 
-export type DateFilterPreset = "today" | "7d" | "current_month" | "last_month" | "all" | "custom";
-
-export type DateRange = {
-  from: string;
-  to: string;
-  preset: DateFilterPreset;
-};
+export type { DateFilterPreset, DateRange };
 
 export type DashboardDateFilterProps = {
   onChange: (range: DateRange) => void;
+  embedded?: boolean;
 };
 
 export function toYmdString(d: Date): string {
@@ -59,7 +55,6 @@ export function calculateDateRange(
     return { from: toYmdString(firstDay), to: toYmdString(lastDay) };
   }
 
-  // Custom
   const defaultYmd = toYmdString(now);
   return {
     from: customFrom || defaultYmd,
@@ -76,13 +71,12 @@ const PRESETS: Array<{ id: DateFilterPreset; label: string }> = [
   { id: "custom", label: "Custom Date" },
 ];
 
-export function DashboardDateFilter({ onChange }: DashboardDateFilterProps) {
+export function DashboardDateFilter({ onChange, embedded = false }: DashboardDateFilterProps) {
   const [preset, setPreset] = useState<DateFilterPreset>("current_month");
   const todayYmd = toYmdString(new Date());
   const [customFrom, setCustomFrom] = useState(todayYmd);
   const [customTo, setCustomTo] = useState(todayYmd);
 
-  // Trigger onChange when preset or custom dates change
   useEffect(() => {
     const range = calculateDateRange(preset, customFrom, customTo);
     onChange({
@@ -94,8 +88,8 @@ export function DashboardDateFilter({ onChange }: DashboardDateFilterProps) {
 
   const activeRange = calculateDateRange(preset, customFrom, customTo);
 
-  return (
-    <div className="rounded-xl border border-border bg-card p-3 sm:p-3.5 shadow-xs transition space-y-3">
+  const content = (
+    <div className="space-y-3">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-2.5">
           <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
@@ -124,7 +118,6 @@ export function DashboardDateFilter({ onChange }: DashboardDateFilterProps) {
           </div>
         </div>
 
-        {/* Custom Date Inputs */}
         {preset === "custom" && (
           <div className="flex flex-wrap items-center gap-2 text-xs w-full sm:w-auto bg-surface-muted/60 sm:bg-transparent p-2 sm:p-0 rounded-xl">
             <div className="flex items-center gap-1.5 flex-1 sm:flex-initial min-w-[130px]">
@@ -151,7 +144,6 @@ export function DashboardDateFilter({ onChange }: DashboardDateFilterProps) {
         )}
       </div>
 
-      {/* Preset Buttons - Mobile Swipeable Carousel */}
       <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none pb-0.5 sm:flex-wrap">
         {PRESETS.map((p) => {
           const isActive = preset === p.id;
@@ -160,7 +152,7 @@ export function DashboardDateFilter({ onChange }: DashboardDateFilterProps) {
               key={p.id}
               type="button"
               onClick={() => setPreset(p.id)}
-              className={`rounded-xl px-3 py-2 sm:py-1.5 text-xs font-semibold whitespace-nowrap active:scale-95 transition shrink-0 ${
+              className={`rounded-xl px-3 py-2 sm:py-1.5 text-xs font-semibold whitespace-nowrap active:scale-95 transition shrink-0 cursor-pointer ${
                 isActive
                   ? "bg-primary text-primary-foreground shadow-xs"
                   : "bg-surface-muted text-muted hover:bg-surface-muted/80 hover:text-foreground border border-border/50"
@@ -171,6 +163,14 @@ export function DashboardDateFilter({ onChange }: DashboardDateFilterProps) {
           );
         })}
       </div>
+    </div>
+  );
+
+  if (embedded) return content;
+
+  return (
+    <div className="rounded-xl border border-border bg-card p-3 sm:p-3.5 shadow-xs transition">
+      {content}
     </div>
   );
 }

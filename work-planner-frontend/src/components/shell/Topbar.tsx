@@ -96,16 +96,10 @@ export function Topbar({
         subtitle: "Supervisory directives, guidance & objections",
       };
     }
-    if (pathname.startsWith("/dashboard/tasks-visits/team") || pathname.startsWith("/dashboard/team-tasks-visits")) {
+    if (pathname.startsWith("/dashboard/tasks-visits") || pathname.startsWith("/dashboard/team-tasks-visits")) {
       return {
-        title: "Team Tasks & Visits",
-        subtitle: "Monitor and coordinate team field visits & task execution",
-      };
-    }
-    if (pathname.startsWith("/dashboard/tasks-visits")) {
-      return {
-        title: elevatedRole ? "My Tasks & Visits" : "Tasks & Visits",
-        subtitle: "Field visits, activities & doctor meetings",
+        title: "Tasks & Visits",
+        subtitle: "Track, coordinate & manage field visits, activities & tasks",
       };
     }
     if (pathname.startsWith("/dashboard/plans/calendar")) {
@@ -114,16 +108,10 @@ export function Topbar({
         subtitle: "Interactive schedule & planned visits calendar",
       };
     }
-    if (pathname.startsWith("/dashboard/plans/team") || pathname.startsWith("/dashboard/team-plans")) {
+    if (pathname.startsWith("/dashboard/plans") || pathname.startsWith("/dashboard/team-plans")) {
       return {
-        title: "Team Work Plans",
-        subtitle: "Review, monitor & manage team itineraries and field logs",
-      };
-    }
-    if (pathname.startsWith("/dashboard/plans")) {
-      return {
-        title: elevatedRole ? "My Work Plans" : "Work Plans",
-        subtitle: "Daily visit itineraries, tasks & field logs",
+        title: "Work Plans",
+        subtitle: "Plan, review & track daily visit itineraries, tasks & field logs",
       };
     }
     if (pathname.startsWith("/dashboard/expenses")) {
@@ -136,6 +124,28 @@ export function Topbar({
       return {
         title: "Analytics & Caliber",
         subtitle: "Performance metrics, AI score & execution stats",
+      };
+    }
+    if (
+      pathname.startsWith("/dashboard/organisation") ||
+      pathname.startsWith("/dashboard/assigned-teams") ||
+      pathname.startsWith("/dashboard/settings")
+    ) {
+      return {
+        title: "Organisation",
+        subtitle: "Manage organisation users, team assignments & default policy rules",
+      };
+    }
+    if (pathname.startsWith("/dashboard/my-team")) {
+      return {
+        title: "Team",
+        subtitle: "Your team members, work plan activity & profile settings",
+      };
+    }
+    if (pathname.startsWith("/dashboard/assigned-users/")) {
+      return {
+        title: "User Profile Settings",
+        subtitle: "Configure plan types, tasks & visits templates, and per-user policy rules",
       };
     }
     return {

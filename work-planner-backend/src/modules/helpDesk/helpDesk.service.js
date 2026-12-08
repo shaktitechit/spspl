@@ -226,12 +226,25 @@ function isSuperAdmin(user) {
   if (!user) return false;
   const role = String(user.role || user.wp_role || user.department || '').toLowerCase().trim();
   if (role === 'super_admin' || role === 'admin') return true;
-  if (Array.isArray(user.role_codes) && user.role_codes.includes('super_admin')) return true;
+  if (Array.isArray(user.role_codes) && (user.role_codes.includes('super_admin') || user.role_codes.includes('admin'))) return true;
   if (
     Array.isArray(user.roles) &&
-    user.roles.some((r) => String(r.code || r.name || r).toLowerCase() === 'super_admin')
+    user.roles.some((r) => ['super_admin', 'admin'].includes(String(r.code || r.name || r).toLowerCase()))
   ) {
     return true;
+  }
+  const portalEntries = [
+    ...(Array.isArray(user.portals) ? user.portals : []),
+    ...(Array.isArray(user.portal_access) ? user.portal_access : []),
+  ];
+  for (const p of portalEntries) {
+    const code = String(p?.portal_code || p?.code || '').toLowerCase();
+    if (code === 'work_planner' || code === 'work-planner') {
+      const roles = Array.isArray(p?.access_roles) ? p.access_roles : [];
+      if (roles.some((r) => ['admin', 'super_admin'].includes(String(r).toLowerCase()))) {
+        return true;
+      }
+    }
   }
   return false;
 }
@@ -426,7 +439,7 @@ async function getTicketById(user, ticketId) {
   const canResolve = isCreator || superAdmin;
   const canProposeSolution = isTagged || isCreator || superAdmin;
   const canAcknowledge = isTagged && ticket.status === 'open';
-  const canReopen = isCreator && (ticket.status === 'solution_proposed' || ticket.status === 'resolved');
+  const canReopen = (isCreator || superAdmin) && (ticket.status === 'solution_proposed' || ticket.status === 'resolved');
 
   // Enhance tagged users with their member_read_state
   const readStateMap = {};
@@ -715,6 +728,59 @@ async function tagUsers(user, ticketId, payload) {
 }
 
 /**
+ * Removes a tagged collaborator from an existing ticket.
+ */
+async function removeTaggedUser(user, ticketId, targetUserId) {
+  const { HelpTicket, HelpTicketReply, User } = getModels();
+  const userId = String(user._id || user.id);
+
+  const ticket = await HelpTicket.findOne({ _id: ticketId, deletedAt: null });
+  if (!ticket) {
+    throw new Error('Help ticket not found');
+  }
+
+  const isCreator = String(ticket.created_by) === userId;
+  const isTagged = (ticket.tagged_users || []).some((t) => String(t.user) === userId);
+  const superAdmin = isSuperAdmin(user);
+
+  if (!isCreator && !isTagged && !superAdmin) {
+    throw new Error('You do not have permission to remove tagged members from this ticket.');
+  }
+
+  if (ticket.status === 'resolved' || ticket.status === 'cancelled') {
+    throw new Error('Cannot remove tagged members from a resolved or cancelled ticket.');
+  }
+
+  const targetIdStr = String(targetUserId || '').trim();
+  const existing = (ticket.tagged_users || []).find((t) => String(t.user) === targetIdStr);
+  if (!existing) {
+    throw new Error('Tagged member not found on this ticket.');
+  }
+
+  ticket.tagged_users = (ticket.tagged_users || []).filter((t) => String(t.user) !== targetIdStr);
+  ticket.last_activity_at = new Date();
+  await ticket.save();
+
+  const userDoc = await User.findById(userId).lean();
+  const removedName = existing.name || 'Member';
+
+  await HelpTicketReply.create({
+    ticket: ticketId,
+    user: userId,
+    user_snapshot: {
+      name: userDoc?.name || user.name || 'User',
+      email: userDoc?.email || '',
+      department: userDoc?.department || '',
+    },
+    message: `Removed tagged collaborator: ${removedName}`,
+    reply_type: 'users_tagged',
+    metadata: { removed_user_id: targetIdStr, removed_user_name: removedName },
+  });
+
+  return toPlain(ticket);
+}
+
+/**
  * Acknowledges ticket by a tagged collaborator and moves to in_progress.
  */
 async function acknowledgeTicket(user, ticketId) {
@@ -831,10 +897,10 @@ async function resolveTicket(user, ticketId, payload = {}) {
   }
 
   const isCreator = String(ticket.created_by) === userId;
-  const elevatedRole = ['admin', 'super_admin'].includes(String(user.role || user.wp_role).toLowerCase());
+  const elevatedRole = isSuperAdmin(user);
 
   if (!isCreator && !elevatedRole) {
-    throw new Error('Only the creator of this help ticket has the authority to confirm resolution and close the ticket.');
+    throw new Error('Only the creator or an admin has the authority to confirm resolution and close the ticket.');
   }
 
   const userDoc = await User.findById(userId).lean();
@@ -888,10 +954,10 @@ async function reopenTicket(user, ticketId, payload = {}) {
   }
 
   const isCreator = String(ticket.created_by) === userId;
-  const elevatedRole = ['admin', 'super_admin'].includes(String(user.role || user.wp_role).toLowerCase());
+  const elevatedRole = isSuperAdmin(user);
 
   if (!isCreator && !elevatedRole) {
-    throw new Error('Only the creator of this help ticket can request revisions and reopen the ticket.');
+    throw new Error('Only the creator or an admin can request revisions and reopen the ticket.');
   }
 
   const reason = payload.reason ? payload.reason.trim() : 'Revisions requested by creator.';
@@ -1055,6 +1121,7 @@ module.exports = {
   markTicketAsRead,
   addReply,
   tagUsers,
+  removeTaggedUser,
   acknowledgeTicket,
   proposeSolution,
   resolveTicket,

@@ -54,15 +54,26 @@ export function SeniorRemarksPage() {
   const coordinatorRole = isWpCoordinator(sessionUser);
   const elevatedRole = adminRole || managerRole || coordinatorRole;
 
+  const isBlockedRedirect = searchParams.get("blocked") === "1";
+
   // View Mode
-  const [viewMode, setViewMode] = useState<ViewMode>("calendar");
+  const [viewMode, setViewMode] = useState<ViewMode>(
+    isBlockedRedirect ? "kanban" : "calendar"
+  );
 
   // Filters
+  const urlScope = searchParams.get("scope");
   const [scope, setScope] = useState<"mine" | "team" | "all">(
-    adminRole ? "all" : elevatedRole ? "team" : "mine"
+    urlScope === "mine" || urlScope === "team" || urlScope === "all"
+      ? urlScope
+      : adminRole
+      ? "all"
+      : elevatedRole
+      ? "team"
+      : "mine"
   );
-  const [typeFilter, setTypeFilter] = useState<string>("all");
-  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [typeFilter, setTypeFilter] = useState<string>(searchParams.get("type") || "all");
+  const [statusFilter, setStatusFilter] = useState<string>(searchParams.get("status") || "all");
   const [priorityFilter, setPriorityFilter] = useState<string>("all");
   const [selectedExecutive, setSelectedExecutive] = useState<string>("all");
   const [selectedSenior, setSelectedSenior] = useState<string>("all");
@@ -223,22 +234,52 @@ export function SeniorRemarksPage() {
     return map;
   }, [displayItems]);
 
-  // Kanban Columns
+  // Kanban Columns (2-column workflow: Objections awaiting mandatory reply vs Replied / No Reply Needed)
   const pendingItems = useMemo(
-    () => displayItems.filter((i) => i.status === "pending_response"),
+    () => displayItems.filter((i) => i.remark_type === "objection" && i.status === "pending_response"),
     [displayItems]
   );
   const respondedItems = useMemo(
-    () => displayItems.filter((i) => i.status === "responded"),
-    [displayItems]
-  );
-  const resolvedItems = useMemo(
-    () => displayItems.filter((i) => i.status === "resolved"),
+    () =>
+      displayItems.filter(
+        (i) => i.remark_type !== "objection" || i.status === "responded" || i.status === "resolved"
+      ),
     [displayItems]
   );
 
   return (
     <div className="space-y-6">
+      {/* Enforced Objection Reply Banner (when redirected from Plan Creation) */}
+      {isBlockedRedirect && (
+        pendingItems.length > 0 ? (
+          <div className="rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 text-xs text-rose-700 dark:text-rose-300">
+              <AlertTriangle className="h-4 w-4 text-rose-500 shrink-0 mt-0.5" />
+              <div>
+                <p className="font-bold">Work Plan Creation Blocked — Mandatory Objection Reply Required</p>
+                <p className="mt-0.5 opacity-90">
+                  You have {pendingItems.length} pending senior objection(s). Click an objection below and submit your reply to unlock creating a new work plan.
+                </p>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <div className="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+              <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
+              <span>All pending objections have been replied to. You can now create your work plan.</span>
+            </div>
+            <Link
+              href="/dashboard/plans/new"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-700 transition shrink-0"
+            >
+              <span>Create Work Plan</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          </div>
+        )
+      )}
+
       {/* Page Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
@@ -348,7 +389,7 @@ export function SeniorRemarksPage() {
             {stats.objection_count}
           </div>
           <div className="text-[10px] text-rose-600/80 dark:text-rose-400/80 mt-0.5">
-            {stats.objection_count === 0 ? "All objections resolved" : "Requires clarification"}
+            {stats.objection_count === 0 ? "All objections replied" : "Mandatory reply required"}
           </div>
         </div>
 
@@ -364,23 +405,23 @@ export function SeniorRemarksPage() {
             {stats.pending_response_count}
           </div>
           <div className="text-[10px] text-amber-600/80 dark:text-amber-400/80 mt-0.5">
-            Pending junior response
+            Objections awaiting reply
           </div>
         </div>
 
-        {/* ✅ Resolved */}
+        {/* ✅ Replied / Completed */}
         <div className="rounded-2xl border border-border bg-card p-4 shadow-xs">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-semibold text-muted">✅ Resolved</span>
+            <span className="text-xs font-semibold text-muted">✅ Replied / Completed</span>
             <CheckCircle2 className="h-4 w-4 text-emerald-500" />
           </div>
           <div className="mt-2 text-2xl font-black text-foreground">
-            {stats.resolved_count}
+            {stats.responded_count}
           </div>
           <div className="text-[10px] text-muted mt-0.5">
             {stats.total > 0
-              ? `${Math.round((stats.resolved_count / stats.total) * 100)}% resolution rate`
-              : "0% resolution rate"}
+              ? `${Math.round((stats.responded_count / stats.total) * 100)}% completed`
+              : "0% completed"}
           </div>
         </div>
       </div>
@@ -499,10 +540,9 @@ export function SeniorRemarksPage() {
               onChange={(e) => setStatusFilter(e.target.value)}
               className="w-full rounded-xl border border-border bg-surface-muted px-3 py-2 text-xs font-medium text-foreground outline-none focus:border-primary"
             >
-              <option value="all">Status: All Lifecycle</option>
-              <option value="pending_response">⏳ Pending Response</option>
-              <option value="responded">💬 Responded / In Review</option>
-              <option value="resolved">✅ Resolved / Closed</option>
+              <option value="all">Status: All</option>
+              <option value="pending_response">⏳ Pending Reply (Objections)</option>
+              <option value="responded">✅ Replied / No Reply Needed</option>
             </select>
           </div>
 
@@ -709,14 +749,14 @@ export function SeniorRemarksPage() {
       {/* 2. KANBAN BOARD VIEW */}
       {/* ========================================================================= */}
       {viewMode === "kanban" && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {/* Column 1: Pending Response */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {/* Column 1: Pending Reply (Objections) */}
           <div className="rounded-2xl border border-amber-500/30 bg-card p-4 space-y-3">
             <div className="flex items-center justify-between border-b border-border pb-2.5">
               <div className="flex items-center gap-2">
                 <Clock className="h-4 w-4 text-amber-500" />
                 <h3 className="text-xs font-bold text-foreground">
-                  1. Awaiting Junior Reply
+                  1. Reply Required (Objections)
                 </h3>
               </div>
               <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-xs font-bold text-amber-600">
@@ -727,7 +767,7 @@ export function SeniorRemarksPage() {
             <div className="space-y-2.5 max-h-[70vh] overflow-y-auto pr-1">
               {pendingItems.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-border p-6 text-center text-xs text-muted">
-                  No directives awaiting junior response.
+                  No objections awaiting reply.
                 </div>
               ) : (
                 pendingItems.map((item) => (
@@ -741,16 +781,16 @@ export function SeniorRemarksPage() {
             </div>
           </div>
 
-          {/* Column 2: Responded / In Review */}
-          <div className="rounded-2xl border border-sky-500/30 bg-card p-4 space-y-3">
+          {/* Column 2: Replied / No Reply Needed */}
+          <div className="rounded-2xl border border-emerald-500/30 bg-card p-4 space-y-3">
             <div className="flex items-center justify-between border-b border-border pb-2.5">
               <div className="flex items-center gap-2">
-                <MessageSquare className="h-4 w-4 text-sky-500" />
+                <CheckCircle2 className="h-4 w-4 text-emerald-500" />
                 <h3 className="text-xs font-bold text-foreground">
-                  2. Responded / In Review
+                  2. Replied / No Reply Needed
                 </h3>
               </div>
-              <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-xs font-bold text-sky-600">
+              <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-bold text-emerald-600">
                 {respondedItems.length}
               </span>
             </div>
@@ -758,41 +798,10 @@ export function SeniorRemarksPage() {
             <div className="space-y-2.5 max-h-[70vh] overflow-y-auto pr-1">
               {respondedItems.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-border p-6 text-center text-xs text-muted">
-                  No items under review.
+                  No replied or informational remarks yet.
                 </div>
               ) : (
                 respondedItems.map((item) => (
-                  <DirectiveKanbanCard
-                    key={item.id}
-                    item={item}
-                    onClick={() => setSelectedThreadItem(item)}
-                  />
-                ))
-              )}
-            </div>
-          </div>
-
-          {/* Column 3: Resolved & Closed */}
-          <div className="rounded-2xl border border-emerald-500/30 bg-card p-4 space-y-3">
-            <div className="flex items-center justify-between border-b border-border pb-2.5">
-              <div className="flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                <h3 className="text-xs font-bold text-foreground">
-                  3. Resolved &amp; Closed
-                </h3>
-              </div>
-              <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-xs font-bold text-emerald-600">
-                {resolvedItems.length}
-              </span>
-            </div>
-
-            <div className="space-y-2.5 max-h-[70vh] overflow-y-auto pr-1">
-              {resolvedItems.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-border p-6 text-center text-xs text-muted">
-                  No resolved directives yet.
-                </div>
-              ) : (
-                resolvedItems.map((item) => (
                   <DirectiveKanbanCard
                     key={item.id}
                     item={item}
@@ -865,18 +874,18 @@ export function SeniorRemarksPage() {
 
                       <span
                         className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold border ${
-                          item.status === "resolved"
+                          item.remark_type !== "objection"
+                            ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20"
+                            : item.status === "responded" || item.status === "resolved"
                             ? "bg-emerald-500/15 text-emerald-600 border-emerald-500/30"
-                            : item.status === "responded"
-                            ? "bg-sky-500/15 text-sky-600 border-sky-500/30"
-                            : "bg-amber-500/15 text-amber-600 border-amber-500/30"
+                            : "bg-rose-500/15 text-rose-600 border-rose-500/30"
                         }`}
                       >
-                        {item.status === "resolved"
-                          ? "✅ Resolved"
-                          : item.status === "responded"
-                          ? "💬 Responded"
-                          : "⏳ Awaiting Reply"}
+                        {item.remark_type !== "objection"
+                          ? "✓ No Reply Needed"
+                          : item.status === "responded" || item.status === "resolved"
+                          ? "✅ Replied"
+                          : "⏳ Reply Required"}
                       </span>
                     </div>
 
@@ -1082,18 +1091,18 @@ export function SeniorRemarksPage() {
                         <td className="px-4 py-3 whitespace-nowrap">
                           <span
                             className={`rounded-full px-2.5 py-1 text-[11px] font-bold border ${
-                              item.status === "resolved"
+                              item.remark_type !== "objection"
+                                ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20"
+                                : item.status === "responded" || item.status === "resolved"
                                 ? "bg-emerald-500/15 text-emerald-600 border-emerald-500/30"
-                                : item.status === "responded"
-                                ? "bg-sky-500/15 text-sky-600 border-sky-500/30"
-                                : "bg-amber-500/15 text-amber-600 border-amber-500/30"
+                                : "bg-rose-500/15 text-rose-600 border-rose-500/30"
                             }`}
                           >
-                            {item.status === "resolved"
-                              ? "✅ Resolved"
-                              : item.status === "responded"
-                              ? "💬 Responded"
-                              : "⏳ Awaiting Reply"}
+                            {item.remark_type !== "objection"
+                              ? "✓ No Reply Needed"
+                              : item.status === "responded" || item.status === "resolved"
+                              ? "✅ Replied"
+                              : "⏳ Reply Required"}
                           </span>
                         </td>
 

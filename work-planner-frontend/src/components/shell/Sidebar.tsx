@@ -25,6 +25,7 @@ import {
 import type { UserSession } from "@/types/workPlanner";
 import { isWpAdmin, isWpManager, isWpCoordinator, isWpElevated, readSessionFromStorage } from "@/utils/authStorage";
 import { useGetHelpDeskStatsQuery } from "@/store/api/helpDeskApiSlice";
+import { useGetSeniorRemarksFeedQuery } from "@/store/api/workPlannerApiSlice";
 
 export function Sidebar({
   mobileNavOpen,
@@ -65,6 +66,12 @@ export function Sidebar({
   });
   const pendingHelpDeskCount = (helpDeskStats?.tagged_to_me_open || 0) + (helpDeskStats?.solution_proposed_waiting_me || 0);
 
+  const { data: pendingObjectionsFeed } = useGetSeniorRemarksFeedQuery(
+    { scope: "mine", remark_type: "objection", status: "pending_response" },
+    { pollingInterval: 45000, skip: !activeUser }
+  );
+  const pendingObjectionsCount = pendingObjectionsFeed?.items?.length ?? 0;
+
   const companyLogoUrl = companyInfo?.logo_url || process.env.NEXT_PUBLIC_COMPANY_LOGO_URL || "";
   const companyTitle = companyInfo?.trade_name || companyInfo?.legal_name || process.env.NEXT_PUBLIC_COMPANY_NAME || "Portal";
 
@@ -72,19 +79,24 @@ export function Sidebar({
   const isProjectsActive = pathname.startsWith("/dashboard/projects");
   const isNotesActive = pathname.startsWith("/dashboard/notes");
   const isHelpDeskActive = pathname.startsWith("/dashboard/help-desk");
-  const isPlansActive = pathname === "/dashboard/plans";
-  const isTeamPlansActive = pathname.startsWith("/dashboard/plans/team") || pathname.startsWith("/dashboard/team-plans");
-  const isTasksVisitsActive = pathname === "/dashboard/tasks-visits";
-  const isTeamTasksVisitsActive = pathname.startsWith("/dashboard/tasks-visits/team") || pathname.startsWith("/dashboard/team-tasks-visits");
+  const isPlansActive =
+    (pathname.startsWith("/dashboard/plans") && !pathname.startsWith("/dashboard/plans/calendar")) ||
+    pathname.startsWith("/dashboard/team-plans");
+  const isTasksVisitsActive =
+    pathname.startsWith("/dashboard/tasks-visits") ||
+    pathname.startsWith("/dashboard/team-tasks-visits");
   const isCalendarActive = pathname.startsWith("/dashboard/plans/calendar");
   const isSeniorRemarksActive = pathname.startsWith("/dashboard/senior-remarks");
   const isExpensesActive = pathname.startsWith("/dashboard/expenses");
   const isAnalyticsActive = pathname.startsWith("/dashboard/analytics");
   const isAssignedUsersActive = pathname.startsWith("/dashboard/assigned-users");
   const isMyTeamActive = pathname.startsWith("/dashboard/my-team");
-  const isAssignedTeamsActive = pathname.startsWith("/dashboard/assigned-teams");
+  const isOrganisationActive =
+    pathname.startsWith("/dashboard/organisation") ||
+    pathname.startsWith("/dashboard/assigned-teams") ||
+    pathname.startsWith("/dashboard/settings") ||
+    pathname.startsWith("/dashboard/assigned-users");
   const isTeamManagerActive = pathname.startsWith("/dashboard/team-manager");
-  const isSettingsActive = pathname.startsWith("/dashboard/settings");
 
   return (
     <>
@@ -198,116 +210,35 @@ export function Sidebar({
             {!desktopCollapsed && <span>My Notes &amp; Scratchpad</span>}
           </Link>
 
-          {/* Plans & Tasks Navigation */}
-          {elevatedRole ? (
-            <>
-              {/* My Plans */}
-              <Link
-                href="/dashboard/plans"
-                onClick={() => setMobileNavOpen(false)}
-                className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
-                  isPlansActive
-                    ? "bg-primary/15 border border-primary/30 text-primary font-bold shadow-xs"
-                    : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
-                }`}
-                title="My Plans"
-              >
-                <FileText className={`h-4 w-4 shrink-0 ${isPlansActive ? "text-primary" : ""}`} />
-                {!desktopCollapsed && <span>My Plans</span>}
-              </Link>
+          {/* Plans (Unified for all roles) */}
+          <Link
+            href="/dashboard/plans"
+            onClick={() => setMobileNavOpen(false)}
+            className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
+              isPlansActive
+                ? "bg-primary/15 border border-primary/30 text-primary font-bold shadow-xs"
+                : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
+            }`}
+            title="Plans"
+          >
+            <FileText className={`h-4 w-4 shrink-0 ${isPlansActive ? "text-primary" : ""}`} />
+            {!desktopCollapsed && <span>Plans</span>}
+          </Link>
 
-              {/* Team Plans */}
-              <Link
-                href="/dashboard/plans/team"
-                onClick={() => setMobileNavOpen(false)}
-                className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
-                  isTeamPlansActive
-                    ? "bg-primary/15 border border-primary/30 text-primary font-bold shadow-xs"
-                    : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
-                }`}
-                title="Team Plans"
-              >
-                <Users className={`h-4 w-4 shrink-0 ${isTeamPlansActive ? "text-primary" : ""}`} />
-                {!desktopCollapsed && (
-                  <div className="flex items-center justify-between flex-1 min-w-0">
-                    <span className="truncate">Team Plans</span>
-                    <span className="ml-1 text-[8px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-primary/20 text-primary border border-primary/30 shrink-0">
-                      Team
-                    </span>
-                  </div>
-                )}
-              </Link>
-
-              {/* My Tasks & Visits */}
-              <Link
-                href="/dashboard/tasks-visits"
-                onClick={() => setMobileNavOpen(false)}
-                className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
-                  isTasksVisitsActive
-                    ? "bg-primary/15 border border-primary/30 text-primary font-bold shadow-xs"
-                    : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
-                }`}
-                title="My Tasks & Visits"
-              >
-                <CheckSquare className={`h-4 w-4 shrink-0 ${isTasksVisitsActive ? "text-primary" : ""}`} />
-                {!desktopCollapsed && <span>My Tasks &amp; Visits</span>}
-              </Link>
-
-              {/* Team Tasks & Visits */}
-              <Link
-                href="/dashboard/tasks-visits/team"
-                onClick={() => setMobileNavOpen(false)}
-                className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
-                  isTeamTasksVisitsActive
-                    ? "bg-primary/15 border border-primary/30 text-primary font-bold shadow-xs"
-                    : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
-                }`}
-                title="Team Tasks & Visits"
-              >
-                <ClipboardList className={`h-4 w-4 shrink-0 ${isTeamTasksVisitsActive ? "text-primary" : ""}`} />
-                {!desktopCollapsed && (
-                  <div className="flex items-center justify-between flex-1 min-w-0">
-                    <span className="truncate">Team Tasks &amp; Visits</span>
-                    <span className="ml-1 text-[8px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-primary/20 text-primary border border-primary/30 shrink-0">
-                      Team
-                    </span>
-                  </div>
-                )}
-              </Link>
-            </>
-          ) : (
-            <>
-              {/* Work Plans */}
-              <Link
-                href="/dashboard/plans"
-                onClick={() => setMobileNavOpen(false)}
-                className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
-                  isPlansActive
-                    ? "bg-primary/15 border border-primary/30 text-primary font-bold shadow-xs"
-                    : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
-                }`}
-                title="Work Plans"
-              >
-                <FileText className={`h-4 w-4 shrink-0 ${isPlansActive ? "text-primary" : ""}`} />
-                {!desktopCollapsed && <span>Work Plans</span>}
-              </Link>
-
-              {/* Tasks & Visits */}
-              <Link
-                href="/dashboard/tasks-visits"
-                onClick={() => setMobileNavOpen(false)}
-                className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
-                  isTasksVisitsActive
-                    ? "bg-primary/15 border border-primary/30 text-primary font-bold shadow-xs"
-                    : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
-                }`}
-                title="Tasks & Field Visits"
-              >
-                <CheckSquare className={`h-4 w-4 shrink-0 ${isTasksVisitsActive ? "text-primary" : ""}`} />
-                {!desktopCollapsed && <span>Tasks &amp; Visits</span>}
-              </Link>
-            </>
-          )}
+          {/* Tasks & Visits (Unified for all roles) */}
+          <Link
+            href="/dashboard/tasks-visits"
+            onClick={() => setMobileNavOpen(false)}
+            className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
+              isTasksVisitsActive
+                ? "bg-primary/15 border border-primary/30 text-primary font-bold shadow-xs"
+                : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
+            }`}
+            title="Tasks & Visits"
+          >
+            <CheckSquare className={`h-4 w-4 shrink-0 ${isTasksVisitsActive ? "text-primary" : ""}`} />
+            {!desktopCollapsed && <span>Tasks &amp; Visits</span>}
+          </Link>
 
           {/* Calendar View */}
           <Link
@@ -328,20 +259,33 @@ export function Sidebar({
           <Link
             href="/dashboard/senior-remarks"
             onClick={() => setMobileNavOpen(false)}
-            className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
+            className={`relative w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
               isSeniorRemarksActive
                 ? "bg-primary/15 border border-primary/30 text-primary font-bold shadow-xs"
                 : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
             }`}
             title="Directives, Objections & Follow-ups"
           >
-            <ShieldCheck className={`h-4 w-4 shrink-0 ${isSeniorRemarksActive ? "text-primary" : ""}`} />
+            <div className="relative shrink-0">
+              <ShieldCheck className={`h-4 w-4 ${isSeniorRemarksActive ? "text-primary" : ""}`} />
+              {desktopCollapsed && pendingObjectionsCount > 0 && (
+                <span className="absolute -right-1.5 -top-1.5 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-rose-500 px-1 text-[8px] font-black text-white">
+                  {pendingObjectionsCount}
+                </span>
+              )}
+            </div>
             {!desktopCollapsed && (
               <div className="flex items-center justify-between flex-1 min-w-0">
                 <span className="truncate">Directives &amp; Objections</span>
-                <span className="ml-1 text-[8px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-primary/20 text-primary border border-primary/30 shrink-0">
-                  Track
-                </span>
+                {pendingObjectionsCount > 0 ? (
+                  <span className="ml-1 text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-rose-500 text-white shrink-0 animate-pulse">
+                    {pendingObjectionsCount}
+                  </span>
+                ) : (
+                  <span className="ml-1 text-[8px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-primary/20 text-primary border border-primary/30 shrink-0">
+                    Track
+                  </span>
+                )}
               </div>
             )}
           </Link>
@@ -411,7 +355,7 @@ export function Sidebar({
             {!desktopCollapsed && <span>My Passbook</span>}
           </Link>
 
-          {/* My Team (Manager / Coordinator) */}
+          {/* Team (Manager / Coordinator) */}
           {(managerRole || coordinatorRole) && (
             <Link
               href="/dashboard/my-team"
@@ -421,12 +365,12 @@ export function Sidebar({
                   ? "bg-primary/15 border border-primary/30 text-primary font-bold shadow-xs"
                   : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
               }`}
-              title="My Team"
+              title="Team"
             >
-              <Users className={`h-4 w-4 shrink-0 ${isMyTeamActive ? "text-primary" : ""}`} />
+              <Users className={`h-4 w-4 shrink-0 ${isMyTeamActive || isAssignedUsersActive ? "text-primary" : ""}`} />
               {!desktopCollapsed && (
                 <div className="flex items-center justify-between flex-1 min-w-0">
-                  <span className="truncate">My Team</span>
+                  <span className="truncate">Team</span>
                   <span className="ml-1 text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-primary/20 text-primary shrink-0">
                     {coordinatorRole ? "Coordinator" : "Manager"}
                   </span>
@@ -435,23 +379,23 @@ export function Sidebar({
             </Link>
           )}
 
-          {/* Assigned Teams + Team Manager (Admin) */}
+          {/* Organisation (Admin: merged Assigned Teams + Portal Settings) */}
           {adminRole && (
             <>
               <Link
-                href="/dashboard/assigned-teams"
+                href="/dashboard/organisation"
                 onClick={() => setMobileNavOpen(false)}
                 className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
-                  isAssignedTeamsActive
+                  isOrganisationActive
                     ? "bg-primary/15 border border-primary/30 text-primary font-bold shadow-xs"
                     : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
                 }`}
-                title="Assigned Teams"
+                title="Organisation"
               >
-                <Users className={`h-4 w-4 shrink-0 ${isAssignedTeamsActive ? "text-primary" : ""}`} />
+                <Users className={`h-4 w-4 shrink-0 ${isOrganisationActive ? "text-primary" : ""}`} />
                 {!desktopCollapsed && (
                   <div className="flex items-center justify-between flex-1 min-w-0">
-                    <span className="truncate">Assigned Teams</span>
+                    <span className="truncate">Organisation</span>
                     <span className="ml-1 text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-primary/20 text-primary shrink-0">
                       Admin
                     </span>
@@ -472,26 +416,6 @@ export function Sidebar({
                 {!desktopCollapsed && (
                   <div className="flex items-center justify-between flex-1 min-w-0">
                     <span className="truncate">Team Manager</span>
-                    <span className="ml-1 text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-primary/20 text-primary shrink-0">
-                      Admin
-                    </span>
-                  </div>
-                )}
-              </Link>
-              <Link
-                href="/dashboard/settings"
-                onClick={() => setMobileNavOpen(false)}
-                className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
-                  isSettingsActive
-                    ? "bg-primary/15 border border-primary/30 text-primary font-bold shadow-xs"
-                    : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
-                }`}
-                title="Portal Settings"
-              >
-                <Settings className={`h-4 w-4 shrink-0 ${isSettingsActive ? "text-primary" : ""}`} />
-                {!desktopCollapsed && (
-                  <div className="flex items-center justify-between flex-1 min-w-0">
-                    <span className="truncate">Portal Settings</span>
                     <span className="ml-1 text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-primary/20 text-primary shrink-0">
                       Admin
                     </span>

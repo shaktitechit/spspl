@@ -48,6 +48,7 @@ export type WorkPlanExpenseTravelSubCategory =
   | "Bus"
   | "Bike Ride"
   | "Private Bike"
+  | "Private Car"
   | "Train"
   | "Parking";
 
@@ -75,6 +76,7 @@ export const WORK_PLAN_TRAVEL_SUB_CATEGORIES: WorkPlanExpenseTravelSubCategory[]
   "Bus",
   "Bike Ride",
   "Private Bike",
+  "Private Car",
   "Train",
   "Parking",
 ];
@@ -688,6 +690,7 @@ export type WorkPlanRecord = {
   expense_approved_total?: number;
   visit_expense_totals?: Record<string, number>;
   day_end?: WorkPlanDayEnd;
+  is_late_submission?: boolean;
   createdAt?: string;
   updatedAt?: string;
 };
@@ -703,6 +706,7 @@ export type WorkPlanDayEndAttachment = {
 
 export type WorkPlanDayEnd = {
   completed_at?: string;
+  is_late_day_end?: boolean;
   from_email?: string;
   to_email?: string;
   cc_emails?: string[];

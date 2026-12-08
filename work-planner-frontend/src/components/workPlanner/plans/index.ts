@@ -3,7 +3,6 @@ export * from "./TeamPlansPage";
 export * from "./UserSpecificDetailsPage";
 export * from "./WorkPlanDetailPage";
 export * from "./WorkPlanFormPage";
-export * from "./WorkPlanCalendarPage";
 export * from "./WorkPlanAnalyticsPage";
 export * from "./WorkPlanCreateMailModal";
 export * from "./RejectWorkPlanModal";

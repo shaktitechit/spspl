@@ -64,9 +64,12 @@ async function getEffectiveSettings() {
       eveningDayEndReminderTime: '20:00',
       blockNextDayPlanIfDayEndPending: true,
       blockPlanningIfSeniorObjectionsUnresolved: true,
-      fuelRateTwoWheelerPerKm: 4.5,
-      expenseSubmissionWindowDays: 7,
+      fuelRateTwoWheelerPerKm: 3.5,
+      fuelRateFourWheelerPerKm: 6.0,
+      dailyOutstationAllowanceLimit: 600,
+      expenseSubmissionWindowDays: 3,
       receiptRequiredThresholdAmount: 200,
+      twoLevelApprovalRequired: false,
       blockExpenseWithoutApprovedPlan: false,
     };
   }
@@ -164,9 +167,71 @@ async function resetSettings(user) {
   return _cachedSettings;
 }
 
+const mongoose = require('mongoose');
+
+const POLICY_OVERRIDE_KEYS = [
+  'planSubmissionCutoffTime',
+  'maxAdvancePlanningDays',
+  'allowBackdatedPlans',
+  'maxAllowedBackdatedDays',
+  'morningPlanningReminderTime',
+  'defaultPlanType',
+  'dayEndCutoffTime',
+  'eveningDayEndReminderTime',
+  'blockNextDayPlanIfDayEndPending',
+  'directiveEscalationHours',
+  'blockPlanningIfSeniorObjectionsUnresolved',
+  'dailyOutstationAllowanceLimit',
+  'fuelRateTwoWheelerPerKm',
+  'fuelRateFourWheelerPerKm',
+  'receiptRequiredThresholdAmount',
+  'expenseSubmissionWindowDays',
+  'twoLevelApprovalRequired',
+  'mandatoryGpsCheckIn',
+  'geofenceToleranceMeters',
+  'mandatoryVisitPhoto',
+  'minVisitDurationMinutes',
+  'allowOfflineVisitLogging',
+];
+
+/**
+ * Resolves effective governance policies for a specific user by overlaying
+ * any per-user overrides on top of the organisation-wide portal settings.
+ */
+async function getEffectiveSettingsForUser(targetUserId) {
+  const baseSettings = await getEffectiveSettings();
+  if (!targetUserId) return baseSettings;
+
+  try {
+    const uid = new mongoose.Types.ObjectId(String(targetUserId));
+    const { UserWorkPlannerSettings } = getModels();
+    const userSettings = await UserWorkPlannerSettings.findOne({ user: uid })
+      .select('use_custom_policies policy_overrides')
+      .lean();
+
+    if (!userSettings || !userSettings.use_custom_policies || !userSettings.policy_overrides) {
+      return baseSettings;
+    }
+
+    const merged = { ...baseSettings };
+    const overrides = userSettings.policy_overrides;
+    for (const key of POLICY_OVERRIDE_KEYS) {
+      if (overrides[key] !== undefined && overrides[key] !== null) {
+        merged[key] = overrides[key];
+      }
+    }
+    return merged;
+  } catch (err) {
+    logger.warn(`[PortalSettings] Failed to resolve user policy overrides for ${targetUserId}: ${err.message}`);
+    return baseSettings;
+  }
+}
+
 module.exports = {
+  POLICY_OVERRIDE_KEYS,
   getSettings,
   getEffectiveSettings,
+  getEffectiveSettingsForUser,
   updateSettings,
   resetSettings,
 };
