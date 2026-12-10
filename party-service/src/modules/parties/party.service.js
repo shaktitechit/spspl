@@ -8,7 +8,7 @@ const { toPlain } = require('../../utils/mongoJson');
 const { ApiError } = require('../../utils/ApiError');
 const { softDeleteActiveById, restoreSoftDeletedById, listDeletedLean } = require('../../utils/mongoSoftDelete');
 const activityService = require('../activity/activity.service');
-const { PARTY_TYPES } = require('./party.validation');
+const { PARTY_TYPES, normalizeAssignedUsers } = require('./party.validation');
 const { resolvePartyGeoFields } = require('./partyGeo.resolve');
 const {
   assertZoneExists,
@@ -47,7 +47,63 @@ const PATCHABLE_KEYS = Object.freeze([
   'sra',
   'sra_from_date',
   'sra_to_date',
+  'assigned_users',
 ]);
+
+const ASSIGNED_USER_SELECT = 'name email department is_active';
+
+async function resolveAssignedUsers(rawUsers) {
+  const ids = normalizeAssignedUsers(rawUsers);
+  if (ids.length === 0) return [];
+  const { User } = getModels();
+  const found = await User.find({ _id: { $in: ids } }).select('_id').lean();
+  const foundSet = new Set(found.map((u) => String(u._id)));
+  const missing = ids.filter((id) => !foundSet.has(id));
+  if (missing.length > 0) {
+    throw new ApiError(400, `Invalid or unknown assigned_users: ${missing.join(', ')}`);
+  }
+  return ids;
+}
+
+async function resolveSheetAssignedUsers(rawVal) {
+  if (rawVal == null) return [];
+  const tokens = Array.isArray(rawVal)
+    ? rawVal.map((v) => (v && typeof v === 'object' ? String(v._id || v.id || v.email || v.name || '').trim() : String(v || '').trim())).filter(Boolean)
+    : String(rawVal)
+        .split(/[;,]/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+  if (tokens.length === 0) return [];
+
+  const { User } = getModels();
+  const objectIds = tokens.filter((t) => mongoose.Types.ObjectId.isValid(t));
+  const emails = tokens.filter((t) => t.includes('@')).map((t) => t.toLowerCase());
+  const names = tokens.filter((t) => !mongoose.Types.ObjectId.isValid(t) && !t.includes('@'));
+
+  const orClauses = [];
+  if (objectIds.length > 0) orClauses.push({ _id: { $in: objectIds } });
+  if (emails.length > 0) orClauses.push({ email: { $in: emails } });
+  if (names.length > 0) {
+    orClauses.push(
+      ...names.map((n) => ({
+        name: new RegExp(`^${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i'),
+      }))
+    );
+  }
+  if (orClauses.length === 0) return [];
+
+  const users = await User.find({ $or: orClauses }).select('_id').lean();
+  const seen = new Set();
+  const out = [];
+  for (const u of users) {
+    const id = String(u._id);
+    if (!seen.has(id)) {
+      seen.add(id);
+      out.push(id);
+    }
+  }
+  return out;
+}
 
 function parseDateOrNull(v) {
   if (v == null || v === '') return null;
@@ -302,6 +358,26 @@ async function list(query = {}) {
     andClauses.push({ category_id: new mongoose.Types.ObjectId(query.category_id) });
   }
 
+  const rawAssignedUser = query.assigned_user ?? query.assigned_users;
+  if (rawAssignedUser != null && String(rawAssignedUser).trim() !== '' && rawAssignedUser !== 'all') {
+    const rawStr = String(rawAssignedUser).trim();
+    if (rawStr === 'unassigned') {
+      andClauses.push({
+        $or: [{ assigned_users: { $exists: false } }, { assigned_users: { $size: 0 } }],
+      });
+    } else {
+      const parts = Array.isArray(rawAssignedUser)
+        ? rawAssignedUser.map((s) => String(s).trim()).filter(Boolean)
+        : rawStr.split(',').map((s) => s.trim()).filter(Boolean);
+      const validIds = parts
+        .filter((id) => mongoose.Types.ObjectId.isValid(id))
+        .map((id) => new mongoose.Types.ObjectId(id));
+      if (validIds.length > 0) {
+        andClauses.push({ assigned_users: { $in: validIds } });
+      }
+    }
+  }
+
   if (andClauses.length > 0) {
     if (mongoFilter.$and) {
       mongoFilter.$and.push(...andClauses);
@@ -333,6 +409,7 @@ async function list(query = {}) {
     const [total, rows] = await Promise.all([
       Party.countDocuments(mongoFilter),
       Party.find(mongoFilter)
+        .populate('assigned_users', ASSIGNED_USER_SELECT)
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit)
@@ -350,13 +427,19 @@ async function list(query = {}) {
     };
   }
 
-  const rows = await Party.find(mongoFilter).sort({ createdAt: -1 }).lean();
+  const rows = await Party.find(mongoFilter)
+    .populate('assigned_users', ASSIGNED_USER_SELECT)
+    .sort({ createdAt: -1 })
+    .lean();
   const hydrated = await hydratePartyZoneIdsFromMembership(rows);
   return hydrated.map(toPlain);
 }
 
 async function get(id) {
-  const row = await getModels().Party.findById(id).lean();
+  const row = await getModels()
+    .Party.findById(id)
+    .populate('assigned_users', ASSIGNED_USER_SELECT)
+    .lean();
   if (!row) throw new ApiError(404, nf);
   if (!row.zone_id) {
     const inferred = await inferZoneIdForParty(id);
@@ -416,6 +499,8 @@ async function create(body, user) {
   const gst = body.gst_no != null ? String(body.gst_no).trim().toUpperCase() : '';
   const contacts = sanitizeContacts(body.contacts);
   const primary = primaryContactFields(contacts);
+  const assignedUsers =
+    body.assigned_users !== undefined ? await resolveAssignedUsers(body.assigned_users) : [];
   const payload = {
     party_type: body.party_type && PARTY_TYPES.has(body.party_type) ? body.party_type : 'customer',
     party_name: String(body.party_name).trim(),
@@ -461,10 +546,12 @@ async function create(body, user) {
     sra: Boolean(body.sra),
     sra_from_date: parseDateOrNull(body.sra_from_date),
     sra_to_date: parseDateOrNull(body.sra_to_date),
+    assigned_users: assignedUsers,
     created_by: user._id,
   };
 
   const doc = await getModels().Party.create(payload);
+  await doc.populate('assigned_users', ASSIGNED_USER_SELECT);
   const plain = toPlain(doc.toObject());
   if (body.zone_id) {
     await syncPartyZoneMembership(plain._id, body.zone_id);
@@ -524,14 +611,20 @@ async function update(id, patch, user) {
     await applyPartyCategoryField(patch);
   }
 
+  if (Object.prototype.hasOwnProperty.call(patch, 'assigned_users')) {
+    patch.assigned_users = await resolveAssignedUsers(patch.assigned_users);
+  }
+
   const sanitized = sanitizePatch(patch);
   if (Object.keys(sanitized).length === 0) {
     throw new ApiError(400, 'No valid fields to patch');
   }
 
   const zoneChanged = Object.prototype.hasOwnProperty.call(sanitized, 'zone_id');
+  const assignedUsersChanged = Object.prototype.hasOwnProperty.call(sanitized, 'assigned_users');
   doc.set(sanitized);
   await doc.save();
+  await doc.populate('assigned_users', ASSIGNED_USER_SELECT);
 
   if (zoneChanged) {
     await syncPartyZoneMembership(id, sanitized.zone_id || null);
@@ -542,7 +635,9 @@ async function update(id, patch, user) {
     entity_type: 'party',
     entity_id: id,
     action: 'updated',
-    message: 'Party updated',
+    message: assignedUsersChanged
+      ? `Party updated (${(sanitized.assigned_users || []).length} assigned user(s))`
+      : 'Party updated',
   });
   return toPlain(doc.toObject());
 }
@@ -600,7 +695,9 @@ async function bulkCreate(items, user) {
 
     const contacts = sanitizeContacts(itemBody.contacts);
     const primary = primaryContactFields(contacts);
-    const payload = {
+    const assignedUsers =
+    body.assigned_users !== undefined ? await resolveAssignedUsers(body.assigned_users) : [];
+  const payload = {
       party_type: type,
       party_name: name,
       contact_person:
@@ -766,6 +863,10 @@ async function syncFromGoogleSheet(row) {
     payload.category_name = String(catNameRaw).trim();
   }
   if (row.payment_terms) payload.payment_terms = String(row.payment_terms).trim();
+  const rawSheetAssignedUsers = row.assigned_users ?? row.assigned_user ?? row.portal_users;
+  if (rawSheetAssignedUsers !== undefined) {
+    payload.assigned_users = await resolveSheetAssignedUsers(rawSheetAssignedUsers);
+  }
 
   const billingPatch = {};
   if (row.country) billingPatch.country = String(row.country).trim();
@@ -813,6 +914,7 @@ async function syncFromGoogleSheet(row) {
       doc.set(k, v);
     }
     await doc.save();
+    await doc.populate('assigned_users', ASSIGNED_USER_SELECT);
     const plain = toPlain(doc.toObject());
     if (
       Object.prototype.hasOwnProperty.call(payload, 'zone_id') ||
@@ -828,11 +930,44 @@ async function syncFromGoogleSheet(row) {
   if (persistPayload.party_type === undefined) persistPayload.party_type = 'customer';
 
   const newDoc = await Party.create(persistPayload);
+  await newDoc.populate('assigned_users', ASSIGNED_USER_SELECT);
   const plain = toPlain(newDoc.toObject());
   if (payload.zone_id) {
     await syncPartyZoneMembership(plain._id, payload.zone_id);
   }
   return plain;
+}
+
+async function bulkAssignUsers({ partyIds, assigned_users = [], mode = 'replace' }, user) {
+  const { Party } = getModels();
+  const userIds = await resolveAssignedUsers(assigned_users);
+  const objectUserIds = userIds.map((id) => new mongoose.Types.ObjectId(id));
+  const targetIds = partyIds.map((id) => new mongoose.Types.ObjectId(String(id).trim()));
+
+  let updateOp;
+  if (mode === 'add') {
+    updateOp = { $addToSet: { assigned_users: { $each: objectUserIds } } };
+  } else if (mode === 'remove') {
+    updateOp = { $pull: { assigned_users: { $in: objectUserIds } } };
+  } else {
+    updateOp = { $set: { assigned_users: objectUserIds } };
+  }
+
+  const res = await Party.updateMany({ _id: { $in: targetIds }, deletedAt: null }, updateOp);
+
+  await activityService.create({
+    actor: user._id,
+    entity_type: 'party',
+    action: 'bulk_assigned_users',
+    message: `Bulk ${mode} ${userIds.length} user(s) across ${res.modifiedCount || 0} party record(s)`,
+  });
+
+  return {
+    matchedCount: res.matchedCount || 0,
+    modifiedCount: res.modifiedCount || 0,
+    mode,
+    assigned_users: userIds,
+  };
 }
 
 module.exports = {
@@ -845,6 +980,7 @@ module.exports = {
   restore,
   bulkCreate,
   bulkDelete,
+  bulkAssignUsers,
   syncFromGoogleSheet,
 };
 

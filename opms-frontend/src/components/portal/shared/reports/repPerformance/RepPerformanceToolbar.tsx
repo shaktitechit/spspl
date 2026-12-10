@@ -15,12 +15,14 @@ import type {
   ProjectionMode,
   ProjectionDataType,
   ProjectionGstMode,
+  SalesAttributionMode,
   GridDensity,
   MonthColumn,
   ReportDateFilterPreset,
 } from "../types/projectionsAchievements.types";
 import { MultiMonthSelector } from "../components/MultiMonthSelector";
 import { PerformanceDateFilter } from "../components/PerformanceDateFilter";
+import { SalesAttributionSwitch } from "../components/SalesAttributionSwitch";
 
 interface RepPerformanceToolbarProps {
   searchTerm: string;
@@ -40,6 +42,8 @@ interface RepPerformanceToolbarProps {
   projectionMode: ProjectionMode;
   dataType: ProjectionDataType;
   gstMode: ProjectionGstMode;
+  attributionMode: SalesAttributionMode;
+  onAttributionModeChange: (mode: SalesAttributionMode) => void;
   onGoToProjections?: () => void;
   density: GridDensity;
   onDensityChange: (d: GridDensity) => void;
@@ -69,6 +73,8 @@ export function RepPerformanceToolbar({
   projectionMode,
   dataType,
   gstMode,
+  attributionMode,
+  onAttributionModeChange,
   onGoToProjections,
   density,
   onDensityChange,
@@ -128,6 +134,12 @@ export function RepPerformanceToolbar({
               className="h-8 w-full rounded-lg border border-border bg-surface-muted/60 pl-8 pr-3 text-xs text-slate-900 placeholder:text-muted focus:border-primary focus:bg-card focus:outline-none focus:ring-1 focus:ring-primary dark:text-slate-100"
             />
           </div>
+
+          {/* Sales Person Attribution Switch: Order Sales Person vs Party Assigned Users */}
+          <SalesAttributionSwitch
+            value={attributionMode}
+            onChange={onAttributionModeChange}
+          />
         </div>
 
         {/* Right side controls */}

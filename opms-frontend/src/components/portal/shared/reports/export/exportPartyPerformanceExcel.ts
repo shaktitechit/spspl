@@ -6,6 +6,7 @@ import type {
   ProjectionMode,
   ProjectionDataType,
   ProjectionGstMode,
+  SalesAttributionMode,
 } from "../types/projectionsAchievements.types";
 import {
   formatSelectedMonthsSummary,
@@ -38,6 +39,7 @@ export interface ExportPartyPerformanceParams {
   selectedMonths: readonly string[];
   selectedCity?: string;
   selectedRep?: string;
+  attributionMode?: SalesAttributionMode;
   dateFilterLabel?: string;
 }
 
@@ -52,6 +54,7 @@ export async function buildPartyPerformanceWorkbook({
   selectedMonths,
   selectedCity,
   selectedRep,
+  attributionMode = "order_rep",
   dateFilterLabel,
 }: ExportPartyPerformanceParams): Promise<ExcelJS.Workbook> {
   const workbook = await createWorkbook();
@@ -95,10 +98,15 @@ export async function buildPartyPerformanceWorkbook({
   // Rows 1 & 2: Title Banner
   const dataTypeLabel = dataType === "billed" ? "Billed" : "Approved";
   const gstLabel = gstMode === "without_gst" ? "Without GST" : "With GST";
+  const attributionLabel =
+    attributionMode === "party_assigned"
+      ? "Party Assigned Users (Equal Split)"
+      : "Order Sales Person";
   const filterParts = [
     `Metric: ${modeLabel}`,
     `Data Type: ${dataTypeLabel}`,
     isValue ? `GST: ${gstLabel}` : null,
+    `Attribution: ${attributionLabel}`,
     dateFilterLabel || null,
     `PG Breakdown: ${monthsSummary.label}`,
     selectedCity && selectedCity !== "all" ? `City: ${selectedCity}` : null,

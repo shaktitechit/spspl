@@ -114,6 +114,7 @@ function registerModels() {
         state_id: { type: mongoose.Schema.Types.ObjectId, ref: 'PartyState', index: true },
         district_id: { type: mongoose.Schema.Types.ObjectId, ref: 'PartyDistrict', index: true },
         city_id: { type: mongoose.Schema.Types.ObjectId, ref: 'PartyCity', index: true },
+        assigned_users: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User', index: true }],
         is_active: { type: Boolean, default: true },
         deletedAt: { type: Date, default: null, index: true },
       },

@@ -5,6 +5,7 @@ import type {
   ProjectionMode,
   ProjectionDataType,
   ProjectionGstMode,
+  SalesAttributionMode,
 } from "../types/projectionsAchievements.types";
 import {
   formatSelectedMonthsSummary,
@@ -36,6 +37,7 @@ export interface ExportRepPerformanceParams {
   dataType?: ProjectionDataType;
   gstMode?: ProjectionGstMode;
   selectedMonths: readonly string[];
+  attributionMode?: SalesAttributionMode;
   dateFilterLabel?: string;
 }
 
@@ -48,6 +50,7 @@ export async function buildRepPerformanceWorkbook({
   dataType = "approved",
   gstMode = "with_gst",
   selectedMonths,
+  attributionMode = "order_rep",
   dateFilterLabel,
 }: ExportRepPerformanceParams): Promise<ExcelJS.Workbook> {
   const workbook = await createWorkbook();
@@ -89,6 +92,10 @@ export async function buildRepPerformanceWorkbook({
   // Rows 1 & 2: Title Banner
   const dataTypeLabel = dataType === "billed" ? "Billed" : "Approved";
   const gstLabel = gstMode === "without_gst" ? "Without GST" : "With GST";
+  const attributionLabel =
+    attributionMode === "party_assigned"
+      ? "Party Assigned Users (Equal Split)"
+      : "Order Sales Person";
   applyTitleBanner(
     ws,
     totalCols,
@@ -97,6 +104,7 @@ export async function buildRepPerformanceWorkbook({
       `Metric: ${modeLabel}`,
       `Data Type: ${dataTypeLabel}`,
       isValue ? `GST: ${gstLabel}` : null,
+      `Attribution: ${attributionLabel}`,
       dateFilterLabel || null,
       `PG Breakdown: ${monthsSummary.label}`,
       `Representatives: ${rows.length}`,

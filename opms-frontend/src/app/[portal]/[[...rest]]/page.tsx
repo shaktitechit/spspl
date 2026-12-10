@@ -32,13 +32,25 @@ import {
   SalesAnalyticsPage,
 } from "@/components/portal";
 
-const ProjectionsAchievementsPage = dynamic(
-  () => import("@/components/portal/shared/reports/ProjectionsAchievementsPage"),
+const ProjectionsPage = dynamic(
+  () => import("@/components/portal/shared/reports/ProjectionsPage"),
   {
     ssr: false,
     loading: () => (
       <div className="flex min-h-[320px] items-center justify-center rounded-xl border border-border bg-card text-sm text-muted">
-        Loading Projections &amp; Achievements report...
+        Loading Projections...
+      </div>
+    ),
+  },
+);
+
+const AchievementsPage = dynamic(
+  () => import("@/components/portal/shared/reports/AchievementsPage"),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex min-h-[320px] items-center justify-center rounded-xl border border-border bg-card text-sm text-muted">
+        Loading Achievements...
       </div>
     ),
   },
@@ -265,9 +277,20 @@ export default function PortalCatchAllPage() {
       portal === "account" ||
       portal === "super_admin")
   ) {
-    if (restArr.length === 1 || restArr[1] === "projections-achievements") {
+    if (restArr.length === 1 || restArr[1] === "projections") {
       return (
-        <ProjectionsAchievementsPage
+        <ProjectionsPage
+          portalHome={`/${portal}`}
+          role={portal}
+        />
+      );
+    }
+    if (
+      restArr[1] === "achievements" ||
+      restArr[1] === "projections-achievements"
+    ) {
+      return (
+        <AchievementsPage
           portalHome={`/${portal}`}
           role={portal}
         />

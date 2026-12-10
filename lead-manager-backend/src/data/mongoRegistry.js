@@ -35,6 +35,7 @@ function registerModels() {
         party_type: { type: String, trim: true },
         city: { type: String, trim: true },
         state: { type: String, trim: true },
+        assigned_users: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User', index: true }],
         deletedAt: { type: Date, default: null, index: true },
       },
       { timestamps: true, strict: false }

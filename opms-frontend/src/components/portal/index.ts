@@ -88,7 +88,8 @@ export { default as SalesPersonOrderAnalytics } from "./shared/dashboard/SalesPe
 export { default as SalesPersonAnalyticsDetailPage } from "./shared/dashboard/SalesPersonAnalyticsDetailPage";
 export { default as ProductGroupOrderAnalytics } from "./shared/dashboard/ProductGroupOrderAnalytics";
 export { default as ProductGroupAnalyticsDetailPage } from "./shared/dashboard/ProductGroupAnalyticsDetailPage";
-export { default as ProjectionsAchievementsPage } from "./shared/reports/ProjectionsAchievementsPage";
+export { default as ProjectionsPage } from "./shared/reports/ProjectionsPage";
+export { default as AchievementsPage } from "./shared/reports/AchievementsPage";
 export { default as PortalOverviewShell } from "./shared/shell/PortalOverviewShell";
 export { usePortalDashboardKpi } from "./shared/hooks/usePortalDashboardKpi";
 export { pickOrders } from "./shared/lib/pickOrders";

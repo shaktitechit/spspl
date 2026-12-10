@@ -47,12 +47,14 @@ export const SALES_ANALYTICS_NAV_CHILDREN: readonly PortalNavChild[] = [
   { label: "Sales Person Analytics", segment: "sales-persons", icon: "UserRound" },
 ];
 
-export const REPORTS_NAV_CHILDREN: readonly PortalNavChild[] = [
-  {
-    label: "Projections & Achievements",
-    segment: "projections-achievements",
-    icon: "TrendingUp",
-  },
+export const PROJECTIONS_NAV_CHILDREN: readonly PortalNavChild[] = [
+  { label: "Party Projections", query: "sheet=party", icon: "Building2" },
+  { label: "Sales Rep Projections", query: "sheet=rep", icon: "UserRound" },
+];
+
+export const ACHIEVEMENTS_NAV_CHILDREN: readonly PortalNavChild[] = [
+  { label: "Party Achievements", query: "sheet=party", icon: "Building2" },
+  { label: "Sales Rep Achievements", query: "sheet=rep", icon: "UserRound" },
 ];
 
 export const PORTAL_NAV: Record<PortalKey, readonly PortalNavLeaf[]> = {
@@ -65,10 +67,16 @@ export const PORTAL_NAV: Record<PortalKey, readonly PortalNavLeaf[]> = {
       children: SALES_ANALYTICS_NAV_CHILDREN,
     },
     {
-      segments: ["reports"],
-      label: "Reports",
-      icon: "FileBarChart",
-      children: REPORTS_NAV_CHILDREN,
+      segments: ["reports", "projections"],
+      label: "Projections",
+      icon: "TrendingUp",
+      children: PROJECTIONS_NAV_CHILDREN,
+    },
+    {
+      segments: ["reports", "achievements"],
+      label: "Achievements",
+      icon: "BadgeCheck",
+      children: ACHIEVEMENTS_NAV_CHILDREN,
     },
     {
       segments: ["orders"],
@@ -128,10 +136,16 @@ export const PORTAL_NAV: Record<PortalKey, readonly PortalNavLeaf[]> = {
       children: SALES_ANALYTICS_NAV_CHILDREN,
     },
     {
-      segments: ["reports"],
-      label: "Reports",
-      icon: "FileBarChart",
-      children: REPORTS_NAV_CHILDREN,
+      segments: ["reports", "projections"],
+      label: "Projections",
+      icon: "TrendingUp",
+      children: PROJECTIONS_NAV_CHILDREN,
+    },
+    {
+      segments: ["reports", "achievements"],
+      label: "Achievements",
+      icon: "BadgeCheck",
+      children: ACHIEVEMENTS_NAV_CHILDREN,
     },
     {
       segments: ["orders"],
@@ -180,10 +194,16 @@ export const PORTAL_NAV: Record<PortalKey, readonly PortalNavLeaf[]> = {
       children: SALES_ANALYTICS_NAV_CHILDREN,
     },
     {
-      segments: ["reports"],
-      label: "Reports",
-      icon: "FileBarChart",
-      children: REPORTS_NAV_CHILDREN,
+      segments: ["reports", "projections"],
+      label: "Projections",
+      icon: "TrendingUp",
+      children: PROJECTIONS_NAV_CHILDREN,
+    },
+    {
+      segments: ["reports", "achievements"],
+      label: "Achievements",
+      icon: "BadgeCheck",
+      children: ACHIEVEMENTS_NAV_CHILDREN,
     },
     {
       segments: ["orders"],
@@ -242,10 +262,16 @@ export const PORTAL_NAV: Record<PortalKey, readonly PortalNavLeaf[]> = {
       children: SALES_ANALYTICS_NAV_CHILDREN,
     },
     {
-      segments: ["reports"],
-      label: "Reports",
-      icon: "FileBarChart",
-      children: REPORTS_NAV_CHILDREN,
+      segments: ["reports", "projections"],
+      label: "Projections",
+      icon: "TrendingUp",
+      children: PROJECTIONS_NAV_CHILDREN,
+    },
+    {
+      segments: ["reports", "achievements"],
+      label: "Achievements",
+      icon: "BadgeCheck",
+      children: ACHIEVEMENTS_NAV_CHILDREN,
     },
     {
       segments: ["orders"],
@@ -295,10 +321,16 @@ export const PORTAL_NAV: Record<PortalKey, readonly PortalNavLeaf[]> = {
       children: SALES_ANALYTICS_NAV_CHILDREN,
     },
     {
-      segments: ["reports"],
-      label: "Reports",
-      icon: "FileBarChart",
-      children: REPORTS_NAV_CHILDREN,
+      segments: ["reports", "projections"],
+      label: "Projections",
+      icon: "TrendingUp",
+      children: PROJECTIONS_NAV_CHILDREN,
+    },
+    {
+      segments: ["reports", "achievements"],
+      label: "Achievements",
+      icon: "BadgeCheck",
+      children: ACHIEVEMENTS_NAV_CHILDREN,
     },
     {
       segments: ["orders"],
@@ -384,6 +416,8 @@ export function resolvePortalPageTitle(
   }
 
   if (pathSegs[0] === "reports") {
+    if (pathSegs[1] === "projections") return "Projections";
+    if (pathSegs[1] === "achievements") return "Achievements";
     if (pathSegs[1] === "projections-achievements") return "Projections & Achievements";
     return "Reports";
   }

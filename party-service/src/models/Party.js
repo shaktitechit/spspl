@@ -83,6 +83,7 @@ const partySchema = new mongoose.Schema(
     sra: { type: Boolean, default: false },
     sra_from_date: { type: Date, default: null },
     sra_to_date: { type: Date, default: null },
+    assigned_users: [{ type: mongoose.Schema.Types.ObjectId, ref: "User", index: true }],
     created_by: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
     deletedAt: { type: Date, default: null, index: true },
   },
@@ -92,5 +93,6 @@ const partySchema = new mongoose.Schema(
 partySchema.index({ party_name: 1 });
 partySchema.index({ gst_no: 1 }, { sparse: true });
 partySchema.index({ is_featured: 1, is_active: 1 });
+partySchema.index({ assigned_users: 1, deletedAt: 1 });
 
 export default mongoose.models.Party || mongoose.model("Party", partySchema);

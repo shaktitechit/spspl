@@ -1,6 +1,15 @@
 import { medicaApi } from "../baseApi";
 import { unwrapEnvelope, type ApiEnvelope } from "../unwrap";
 
+export type PartyAssignedUser = {
+  _id?: string;
+  id?: string;
+  name?: string;
+  email?: string;
+  department?: string;
+  is_active?: boolean;
+};
+
 export type PartyShippingAddress = {
   _id?: string;
   id?: string;
@@ -44,6 +53,7 @@ export type PartyWriteBody = {
   sra?: boolean;
   sra_from_date?: string | null;
   sra_to_date?: string | null;
+  assigned_users?: string[];
   [key: string]: unknown;
 };
 
@@ -51,6 +61,7 @@ export type PartyListParams = {
   search?: string;
   type?: string;
   status?: string;
+  assigned_user?: string;
   /** Filter featured parties: `"true"` | `"false"` | `"all"` */
   is_featured?: string;
   paginate?: string;
@@ -137,6 +148,18 @@ export const partiesApi = medicaApi.injectEndpoints({
       transformResponse: (raw: ApiEnvelope<unknown>) => unwrapEnvelope(raw),
       invalidatesTags: ["Parties"],
     }),
+    bulkAssignPartyUsers: build.mutation<
+      unknown,
+      { partyIds: string[]; assigned_users: string[]; mode?: "replace" | "add" | "remove" }
+    >({
+      query: (body) => ({
+        url: "parties/bulk-assign",
+        method: "POST",
+        body,
+      }),
+      transformResponse: (raw: ApiEnvelope<unknown>) => unwrapEnvelope(raw),
+      invalidatesTags: ["Parties"],
+    }),
   }),
 });
 
@@ -153,4 +176,5 @@ export const {
   useRestorePartyMutation,
   useBulkCreatePartyMutation,
   useBulkDeletePartiesMutation,
+  useBulkAssignPartyUsersMutation,
 } = partiesApi;

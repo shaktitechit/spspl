@@ -88,6 +88,11 @@ import { PartyContactsDisplay } from "../components/PartyContactsDisplay";
 import { PartyDetailModal } from "../modals/PartyDetailModal";
 import { usePartyZonesCatalog } from "@/components/portal/shared/parties/components/usePartyZonesCatalog";
 import { usePartyCategoriesCatalog } from "@/components/portal/shared/parties/components/usePartyCategoriesCatalog";
+import {
+  PartyAssignedUsersField,
+  extractAssignedUserIds,
+  normalizePortalUsers,
+} from "@/components/portal/shared/parties/components/PartyAssignedUsersField";
 import { contactsFromParty } from "@/lib/partyContacts";
 import { toast } from "@/lib/toast";
 import { mutationSuccessCopy, mutationRejectedMessage } from "@/lib/mutationMessages";
@@ -288,9 +293,19 @@ export default function PartyDetailPage({ id, portalHome }: PartyDetailPageProps
   );
 
   const [patchParty, { isLoading: isPatchingParty }] = usePatchPartyMutation();
+  const [isEditingAssignedUsers, setIsEditingAssignedUsers] = useState(false);
+  const [draftAssignedUsers, setDraftAssignedUsers] = useState<string[]>([]);
+  const allUsersQ = useListUsersQuery(undefined);
+  const allUsersById = useMemo(() => {
+    const map = new Map<string, { _id: string; name: string; email: string; department: string }>();
+    for (const u of normalizePortalUsers(allUsersQ.data)) {
+      map.set(u._id, u);
+    }
+    return map;
+  }, [allUsersQ.data]);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
-  const [editModalTab, setEditModalTab] = useState<"details" | "contacts" | "address">("details");
-  const [activeTab, setActiveTab] = useState<"profile" | "contacts" | "addresses" | "products" | "orders">("profile");
+  const [editModalTab, setEditModalTab] = useState<"details" | "contacts" | "address" | "users">("details");
+  const [activeTab, setActiveTab] = useState<"profile" | "contacts" | "addresses" | "users" | "products" | "orders">("profile");
 
   const { data: rawAllPartyOrders } = useListOrdersQuery({ party: id });
   const allPartyOrders = useMemo(() => pickOrders(rawAllPartyOrders) as any[], [rawAllPartyOrders]);
@@ -466,7 +481,7 @@ export default function PartyDetailPage({ id, portalHome }: PartyDetailPageProps
   const sAddr = p.shipping_address || {};
   const partyContacts = contactsFromParty(p);
 
-  const openEditModal = (tab: "details" | "contacts" | "address" = "details") => {
+  const openEditModal = (tab: "details" | "contacts" | "address" | "users" = "details") => {
     setEditModalTab(tab);
     setIsEditModalOpen(true);
   };
@@ -574,6 +589,17 @@ export default function PartyDetailPage({ id, portalHome }: PartyDetailPageProps
           }`}
         >
           <MapPin className="h-4 w-4" /> Addresses ({totalAddressCount})
+        </button>
+        <button
+          type="button"
+          onClick={() => setActiveTab("users")}
+          className={`border-b-2 px-6 py-3.5 text-sm font-semibold transition -mb-px flex items-center gap-2 ${
+            activeTab === "users"
+              ? "border-blue-600 text-blue-600 dark:border-blue-500 dark:text-blue-500"
+              : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+          }`}
+        >
+          <UserCheck className="h-4 w-4" /> Assigned Users ({extractAssignedUserIds(p.assigned_users).length})
         </button>
         <button
           type="button"
@@ -837,6 +863,141 @@ export default function PartyDetailPage({ id, portalHome }: PartyDetailPageProps
               </button>
             </div>
             <PartyContactsDisplay party={p} />
+          </div>
+        )}
+
+        {activeTab === "users" && (
+          <div className="rounded-xl border border-slate-200/90 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-slate-900 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 dark:border-white/5 pb-3">
+              <div>
+                <h3 className="text-md font-bold text-slate-900 dark:text-slate-50 flex items-center gap-2">
+                  <UserCheck className="h-5 w-5 text-blue-500" />
+                  Assigned Portal Users
+                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600 dark:bg-white/5 dark:text-slate-400">
+                    {extractAssignedUserIds(p.assigned_users).length}
+                  </span>
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  Portal users assigned to manage or own this party.
+                </p>
+              </div>
+
+              {!isEditingAssignedUsers ? (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDraftAssignedUsers(extractAssignedUserIds(p.assigned_users));
+                      setIsEditingAssignedUsers(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-3 py-1.5 text-xs font-semibold text-blue-600 transition hover:bg-blue-50 dark:border-blue-500/30 dark:bg-slate-900 dark:text-blue-400 dark:hover:bg-blue-500/10 cursor-pointer"
+                  >
+                    <Edit className="h-3.5 w-3.5" />
+                    <span>Manage Users</span>
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={isPatchingParty}
+                    onClick={() => setIsEditingAssignedUsers(false)}
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-white/10 dark:bg-slate-800 dark:text-slate-200 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isPatchingParty}
+                    onClick={async () => {
+                      try {
+                        await patchParty({
+                          id,
+                          patch: { assigned_users: draftAssignedUsers },
+                        }).unwrap();
+                        toast.success("Assigned portal users updated.");
+                        setIsEditingAssignedUsers(false);
+                      } catch (err) {
+                        toast.error(mutationRejectedMessage(err));
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    <span>{isPatchingParty ? "Saving..." : "Save Users"}</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {isEditingAssignedUsers ? (
+              <PartyAssignedUsersField
+                value={draftAssignedUsers}
+                onChange={setDraftAssignedUsers}
+                disabled={isPatchingParty}
+                label=""
+              />
+            ) : (
+              (() => {
+                const rawAssigned = Array.isArray(p.assigned_users) ? p.assigned_users : [];
+                if (rawAssigned.length === 0) {
+                  return (
+                    <div className="rounded-lg border border-dashed border-slate-200 p-6 text-center dark:border-white/10">
+                      <p className="text-sm text-slate-500 dark:text-slate-400">
+                        No portal users assigned to this party yet.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDraftAssignedUsers([]);
+                          setIsEditingAssignedUsers(true);
+                        }}
+                        className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-700 cursor-pointer"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Assign Portal Users
+                      </button>
+                    </div>
+                  );
+                }
+                return (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                    {rawAssigned.map((item: any) => {
+                      const uid = typeof item === "string" ? item : String(item?._id ?? item?.id ?? "");
+                      const fallback = allUsersById.get(uid);
+                      const name = (typeof item === "object" && item?.name) || fallback?.name || uid;
+                      const email = (typeof item === "object" && item?.email) || fallback?.email || "";
+                      const dept = (typeof item === "object" && item?.department) || fallback?.department || "";
+                      return (
+                        <div
+                          key={uid}
+                          className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3 text-xs dark:border-white/10 dark:bg-slate-800/60"
+                        >
+                          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-blue-100 text-sm font-bold text-blue-700 dark:bg-blue-500/20 dark:text-blue-300">
+                            {String(name).charAt(0).toUpperCase()}
+                          </div>
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1.5 font-semibold text-slate-900 dark:text-slate-100">
+                              <span className="truncate">{name}</span>
+                              {dept ? (
+                                <span className="shrink-0 rounded bg-slate-200/80 px-1.5 py-0.5 text-[10px] font-medium uppercase text-slate-600 dark:bg-white/10 dark:text-slate-300">
+                                  {dept}
+                                </span>
+                              ) : null}
+                            </div>
+                            {email ? (
+                              <div className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                                {email}
+                              </div>
+                            ) : null}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()
+            )}
           </div>
         )}
 

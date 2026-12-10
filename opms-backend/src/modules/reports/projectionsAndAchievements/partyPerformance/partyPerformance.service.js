@@ -26,6 +26,10 @@ const {
   pruneMonthlyProductGroups,
 } = require('../shared/orderAchievement.util');
 const { getTrackedParties } = require('../partyProjection/partyProjection.service');
+const {
+  addOrderItemToRepData,
+  allocatePartyAssignedOrderShares,
+} = require('../shared/partyAssignedAttribution.service');
 
 function createZeroMetric(projectedQty = 0, projectedVal = 0) {
   return {
@@ -36,10 +40,41 @@ function createZeroMetric(projectedQty = 0, projectedVal = 0) {
   };
 }
 
+function createEmptyRepData(salesPersonId, salesPersonName, productGroups) {
+  const monthly = {};
+  const pgs = {};
+  const monthlyPgs = {};
+
+  FINANCIAL_MONTHS.forEach((m) => {
+    monthly[m.key] = createZeroMetric();
+    monthlyPgs[m.key] = {};
+    productGroups.forEach((pg) => {
+      monthlyPgs[m.key][pg.id] = createZeroMetric();
+    });
+  });
+
+  productGroups.forEach((pg) => {
+    pgs[pg.id] = createZeroMetric();
+  });
+
+  return {
+    salesPersonId,
+    salesPersonName,
+    monthly,
+    productGroups: pgs,
+    monthlyProductGroups: monthlyPgs,
+    totalQuantity: 0,
+    totalValue: 0,
+  };
+}
+
 /**
  * Aggregates actual commercial orders by Party, Sales Person, Month, and Product Group.
  * Only explicitly added parties (active PartyProjection docs) and explicitly added
  * Product Groups (ProjectionConfig.product_group_ids for scope 'party') are included.
+ * Supports `attribution_mode`:
+ *  - 'order_rep' (default): Sales person from order (`assigned_sales_user || created_by`)
+ *  - 'party_assigned': Sales persons from `Party.assigned_users`, with qty & value split equally
  */
 async function getPartyPerformanceReport(query = {}) {
   const { Order, Product } = getModels();
@@ -47,6 +82,9 @@ async function getPartyPerformanceReport(query = {}) {
     query.financial_year || query.financialYear
   );
   const activeMonthKey = query.active_month || query.activeMonth || 'all';
+  const rawAttributionMode = query.attribution_mode || query.attributionMode;
+  const attributionMode =
+    rawAttributionMode === 'party_assigned' ? 'party_assigned' : 'order_rep';
   const [productGroups, config, trackedParties] = await Promise.all([
     getTrackedProductGroups(financialYear, 'party'),
     getProjectionConfig(financialYear, 'party'),
@@ -66,9 +104,19 @@ async function getPartyPerformanceReport(query = {}) {
   } = resolveEffectiveDateRange(startDate, endDate, query);
 
   const partyIds = trackedParties.map((p) => p._id);
+  const trackedPartyById = new Map();
+  trackedParties.forEach((p) => {
+    trackedPartyById.set(p.partyId, p);
+  });
+
   const productToGroupMap = new Map();
   const productTypeMap = new Map();
   let orders = [];
+
+  const hasValidSalesPersonFilter =
+    query.sales_person_id &&
+    query.sales_person_id !== 'all' &&
+    mongoose.Types.ObjectId.isValid(String(query.sales_person_id));
 
   if (partyIds.length > 0 && !isEmptyRange) {
     const orderMatch = {
@@ -78,11 +126,7 @@ async function getPartyPerformanceReport(query = {}) {
       $and: [buildOrderDateFilter(dataType, effectiveStartDate, effectiveEndDate)],
     };
 
-    if (
-      query.sales_person_id &&
-      query.sales_person_id !== 'all' &&
-      mongoose.Types.ObjectId.isValid(String(query.sales_person_id))
-    ) {
+    if (attributionMode === 'order_rep' && hasValidSalesPersonFilter) {
       orderMatch.assigned_sales_user = query.sales_person_id;
     }
 
@@ -109,84 +153,96 @@ async function getPartyPerformanceReport(query = {}) {
   // Aggregate orders per party & sales person
   const partyOrdersMap = new Map();
 
-  orders.forEach((ord) => {
-    if (!shouldIncludeOrderForReport(ord, dataType)) return;
-    const eventDate = resolveOrderEventDate(ord, dataType);
-    if (!isDateWithinRange(eventDate, effectiveStartDate, effectiveEndDate)) return;
-
-    const pId = String(ord.party);
-    if (!partyOrdersMap.has(pId)) {
-      partyOrdersMap.set(pId, new Map());
-    }
-    const repMap = partyOrdersMap.get(pId);
-
-    const repObj = ord.assigned_sales_user || ord.created_by;
-    const repId = repObj ? String(repObj._id) : 'direct-sales';
-    const repName = repObj ? repObj.name : 'Direct / Office Sales';
-
-    if (!repMap.has(repName)) {
-      const monthly = {};
-      const pgs = {};
-      const monthlyPgs = {};
-
-      FINANCIAL_MONTHS.forEach((m) => {
-        monthly[m.key] = createZeroMetric();
-        monthlyPgs[m.key] = {};
-        productGroups.forEach((pg) => {
-          monthlyPgs[m.key][pg.id] = createZeroMetric();
-        });
+  if (attributionMode === 'party_assigned') {
+    const partyToUsersMap = new Map();
+    trackedParties.forEach((party) => {
+      const repMap = new Map();
+      const assignedUsers = party.assignedUsers || [];
+      assignedUsers.forEach((u) => {
+        repMap.set(u.id, createEmptyRepData(u.id, u.name, productGroups));
       });
-
-      productGroups.forEach((pg) => {
-        pgs[pg.id] = createZeroMetric();
+      partyOrdersMap.set(party.partyId, repMap);
+      partyToUsersMap.set(party.partyId, {
+        assignedUserIds: assignedUsers.map((u) => u.id),
+        assignedCount: assignedUsers.length,
       });
-
-      repMap.set(repName, {
-        salesPersonId: repId,
-        salesPersonName: repName,
-        monthly,
-        productGroups: pgs,
-        monthlyProductGroups: monthlyPgs,
-        totalQuantity: 0,
-        totalValue: 0,
-      });
-    }
-
-    const repData = repMap.get(repName);
-    const mKey = getMonthKeyFromDate(eventDate);
-    const orderItems = ord.order_items || [];
-
-    orderItems.forEach((item) => {
-      const { quantity: qty, value: val } = computeOrderLineAchievement(
-        item,
-        orderItems,
-        dataType,
-        gstMode,
-        productTypeMap
-      );
-      if (qty === 0 && val === 0) return;
-
-      const pgId = resolveMatchedProductGroupId(item, productGroups, productToGroupMap);
-
-      if (repData.monthly[mKey]) {
-        repData.monthly[mKey].quantity += qty;
-        repData.monthly[mKey].value += val;
-      }
-
-      if (pgId && repData.monthlyProductGroups[mKey] && repData.monthlyProductGroups[mKey][pgId]) {
-        repData.monthlyProductGroups[mKey][pgId].quantity += qty;
-        repData.monthlyProductGroups[mKey][pgId].value += val;
-      }
-
-      if (pgId && repData.productGroups[pgId]) {
-        repData.productGroups[pgId].quantity += qty;
-        repData.productGroups[pgId].value += val;
-      }
-
-      repData.totalQuantity += qty;
-      repData.totalValue += val;
     });
-  });
+
+    const eligibleOrders = orders.filter((ord) => {
+      if (!shouldIncludeOrderForReport(ord, dataType)) return false;
+      const eventDate = resolveOrderEventDate(ord, dataType);
+      return isDateWithinRange(eventDate, effectiveStartDate, effectiveEndDate);
+    });
+
+    allocatePartyAssignedOrderShares({
+      orders: eligibleOrders,
+      partyToUsersMap,
+      productGroups,
+      productToGroupMap,
+      productTypeMap,
+      dataType,
+      gstMode,
+      getMonthKeyFromDate,
+      resolveOrderDate: resolveOrderEventDate,
+      onShare: ({ partyId, userId, monthKey, productGroupId, quantity, value }) => {
+        const repData = partyOrdersMap.get(partyId)?.get(userId);
+        if (repData) {
+          addOrderItemToRepData(repData, monthKey, productGroupId, quantity, value);
+        }
+      },
+      onUnassignedPartyOrder: ({ partyId, monthKey, productGroupId, quantity, value }) => {
+        if (!partyOrdersMap.has(partyId)) {
+          partyOrdersMap.set(partyId, new Map());
+        }
+        const repMap = partyOrdersMap.get(partyId);
+        if (!repMap.has('unassigned')) {
+          repMap.set(
+            'unassigned',
+            createEmptyRepData('unassigned', 'No Assigned Users', productGroups)
+          );
+        }
+        addOrderItemToRepData(repMap.get('unassigned'), monthKey, productGroupId, quantity, value);
+      },
+    });
+  } else {
+    orders.forEach((ord) => {
+      if (!shouldIncludeOrderForReport(ord, dataType)) return;
+      const eventDate = resolveOrderEventDate(ord, dataType);
+      if (!isDateWithinRange(eventDate, effectiveStartDate, effectiveEndDate)) return;
+
+      const pId = String(ord.party);
+      if (!partyOrdersMap.has(pId)) {
+        partyOrdersMap.set(pId, new Map());
+      }
+      const repMap = partyOrdersMap.get(pId);
+      const mKey = getMonthKeyFromDate(eventDate);
+      const orderItems = ord.order_items || [];
+
+      const repObj = ord.assigned_sales_user || ord.created_by;
+      const repId = repObj ? String(repObj._id) : 'direct-sales';
+      const repName = repObj ? repObj.name : 'Direct / Office Sales';
+
+      if (!repMap.has(repName)) {
+        repMap.set(repName, createEmptyRepData(repId, repName, productGroups));
+      }
+
+      const repData = repMap.get(repName);
+
+      orderItems.forEach((item) => {
+        const { quantity: qty, value: val } = computeOrderLineAchievement(
+          item,
+          orderItems,
+          dataType,
+          gstMode,
+          productTypeMap
+        );
+        if (qty === 0 && val === 0) return;
+
+        const pgId = resolveMatchedProductGroupId(item, productGroups, productToGroupMap);
+        addOrderItemToRepData(repData, mKey, pgId, qty, val);
+      });
+    });
+  }
 
   // Format rows according to frontend PartyReportRow[]
   const rows = trackedParties.map((party) => {
@@ -198,30 +254,14 @@ async function getPartyPerformanceReport(query = {}) {
     if (repMap && repMap.size > 0) {
       salesPersons = Array.from(repMap.values());
     } else {
-      const monthly = {};
-      const pgs = {};
-      const monthlyPgs = {};
+      salesPersons.push(
+        createEmptyRepData('unassigned', 'Direct / Not Billed', productGroups)
+      );
+    }
 
-      FINANCIAL_MONTHS.forEach((m) => {
-        monthly[m.key] = createZeroMetric();
-        monthlyPgs[m.key] = {};
-        productGroups.forEach((pg) => {
-          monthlyPgs[m.key][pg.id] = createZeroMetric();
-        });
-      });
-      productGroups.forEach((pg) => {
-        pgs[pg.id] = createZeroMetric();
-      });
-
-      salesPersons.push({
-        salesPersonId: 'unassigned',
-        salesPersonName: 'Direct / Not Billed',
-        monthly,
-        productGroups: pgs,
-        monthlyProductGroups: monthlyPgs,
-        totalQuantity: 0,
-        totalValue: 0,
-      });
+    if (attributionMode === 'party_assigned' && hasValidSalesPersonFilter) {
+      const targetSpId = String(query.sales_person_id);
+      salesPersons = salesPersons.filter((sp) => sp.salesPersonId === targetSpId);
     }
 
     const partyTotalMonthly = {};
@@ -346,6 +386,7 @@ async function getPartyPerformanceReport(query = {}) {
     projectionMode,
     dataType,
     gstMode,
+    attributionMode,
     dateFilter: {
       dateFrom,
       dateTo,

@@ -9,6 +9,7 @@ import type {
   ProjectionMode,
   ProjectionDataType,
   ProjectionGstMode,
+  SalesAttributionMode,
   ReportDateFilterMeta,
 } from "@/components/portal/shared/reports/types/projectionsAchievements.types";
 import type {
@@ -26,6 +27,7 @@ export interface PartyPerformanceApiResponse {
   projectionMode: ProjectionMode;
   dataType: ProjectionDataType;
   gstMode: ProjectionGstMode;
+  attributionMode?: SalesAttributionMode;
   dateFilter?: ReportDateFilterMeta;
   activeMonthKey: string;
   months: MonthColumn[];
@@ -49,6 +51,7 @@ export interface RepPerformanceApiResponse {
   projectionMode: ProjectionMode;
   dataType: ProjectionDataType;
   gstMode: ProjectionGstMode;
+  attributionMode?: SalesAttributionMode;
   dateFilter?: ReportDateFilterMeta;
   activeMonthKey: string;
   months: MonthColumn[];
@@ -172,6 +175,7 @@ export const projectionsAchievementsApi = medicaApi.injectEndpoints({
         search?: string;
         dateFrom?: string;
         dateTo?: string;
+        attributionMode?: SalesAttributionMode;
       }
     >({
       query: (params) => ({
@@ -187,6 +191,7 @@ export const projectionsAchievementsApi = medicaApi.injectEndpoints({
           search: params.search || undefined,
           date_from: params.dateFrom || undefined,
           date_to: params.dateTo || undefined,
+          attribution_mode: params.attributionMode || undefined,
         },
       }),
       transformResponse: (raw: ApiEnvelope<PartyPerformanceApiResponse>) =>
@@ -386,6 +391,7 @@ export const projectionsAchievementsApi = medicaApi.injectEndpoints({
         activeMonth?: string;
         dateFrom?: string;
         dateTo?: string;
+        attributionMode?: SalesAttributionMode;
       }
     >({
       query: (params) => ({
@@ -396,6 +402,7 @@ export const projectionsAchievementsApi = medicaApi.injectEndpoints({
           active_month: params.activeMonth,
           date_from: params.dateFrom || undefined,
           date_to: params.dateTo || undefined,
+          attribution_mode: params.attributionMode || undefined,
         },
       }),
       transformResponse: (raw: ApiEnvelope<RepPerformanceApiResponse>) =>

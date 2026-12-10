@@ -600,6 +600,7 @@ function registerModels() {
       sra: { type: Boolean, default: false },
       sra_from_date: { type: Date, default: null },
       sra_to_date: { type: Date, default: null },
+      assigned_users: [{ type: mongoose.Schema.Types.ObjectId, ref: "User", index: true }],
       created_by: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
       deletedAt: { type: Date, default: null, index: true },
     },

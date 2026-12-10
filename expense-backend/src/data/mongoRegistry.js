@@ -72,6 +72,7 @@ function registerModels() {
         email: { type: String, lowercase: true, trim: true },
         gstin: { type: String, trim: true, uppercase: true },
         pan: { type: String, trim: true, uppercase: true },
+        assigned_users: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User', index: true }],
         is_active: { type: Boolean, default: true },
         deletedAt: { type: Date, default: null, index: true },
       },

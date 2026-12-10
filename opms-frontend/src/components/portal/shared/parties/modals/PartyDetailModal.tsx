@@ -25,6 +25,10 @@ import {
 import { PartyGeoFields } from "@/components/portal/shared/parties/components/PartyGeoFields";
 import { PartyZoneField } from "@/components/portal/shared/parties/components/PartyZoneField";
 import { PartyCategoryField } from "@/components/portal/shared/parties/components/PartyCategoryField";
+import {
+  PartyAssignedUsersField,
+  extractAssignedUserIds,
+} from "@/components/portal/shared/parties/components/PartyAssignedUsersField";
 import { resolvePortalPresentation } from "@/components/portal/shared/shell/portalPresentation";
 import { LargeModalPortal } from "@/components/portal/shared/ui/modals/LargeModalPortal";
 
@@ -36,7 +40,7 @@ export type PartyDetailModalProps = {
   /** When creating, load this party's fields into the form (new record on save). */
   duplicateFromId?: string | null;
   portalHome?: string;
-  initialTab?: "details" | "contacts" | "address";
+  initialTab?: "details" | "contacts" | "address" | "users";
   onSuccess?: (party: Record<string, unknown>) => void;
   onClose: () => void;
 };
@@ -109,6 +113,7 @@ type PartyState = {
   city_id: string;
   zone_id: string;
   category_id: string;
+  assigned_users: string[];
   payment_terms: string;
   is_active: boolean;
   is_featured: boolean;
@@ -150,6 +155,7 @@ const defaultPartyState = (): PartyState => ({
   city_id: "",
   zone_id: "",
   category_id: "",
+  assigned_users: [],
   payment_terms: "",
   is_active: true,
   is_featured: false,
@@ -211,6 +217,7 @@ function partyToFormState(p: Record<string, unknown>, opts?: { asCopy?: boolean 
     city_id: p.city_id != null ? String(p.city_id) : "",
     zone_id: p.zone_id != null ? String(p.zone_id) : "",
     category_id: p.category_id != null ? String(p.category_id) : "",
+    assigned_users: extractAssignedUserIds(p.assigned_users),
     payment_terms: stringField(p.payment_terms),
     is_active: p.is_active !== false,
     is_featured: p.is_featured === true,
@@ -285,7 +292,7 @@ export function PartyDetailModal({
 
   // Local Form state
   const [form, setForm] = useState<PartyState>(defaultPartyState());
-  const [activeTab, setActiveTab] = useState<"details" | "contacts" | "address">(initialTab);
+  const [activeTab, setActiveTab] = useState<"details" | "contacts" | "address" | "users">(initialTab);
   const filledContactCount = sanitizePartyContacts(form.contacts).length;
 
   const syncGeoToBilling = useCallback(
@@ -423,6 +430,13 @@ export function PartyDetailModal({
         }
         if (!valsEqual(form.category_id || null, pObj.category_id ? String(pObj.category_id) : null)) {
           patch.category_id = form.category_id || null;
+        }
+        const prevAssigned = extractAssignedUserIds(pObj.assigned_users);
+        const assignedChanged =
+          form.assigned_users.length !== prevAssigned.length ||
+          form.assigned_users.some((id, idx) => id !== prevAssigned[idx]);
+        if (assignedChanged) {
+          patch.assigned_users = form.assigned_users;
         }
         if (!valsEqual(form.payment_terms, pObj.payment_terms)) patch.payment_terms = form.payment_terms;
         if (form.is_active !== (pObj.is_active !== false)) patch.is_active = form.is_active;
@@ -576,12 +590,40 @@ export function PartyDetailModal({
             >
               Addresses
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("users")}
+              className={`border-b-2 px-4 py-2.5 text-sm font-semibold transition ${activeTab === "users"
+                ? "border-blue-600 text-blue-600 dark:border-blue-500 dark:text-blue-500"
+                : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                }`}
+            >
+              Assigned Users
+              {form.assigned_users.length > 0 ? (
+                <span className="ml-1 rounded-full bg-blue-50 px-1.5 py-0.5 text-2xs font-bold text-blue-700 dark:bg-blue-500/20 dark:text-blue-300">
+                  {form.assigned_users.length}
+                </span>
+              ) : null}
+            </button>
           </div>
 
           {/* Content */}
           <div className="flex-1 overflow-y-auto p-5 space-y-6 min-h-0">
             {isFetching && !create ? (
               <p className="text-sm text-slate-500 dark:text-slate-400">Loading profile data...</p>
+            ) : activeTab === "users" ? (
+              <div className="space-y-4">
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Assign one or more portal users to manage or own this party. You can filter parties by assigned user in the directory.
+                </p>
+                <PartyAssignedUsersField
+                  value={form.assigned_users}
+                  onChange={(assigned_users) => setForm((f) => ({ ...f, assigned_users }))}
+                  labelClass={labelClass}
+                  disabled={isSaving}
+                  enabled={show}
+                />
+              </div>
             ) : activeTab === "contacts" ? (
               <div className="space-y-4">
                 <p className="text-xs text-slate-500 dark:text-slate-400">

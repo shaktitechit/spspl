@@ -26,6 +26,7 @@ import {
   Upload,
   TableProperties,
   Copy,
+  Users,
 } from "lucide-react";
 
 import { primaryContactDisplay } from "@/lib/partyContacts";
@@ -33,6 +34,8 @@ import { usePartyCategoriesCatalog } from "@/components/portal/shared/parties/co
 import { canBulkUploadParties } from "@/lib/permissions";
 import { ConfirmDeletePartyModal } from "@/components/portal/shared/parties/modals/ConfirmDeletePartyModal";
 import { ConfirmBulkDeletePartiesModal } from "@/components/portal/shared/parties/modals/ConfirmBulkDeletePartiesModal";
+import { BulkAssignPartyUsersModal } from "@/components/portal/shared/parties/modals/BulkAssignPartyUsersModal";
+import { normalizePortalUsers } from "@/components/portal/shared/parties/components/PartyAssignedUsersField";
 import { PartyDetailModal } from "@/components/portal/shared/parties/modals/PartyDetailModal";
 import { PortalBusyOverlay } from "@/components/portal/shared/shell/PortalBusyOverlay";
 import { BulkUploadPartiesModal } from "@/components/portal/shared/parties/modals/BulkUploadPartiesModal";
@@ -46,6 +49,7 @@ import {
   useDeletePartyMutation,
   useListPartiesQuery,
   useBulkDeletePartiesMutation,
+  useListUsersQuery,
 } from "@/store/api";
 import { useAppSelector } from "@/store/hooks";
 import { OrderListPaginationBar } from "@/components/portal/shared/orders/list/OrderListPaginationBar";
@@ -118,6 +122,9 @@ type PartyRow = {
   sra_from_date?: string;
   sra_to_date?: string;
   shipping_addresses?: any[];
+  assigned_users?: Array<
+    string | { _id?: string; id?: string; name?: string; email?: string; department?: string }
+  >;
 };
 
 function rowKey(row: unknown): string {
@@ -231,6 +238,7 @@ export default function ListPartiesPage({ portalHome }: ListPartiesPageProps) {
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("all");
   const [categoryFilter, setCategoryFilter] = useState("all");
+  const [assignedUserFilter, setAssignedUserFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("active");
 
   const [currentPage, setCurrentPage] = useState(1);
@@ -246,6 +254,13 @@ export default function ListPartiesPage({ portalHome }: ListPartiesPageProps) {
   }, [search]);
 
   const { categories, resolver: categoryResolver } = usePartyCategoriesCatalog(true, "all");
+  const { data: usersRaw } = useListUsersQuery(undefined);
+  const portalUsers = useMemo(() => normalizePortalUsers(usersRaw), [usersRaw]);
+  const userNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const u of portalUsers) map.set(u._id, u.name);
+    return map;
+  }, [portalUsers]);
 
   const { data, isLoading, isFetching, isError, refetch } = useListPartiesQuery({
     paginate: "true",
@@ -254,6 +269,7 @@ export default function ListPartiesPage({ portalHome }: ListPartiesPageProps) {
     search: debouncedSearch,
     type: typeFilter,
     ...(categoryFilter !== "all" ? { category_id: categoryFilter } : {}),
+    ...(assignedUserFilter !== "all" ? { assigned_user: assignedUserFilter } : {}),
     status: statusFilter,
   });
 
@@ -267,6 +283,7 @@ export default function ListPartiesPage({ portalHome }: ListPartiesPageProps) {
   const [duplicateFromId, setDuplicateFromId] = useState<string | null>(null);
   const [bulkUploadOpen, setBulkUploadOpen] = useState(false);
   const [googleSheetOpen, setGoogleSheetOpen] = useState(false);
+  const [bulkAssignTarget, setBulkAssignTarget] = useState<string[] | null>(null);
 
   const handleSearchChange = useCallback((val: string) => {
     setSearch(val);
@@ -288,10 +305,16 @@ export default function ListPartiesPage({ portalHome }: ListPartiesPageProps) {
     setCurrentPage(1);
   }, []);
 
+  const handleAssignedUserChange = useCallback((val: string) => {
+    setAssignedUserFilter(val);
+    setCurrentPage(1);
+  }, []);
+
   const handleResetFilters = useCallback(() => {
     setSearch("");
     setTypeFilter("all");
     setCategoryFilter("all");
+    setAssignedUserFilter("all");
     setStatusFilter("active");
     setCurrentPage(1);
   }, []);
@@ -300,6 +323,7 @@ export default function ListPartiesPage({ portalHome }: ListPartiesPageProps) {
     search.trim() !== "" ||
     typeFilter !== "all" ||
     categoryFilter !== "all" ||
+    assignedUserFilter !== "all" ||
     statusFilter !== "active";
 
   const searchPanelFilters = useMemo(
@@ -332,6 +356,23 @@ export default function ListPartiesPage({ portalHome }: ListPartiesPageProps) {
         ],
       },
       {
+        id: "assigned_user",
+        value: assignedUserFilter,
+        onChange: handleAssignedUserChange,
+        ariaLabel: "Assigned user",
+        label: "Assigned To",
+        options: [
+          { value: "all", label: "All Users" },
+          { value: "unassigned", label: "Unassigned" },
+          ...portalUsers
+            .filter((u) => u.is_active)
+            .map((u) => ({
+              value: u._id,
+              label: u.department ? `${u.name} (${u.department})` : u.name,
+            })),
+        ],
+      },
+      {
         id: "status",
         value: statusFilter,
         onChange: handleStatusChange,
@@ -344,7 +385,18 @@ export default function ListPartiesPage({ portalHome }: ListPartiesPageProps) {
         ],
       },
     ],
-    [handleStatusChange, handleTypeChange, statusFilter, typeFilter],
+    [
+      assignedUserFilter,
+      categories,
+      categoryFilter,
+      handleAssignedUserChange,
+      handleCategoryChange,
+      handleStatusChange,
+      handleTypeChange,
+      portalUsers,
+      statusFilter,
+      typeFilter,
+    ],
   );
 
   const [deleteTarget, setDeleteTarget] = useState<{
@@ -511,6 +563,12 @@ export default function ListPartiesPage({ portalHome }: ListPartiesPageProps) {
         onClose={closeBulkDeleteModal}
         onConfirm={confirmBulkDelete}
       />
+      <BulkAssignPartyUsersModal
+        isOpen={bulkAssignTarget !== null}
+        selectedPartyIds={bulkAssignTarget ?? []}
+        onClose={() => setBulkAssignTarget(null)}
+        onSuccess={() => setSelectedIds({})}
+      />
       <PartyDetailModal
         partyId={createOpen ? null : detailId}
         create={createOpen}
@@ -643,14 +701,24 @@ export default function ListPartiesPage({ portalHome }: ListPartiesPageProps) {
                     Clear selection
                   </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setBulkDeleteTarget(Object.keys(selectedIds).filter((id) => selectedIds[id]))}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white dark:bg-rose-500 dark:hover:bg-rose-600 text-xs font-semibold shadow-sm transition active:scale-[0.98]"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>Delete Selected ({selectedCount})</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setBulkAssignTarget(Object.keys(selectedIds).filter((id) => selectedIds[id]))}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white dark:bg-blue-500 dark:hover:bg-blue-600 text-xs font-semibold shadow-sm transition active:scale-[0.98] cursor-pointer"
+                  >
+                    <Users className="h-3.5 w-3.5" />
+                    <span>Assign Users ({selectedCount})</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBulkDeleteTarget(Object.keys(selectedIds).filter((id) => selectedIds[id]))}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white dark:bg-rose-500 dark:hover:bg-rose-600 text-xs font-semibold shadow-sm transition active:scale-[0.98] cursor-pointer"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    <span>Delete Selected ({selectedCount})</span>
+                  </button>
+                </div>
               </div>
             )}
 
@@ -688,6 +756,7 @@ export default function ListPartiesPage({ portalHome }: ListPartiesPageProps) {
                     <th className="px-4 py-3 font-semibold text-slate-500 uppercase tracking-wider">Phone</th>
                     <th className="px-4 py-3 font-semibold text-slate-500 uppercase tracking-wider">Email</th>
                     <th className="px-4 py-3 font-semibold text-slate-500 uppercase tracking-wider">Location</th>
+                    <th className="px-4 py-3 font-semibold text-slate-500 uppercase tracking-wider">Assigned Users</th>
                     <th className="px-4 py-3 font-semibold text-slate-500 uppercase tracking-wider text-right">Actions</th>
                   </tr>
                 </thead>
@@ -829,6 +898,41 @@ export default function ListPartiesPage({ portalHome }: ListPartiesPageProps) {
                               </span>
                             )}
                           </div>
+                        </td>
+                        <td className="px-4 py-3 align-top">
+                          {(() => {
+                            const assigned = Array.isArray(p.assigned_users) ? p.assigned_users : [];
+                            if (assigned.length === 0) {
+                              return <span className="text-slate-400 dark:text-slate-500">—</span>;
+                            }
+                            const resolvedNames = assigned.map((item) => {
+                              if (typeof item === "string") return userNameById.get(item) || item;
+                              const uid = String(item?._id ?? item?.id ?? "");
+                              return item?.name || userNameById.get(uid) || uid;
+                            });
+                            const visible = resolvedNames.slice(0, 2);
+                            const remaining = resolvedNames.length - visible.length;
+                            return (
+                              <div
+                                className="flex flex-wrap items-center gap-1 max-w-[180px]"
+                                title={resolvedNames.join(", ")}
+                              >
+                                {visible.map((uname, idx) => (
+                                  <span
+                                    key={`${uname}-${idx}`}
+                                    className="inline-flex items-center gap-1 rounded-md bg-blue-50 px-1.5 py-0.5 text-[11px] font-medium text-blue-700 ring-1 ring-inset ring-blue-600/15 dark:bg-blue-500/10 dark:text-blue-300 dark:ring-blue-500/20 truncate max-w-[130px]"
+                                  >
+                                    {uname}
+                                  </span>
+                                ))}
+                                {remaining > 0 ? (
+                                  <span className="inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-white/10 dark:text-slate-300">
+                                    +{remaining}
+                                  </span>
+                                ) : null}
+                              </div>
+                            );
+                          })()}
                         </td>
                         <td className="px-4 py-3 align-top whitespace-nowrap text-right">
                           <div className="flex items-center justify-end gap-2">

@@ -117,7 +117,14 @@ async function getTrackedParties(financialYearInput, query = {}) {
     financial_year: financialYear,
     deletedAt: null,
   })
-    .populate('party', '_id party_name billing_address party_type is_active')
+    .populate({
+      path: 'party',
+      select: '_id party_name billing_address party_type is_active assigned_users',
+      populate: {
+        path: 'assigned_users',
+        select: '_id name email department is_active',
+      },
+    })
     .lean();
 
   let parties = docs
@@ -129,6 +136,21 @@ async function getTrackedParties(financialYearInput, query = {}) {
       const rawId = populated ? populated._id : doc.party;
       if (!rawId) return null;
 
+      const assignedUsersMap = new Map();
+      const rawAssigned = Array.isArray(populated?.assigned_users)
+        ? populated.assigned_users
+        : [];
+      rawAssigned.forEach((u) => {
+        if (!u || typeof u !== 'object' || !u._id) return;
+        const uid = String(u._id);
+        if (!assignedUsersMap.has(uid)) {
+          assignedUsersMap.set(uid, {
+            id: uid,
+            name: u.name || u.email || 'Unknown User',
+          });
+        }
+      });
+
       return {
         _id: rawId,
         partyId: String(rawId),
@@ -136,6 +158,7 @@ async function getTrackedParties(financialYearInput, query = {}) {
         city: populated?.billing_address?.city || doc.city || 'Unassigned',
         partyType: populated?.party_type || 'customer',
         isActive: populated ? Boolean(populated.is_active) : true,
+        assignedUsers: Array.from(assignedUsersMap.values()),
         projectionDoc: doc,
       };
     })

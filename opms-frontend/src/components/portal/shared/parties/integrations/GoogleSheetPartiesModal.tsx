@@ -28,7 +28,8 @@ import {
   usePatchPartyMutation,
   useCreatePartyMutation,
   useDeletePartyMutation,
-  useBulkDeletePartiesMutation
+  useBulkDeletePartiesMutation,
+  useListUsersQuery
 } from "@/store/api";
 import { toast } from "@/lib/toast";
 import { usePartyGeoFullCatalog } from "@/components/portal/shared/parties/components/usePartyGeoCatalog";
@@ -36,6 +37,11 @@ import { PartyGeoDrawerSection } from "@/components/portal/shared/parties/compon
 import { partyCityDisplay, partyDistrictDisplay } from "@/lib/partyGeo";
 import { usePartyZonesCatalog } from "@/components/portal/shared/parties/components/usePartyZonesCatalog";
 import { PartyZoneField } from "@/components/portal/shared/parties/components/PartyZoneField";
+import {
+  PartyAssignedUsersField,
+  extractAssignedUserIds,
+  normalizePortalUsers,
+} from "@/components/portal/shared/parties/components/PartyAssignedUsersField";
 
 export type GoogleSheetPartiesModalProps = {
   isOpen: boolean;
@@ -96,6 +102,9 @@ type PartyRow = {
   sra: boolean;
   sra_from_date?: string;
   sra_to_date?: string;
+  assigned_users?: Array<
+    string | { _id?: string; id?: string; name?: string; email?: string; department?: string }
+  >;
 };
 
 type SelectedCell = {
@@ -108,7 +117,7 @@ const COLUMNS: {
   label: string;
   headerLetter: string;
   readonly?: boolean;
-  type?: "text" | "number" | "select" | "boolean" | "date" | "geo-state" | "geo-district" | "geo-city" | "geo-zone";
+  type?: "text" | "number" | "select" | "boolean" | "date" | "geo-state" | "geo-district" | "geo-city" | "geo-zone" | "assigned-users";
   options?: string[];
 }[] = [
   { key: "party_name", label: "Party Name*", headerLetter: "A", type: "text" },
@@ -128,6 +137,7 @@ const COLUMNS: {
   { key: "sra", label: "SRA", headerLetter: "O", type: "boolean" },
   { key: "sra_from_date", label: "SRA From Date", headerLetter: "P", type: "date" },
   { key: "sra_to_date", label: "SRA To Date", headerLetter: "Q", type: "date" },
+  { key: "assigned_users", label: "Assigned Users", headerLetter: "R", type: "assigned-users" },
 ];
 
 function toDateString(v: unknown): string {
@@ -225,6 +235,7 @@ export function GoogleSheetPartiesModal({
     sra: 80,
     sra_from_date: 120,
     sra_to_date: 120,
+    assigned_users: 210,
   });
 
   const handleResizeStart = (colKey: string, e: React.MouseEvent) => {
@@ -268,6 +279,13 @@ export function GoogleSheetPartiesModal({
   const [bulkDeleteParties, { isLoading: isBulkDeleting }] = useBulkDeletePartiesMutation();
   const { resolver } = usePartyGeoFullCatalog(isOpen);
   const { resolver: zoneResolver } = usePartyZonesCatalog(isOpen, "all");
+  const { data: usersRaw } = useListUsersQuery(undefined, { skip: !isOpen });
+  const portalUsers = useMemo(() => normalizePortalUsers(usersRaw), [usersRaw]);
+  const userById = useMemo(() => {
+    const map = new Map<string, { _id: string; name: string; email: string; department: string }>();
+    for (const u of portalUsers) map.set(u._id, u);
+    return map;
+  }, [portalUsers]);
 
   const fetchedParties = useMemo(() => {
     return (pickList(data) as PartyRow[]).filter(Boolean).map((row) => {
@@ -311,8 +329,13 @@ export function GoogleSheetPartiesModal({
     if (selectedCell) {
       const row = localRows.find(r => r._id === selectedCell.partyId);
       if (row) {
-        const val = row[selectedCell.colKey];
-        setFormulaValue(val !== undefined && val !== null ? String(val) : "");
+        if (selectedCell.colKey === "assigned_users") {
+          const ids = extractAssignedUserIds(row.assigned_users);
+          setFormulaValue(ids.map((id) => userById.get(id)?.name || id).join(", "));
+        } else {
+          const val = row[selectedCell.colKey];
+          setFormulaValue(val !== undefined && val !== null ? String(val) : "");
+        }
       }
     } else {
       setFormulaValue("");
@@ -875,6 +898,7 @@ function onEdit(e) {
     if (key === "sra_start" || key === "sra_start_date") key = "sra_from_date";
     if (key === "sra_end" || key === "sra_end_date") key = "sra_to_date";
     if (key === "zone" || key === "operational_zone") key = "zone_name";
+    if (key === "assigned_users" || key === "assigned_user" || key === "portal_users") key = "assigned_users";
     
     payload[key] = rowData[i];
   }
@@ -917,6 +941,9 @@ function onEdit(e) {
         let val = row[col.key];
         if (col.type === "geo-zone" && row.zone_id) {
           val = zoneResolver.resolveFromId(String(row.zone_id))?.name || val;
+        } else if (col.type === "assigned-users") {
+          const ids = extractAssignedUserIds(row.assigned_users);
+          val = ids.map((id) => userById.get(id)?.email || userById.get(id)?.name || id).join(", ");
         }
         const stringified = val !== undefined && val !== null ? String(val) : "";
         return `"${stringified.replace(/"/g, '""')}"`;
@@ -1219,7 +1246,11 @@ function onEdit(e) {
                   setSelectedCell(null);
                 }
               }}
-              disabled={!selectedCell || COLUMNS.find(c => c.key === selectedCell.colKey)?.readonly}
+              disabled={
+                !selectedCell ||
+                selectedCell.colKey === "assigned_users" ||
+                COLUMNS.find(c => c.key === selectedCell.colKey)?.readonly
+              }
               placeholder={selectedCell ? "Enter value..." : "Select a cell to edit its formula/content"}
               className="flex-1 bg-transparent text-slate-800 dark:text-slate-200 outline-none placeholder-slate-400 dark:placeholder-slate-650"
             />
@@ -1512,6 +1543,57 @@ function onEdit(e) {
                                       );
                                     })()}
                                   </select>
+                                ) : col.type === "assigned-users" ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => setDrawerPartyId(row._id)}
+                                    className="w-full h-full flex items-center gap-1 px-3 py-1.5 text-left hover:bg-blue-50/50 dark:hover:bg-blue-500/10 cursor-pointer"
+                                    title="Click to assign portal users in drawer"
+                                  >
+                                    {(() => {
+                                      const ids = extractAssignedUserIds(row.assigned_users);
+                                      if (ids.length === 0) {
+                                        return (
+                                          <span className="text-[11px] text-slate-400">
+                                            Assign users…
+                                          </span>
+                                        );
+                                      }
+                                      const names = ids.map((uid) => {
+                                        const rawItem = Array.isArray(row.assigned_users)
+                                          ? row.assigned_users.find((x) =>
+                                              typeof x === "object" && x
+                                                ? String(x._id ?? x.id ?? "") === uid
+                                                : x === uid
+                                            )
+                                          : undefined;
+                                        return (
+                                          (typeof rawItem === "object" && rawItem?.name) ||
+                                          userById.get(uid)?.name ||
+                                          uid
+                                        );
+                                      });
+                                      const visible = names.slice(0, 2);
+                                      const rest = names.length - visible.length;
+                                      return (
+                                        <div className="flex items-center gap-1 min-w-0 overflow-hidden">
+                                          {visible.map((uname, i) => (
+                                            <span
+                                              key={`${uname}-${i}`}
+                                              className="inline-flex items-center rounded bg-blue-50 px-1.5 py-0.5 text-[10px] font-medium text-blue-700 ring-1 ring-inset ring-blue-600/15 dark:bg-blue-500/15 dark:text-blue-300 truncate max-w-[85px]"
+                                            >
+                                              {uname}
+                                            </span>
+                                          ))}
+                                          {rest > 0 ? (
+                                            <span className="text-[10px] font-semibold text-slate-500 shrink-0">
+                                              +{rest}
+                                            </span>
+                                          ) : null}
+                                        </div>
+                                      );
+                                    })()}
+                                  </button>
                                 ) : col.type === "geo-zone" ? (
                                   <select
                                     value={String(row.zone_id || "")}
@@ -1662,6 +1744,20 @@ function onEdit(e) {
                       inputClass="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-850 px-3 py-1.5 text-xs"
                       labelClass="block text-slate-600 dark:text-slate-400 mb-1 font-medium text-xs"
                       disabled={!!savingRows[drawerParty._id]}
+                    />
+                  </div>
+                  <div className="rounded-xl border border-slate-200 dark:border-slate-850/50 p-4.5 bg-slate-50/50 dark:bg-slate-850/30">
+                    <PartyAssignedUsersField
+                      value={extractAssignedUserIds(drawerParty.assigned_users)}
+                      onChange={async (assigned_users) => {
+                        setLocalRows(prev =>
+                          prev.map(r => (r._id === drawerParty._id ? { ...r, assigned_users } : r))
+                        );
+                        await savePartyGeo(drawerParty._id, { assigned_users });
+                        toast.success("Assigned portal users saved");
+                      }}
+                      disabled={!!savingRows[drawerParty._id]}
+                      enabled={isOpen}
                     />
                   </div>
                   {/* Billing Address Section */}
@@ -2079,6 +2175,7 @@ function onEdit(e) {
     if (key === "sra_start" || key === "sra_start_date") key = "sra_from_date";
     if (key === "sra_end" || key === "sra_end_date") key = "sra_to_date";
     if (key === "zone" || key === "operational_zone") key = "zone_name";
+    if (key === "assigned_users" || key === "assigned_user" || key === "portal_users") key = "assigned_users";
     
     payload[key] = rowData[i];
   }

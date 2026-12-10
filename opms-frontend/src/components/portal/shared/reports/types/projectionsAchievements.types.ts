@@ -1,6 +1,7 @@
 export type ProjectionMode = "value" | "quantity";
 export type ProjectionDataType = "approved" | "billed";
 export type ProjectionGstMode = "with_gst" | "without_gst";
+export type SalesAttributionMode = "order_rep" | "party_assigned";
 export type MetricViewMode = "both" | "value" | "quantity" | "comparison";
 export type GridDensity = "compact" | "standard";
 export type ReportDateFilterPreset =

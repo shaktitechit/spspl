@@ -15,12 +15,14 @@ import type {
   ProjectionMode,
   ProjectionDataType,
   ProjectionGstMode,
+  SalesAttributionMode,
   GridDensity,
   MonthColumn,
   ReportDateFilterPreset,
 } from "../types/projectionsAchievements.types";
 import { MultiMonthSelector } from "./MultiMonthSelector";
 import { PerformanceDateFilter } from "./PerformanceDateFilter";
+import { SalesAttributionSwitch } from "./SalesAttributionSwitch";
 
 interface SheetToolbarProps {
   searchTerm: string;
@@ -46,6 +48,8 @@ interface SheetToolbarProps {
   projectionMode: ProjectionMode;
   dataType: ProjectionDataType;
   gstMode: ProjectionGstMode;
+  attributionMode: SalesAttributionMode;
+  onAttributionModeChange: (mode: SalesAttributionMode) => void;
   onGoToProjections?: () => void;
   density: GridDensity;
   onDensityChange: (d: GridDensity) => void;
@@ -81,6 +85,8 @@ export function SheetToolbar({
   projectionMode,
   dataType,
   gstMode,
+  attributionMode,
+  onAttributionModeChange,
   onGoToProjections,
   density,
   onDensityChange,
@@ -175,6 +181,12 @@ export function SheetToolbar({
             </select>
             <ChevronDown className="pointer-events-none absolute right-1.5 size-3 text-muted" />
           </div>
+
+          {/* Sales Person Attribution Switch: Order Sales Person vs Party Assigned Users */}
+          <SalesAttributionSwitch
+            value={attributionMode}
+            onChange={onAttributionModeChange}
+          />
         </div>
 
         {/* Right side controls: Synced Projection Mode, Density, CSV, Fullscreen */}
