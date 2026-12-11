@@ -18,4 +18,6 @@ module.exports = {
   CORS_ORIGIN: process.env.CORS_ORIGIN || '',
   CORS_ORIGINS: process.env.CORS_ORIGINS || process.env.CORS_ORIGIN || '',
   JSON_BODY_LIMIT: process.env.JSON_BODY_LIMIT || '15mb',
+  LOG_LEVEL: process.env.LOG_LEVEL || (process.env.NODE_ENV === 'production' ? 'info' : 'debug'),
+  AUDIT_LOG_RETENTION_DAYS: Math.max(1, Number(process.env.AUDIT_LOG_RETENTION_DAYS) || 90),
 };

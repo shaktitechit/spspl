@@ -1,9 +1,24 @@
 const rateLimit = require('express-rate-limit');
+const { recordAuditEvent } = require('../modules/audit/audit.service');
 
 const WINDOW_MS = 15 * 60 * 1000;
 
 function clientIp(req) {
   return req.ip || req.socket?.remoteAddress || 'unknown';
+}
+
+function makeRateLimitHandler(limiterName, messageObj) {
+  return (req, res) => {
+    const email = req.body?.email ? String(req.body.email).trim().toLowerCase() : null;
+    recordAuditEvent({
+      event: 'auth.rate_limited',
+      outcome: 'blocked',
+      actorEmail: email,
+      reason: limiterName,
+      metadata: { limiter: limiterName, path: req.originalUrl?.split('?')[0] || req.path },
+    });
+    res.status(429).json(messageObj);
+  };
 }
 
 /** Blocks an IP for 15 minutes after too many login attempts (any email). */
@@ -13,10 +28,10 @@ const loginIpBlocker = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skipSuccessfulRequests: true,
-  message: {
+  handler: makeRateLimitHandler('login_ip', {
     success: false,
     message: 'Too many login attempts from this IP. Try again in 15 minutes.',
-  },
+  }),
   keyGenerator: (req) => clientIp(req),
 });
 
@@ -27,10 +42,10 @@ const loginEmailRateLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skipSuccessfulRequests: true,
-  message: {
+  handler: makeRateLimitHandler('login_ip_email', {
     success: false,
     message: 'Too many login attempts. Try again in 15 minutes.',
-  },
+  }),
   keyGenerator: (req) => {
     const email = String(req.body?.email || '')
       .trim()
@@ -45,10 +60,10 @@ const handoffExchangeRateLimiter = rateLimit({
   max: 40,
   standardHeaders: true,
   legacyHeaders: false,
-  message: {
+  handler: makeRateLimitHandler('handoff_exchange', {
     success: false,
     message: 'Too many handoff attempts. Try again in 15 minutes.',
-  },
+  }),
 });
 
 const refreshRateLimiter = rateLimit({
@@ -57,10 +72,10 @@ const refreshRateLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skipSuccessfulRequests: true,
-  message: {
+  handler: makeRateLimitHandler('refresh', {
     success: false,
     message: 'Too many refresh attempts. Try again in 15 minutes.',
-  },
+  }),
   keyGenerator: (req) => clientIp(req),
 });
 

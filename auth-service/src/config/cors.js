@@ -3,6 +3,7 @@
  * Never throws (a thrown Error becomes Express 500 on preflight).
  * @module config/cors
  */
+const { logger } = require('../utils/logger');
 const isProd = String(process.env.NODE_ENV || '').toLowerCase() === 'production';
 
 // Matches localhost, loopback, and private LAN IP addresses (RFC 1918 & link-local)
@@ -112,10 +113,12 @@ module.exports = {
     if (allowed.length === 0) {
       if (!warnedEmpty) {
         warnedEmpty = true;
-        console.warn(
-          '[cors] No CORS_ORIGINS / NEXT_PUBLIC_* origins configured; denying browser Origin headers'
+        logger.warn(
+          { event: 'security.cors_empty_allowlist' },
+          'No CORS_ORIGINS / NEXT_PUBLIC_* origins configured; denying browser Origin headers'
         );
       }
+      logger.warn({ event: 'security.cors_rejected', origin }, 'CORS origin denied (empty allowlist)');
       return callback(null, false);
     }
 
@@ -123,6 +126,7 @@ module.exports = {
     if (allowed.includes(origin) || allowed.includes(normalizedOrigin)) {
       return callback(null, true);
     }
+    logger.warn({ event: 'security.cors_rejected', origin }, 'CORS origin denied');
     return callback(null, false);
   },
   credentials: true,
@@ -136,6 +140,9 @@ module.exports = {
     'Cache-Control',
     'Pragma',
     'X-Request-Id',
+    'X-Correlation-Id',
+    'X-Client-App',
   ],
+  exposedHeaders: ['X-Request-Id'],
   maxAge: 600,
 };

@@ -553,6 +553,54 @@ const adminPaths = {
       },
     },
   },
+
+  // ── Audit Logs ──────────────────────────────────────────────────────────────
+  '/api/audit-logs': {
+    get: {
+      tags: ['Audit Logs'],
+      summary: 'Query security & admin audit logs (User Manager admin only)',
+      security: authSecurity,
+      parameters: [
+        { name: 'page', in: 'query', schema: { type: 'integer', default: 1 } },
+        { name: 'limit', in: 'query', schema: { type: 'integer', default: 50, maximum: 200 } },
+        { name: 'event', in: 'query', schema: { type: 'string' }, description: 'Exact event name (e.g. auth.login.failure)' },
+        { name: 'outcome', in: 'query', schema: { type: 'string', enum: ['success', 'failure', 'blocked'] } },
+        { name: 'actor_id', in: 'query', schema: { type: 'string' } },
+        { name: 'target_id', in: 'query', schema: { type: 'string' } },
+        { name: 'request_id', in: 'query', schema: { type: 'string' } },
+        { name: 'from', in: 'query', schema: { type: 'string', format: 'date-time' } },
+        { name: 'to', in: 'query', schema: { type: 'string', format: 'date-time' } },
+      ],
+      responses: {
+        200: {
+          description: 'Paginated audit log entries',
+          content: {
+            'application/json': {
+              schema: {
+                type: 'object',
+                properties: {
+                  success: { type: 'boolean', example: true },
+                  data: { type: 'array', items: { $ref: '#/components/schemas/AuditLog' } },
+                  logs: { type: 'array', items: { $ref: '#/components/schemas/AuditLog' } },
+                  pagination: {
+                    type: 'object',
+                    properties: {
+                      page: { type: 'integer' },
+                      limit: { type: 'integer' },
+                      total: { type: 'integer' },
+                      pages: { type: 'integer' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+        401: { $ref: '#/components/responses/Unauthorized' },
+        403: { $ref: '#/components/responses/Forbidden' },
+      },
+    },
+  },
 };
 
 module.exports = { adminPaths };

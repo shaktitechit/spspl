@@ -14,6 +14,12 @@ const errorResponse = {
       oneOf: [{ type: 'object', additionalProperties: true }, { type: 'array', items: {} }],
       example: null,
     },
+    requestId: {
+      type: 'string',
+      nullable: true,
+      description: 'Correlation ID echoed in X-Request-Id response header',
+      example: 'a8b1c2d3-4e5f-6789-abcd-ef0123456789',
+    },
   },
 };
 
@@ -240,6 +246,27 @@ const companyInfoSchema = {
   },
 };
 
+const auditLogSchema = {
+  type: 'object',
+  properties: {
+    _id: { type: 'string' },
+    event: { type: 'string', example: 'auth.login.success' },
+    outcome: { type: 'string', enum: ['success', 'failure', 'blocked'], example: 'success' },
+    actor_id: { type: 'string', nullable: true },
+    actor_email: { type: 'string', nullable: true },
+    target_id: { type: 'string', nullable: true },
+    target_type: { type: 'string', nullable: true },
+    ip_address: { type: 'string', nullable: true },
+    user_agent: { type: 'string', nullable: true },
+    origin: { type: 'string', nullable: true },
+    client_app: { type: 'string', nullable: true },
+    request_id: { type: 'string', nullable: true },
+    reason: { type: 'string', nullable: true },
+    metadata: { type: 'object', nullable: true, additionalProperties: true },
+    createdAt: { type: 'string', format: 'date-time' },
+  },
+};
+
 const schemas = {
   ErrorResponse: errorResponse,
   PortalAccess: portalAccessSchema,
@@ -250,6 +277,7 @@ const schemas = {
   Department: departmentSchema,
   Branch: branchSchema,
   CompanyInfo: companyInfoSchema,
+  AuditLog: auditLogSchema,
 };
 
 function errRef(description) {

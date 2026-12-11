@@ -110,6 +110,18 @@ All errors are returned by the global error handler in `src/app.js`:
 {
   "success": false,
   "message": "Error description",
-  "details": null
+  "details": null,
+  "requestId": "a8b1c2d3-4e5f-6789-abcd-ef0123456789"
 }
 ```
+
+---
+
+## 7. Logging, Correlation & Security Audit Trail
+
+- **Request Correlation**: `auditContextMiddleware` (`src/middlewares/auditContext.middleware.js`) reads `X-Request-Id` (or `X-Correlation-Id`) or generates a UUID, echoes `X-Request-Id` on every response, and captures `X-Client-App`, `Origin`, IP, and User-Agent.
+- **Structured JSON Logs**: `src/utils/logger.js` emits single-line JSON logs to `stdout`/`stderr` with automatic redaction of passwords, secrets, JWTs, refresh tokens, handoff codes, cookies, and `Authorization` headers.
+- **Persistent Audit Log (`AuthAuditLog`)**: Security and admin events (`auth.login.*`, `auth.refresh.*`, `auth.logout`, `auth.password.changed`, `auth.handoff.*`, `auth.rate_limited`, `authz.denied`, `admin.*`) are stored in MongoDB with a TTL index (`AUDIT_LOG_RETENTION_DAYS`, default `90`).
+- **Admin Query API**: `GET /api/audit-logs` (requires `requireAuth` + `requireUserManagerAdmin`) supports filtering by `event`, `outcome`, `actor_id`, `target_id`, `request_id`, `from`, and `to`.
+
+For integrating external applications, see [README.md](./README.md), [INTEGRATION_GUIDE.md](./INTEGRATION_GUIDE.md), [EXAMPLES.md](./EXAMPLES.md), and [ONBOARDING_CHECKLIST.md](./ONBOARDING_CHECKLIST.md).

@@ -28,7 +28,10 @@ async function sendWelcomeEmail({ name, email, password }) {
       loginUrl: APP_LOGIN_URL,
     });
   } catch (err) {
-    console.error(`[User Service] welcome email failed for ${email}: ${err.message}`);
+    require('../../utils/logger').logger.error(
+      { event: 'user.welcome_email_failed', email, err },
+      'Welcome email failed'
+    );
   }
 }
 
@@ -54,7 +57,10 @@ async function sendPortalAssignedEmail({ name, email, portals, actorName }) {
       loginUrl: APP_LOGIN_URL,
     });
   } catch (err) {
-    console.error(`[User Service] portal assigned email failed for ${email}: ${err.message}`);
+    require('../../utils/logger').logger.error(
+      { event: 'user.portal_email_failed', email, err },
+      'Portal assigned email failed'
+    );
   }
 }
 
@@ -91,7 +97,10 @@ async function sendPortalAssignedInAppNotification({ userId, portals }) {
       signal: AbortSignal.timeout(5000),
     });
   } catch (err) {
-    console.error(`[User Service] in-app notification failed for user ${userId}: ${err.message}`);
+    require('../../utils/logger').logger.error(
+      { event: 'user.in_app_notification_failed', userId, err },
+      'In-app notification failed'
+    );
   }
 }
 

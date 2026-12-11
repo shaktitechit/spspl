@@ -2,6 +2,8 @@ const jwt = require('jsonwebtoken');
 const { JWT_SECRET } = require('../config/env');
 const { ApiError } = require('../utils/ApiError');
 const { loadUserForJwtSub } = require('../modules/auth/mongoUserBridge');
+const { setAuditActor } = require('./auditContext.middleware');
+const { logger } = require('../utils/logger');
 
 /**
  * Verifies JWT, then loads the live user from Mongo (department / roles / portals).
@@ -51,15 +53,24 @@ async function authMiddleware(req, res, next) {
 
     if (user) {
       req.user = user;
+      setAuditActor(user);
     }
     return next();
-  } catch (_e) {
+  } catch (err) {
+    logger.debug(
+      { event: 'auth.token.verify_failed', reason: err?.name || 'invalid_token' },
+      'JWT verification failed'
+    );
     return next();
   }
 }
 
 function requireAuth(req, res, next) {
   if (!req.user) {
+    logger.warn(
+      { event: 'authz.unauthenticated', path: req.originalUrl?.split('?')[0] || req.path },
+      'Authentication required'
+    );
     return next(new ApiError(401, 'Authentication required'));
   }
   next();

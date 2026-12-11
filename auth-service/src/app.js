@@ -14,11 +14,17 @@ const departmentRoutes = require('./modules/departments/department.routes');
 const branchRoutes = require('./modules/branches/branch.routes');
 const { proxyToNotificationService } = require('./utils/proxyToNotificationService');
 const { ApiError } = require('./utils/ApiError');
+const { auditContextMiddleware, getAuditContext } = require('./middlewares/auditContext.middleware');
+const { logger, httpAccessLogger } = require('./utils/logger');
+const auditRoutes = require('./modules/audit/audit.routes');
 
 const app = express();
 
 // Behind nginx / Docker published ports — needed for accurate rate-limit keys
 app.set('trust proxy', 1);
+
+app.use(auditContextMiddleware);
+app.use(httpAccessLogger);
 
 app.use(cors(corsOptions));
 app.options('*', cors(corsOptions), (_req, res) => res.sendStatus(204));
@@ -47,6 +53,7 @@ app.use('/api/company-info', companyInfoRoutes);
 app.use('/api/branches', branchRoutes);
 app.use('/api/portals', portalRoutes);
 app.use('/api/departments', departmentRoutes);
+app.use('/api/audit-logs', auditRoutes);
 
 // 404
 app.use((req, res, next) => {
@@ -57,10 +64,19 @@ app.use((req, res, next) => {
 app.use((err, req, res, next) => {
   const statusCode = err.statusCode || 500;
   const message = err.message || 'Internal Server Error';
+  const requestId = req.requestId || getAuditContext().request_id || null;
+
+  if (statusCode >= 500) {
+    logger.error({ event: 'http.unhandled_error', statusCode, err }, message);
+  } else {
+    logger.warn({ event: 'http.client_error', statusCode, message }, message);
+  }
+
   res.status(statusCode).json({
     success: false,
     message,
     details: err.details || null,
+    ...(requestId ? { requestId } : {}),
   });
 });
 

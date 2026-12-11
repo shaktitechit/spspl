@@ -50,7 +50,10 @@ async function sendTemplateEmail(recipient, templateName, templateData = {}, att
   }
 
   const data = await response.json().catch(() => ({}));
-  console.info(`[Email Helper] Queued template email (${templateName}) to ${recipient}`);
+  require('../../../utils/logger').logger.info(
+    { event: 'email.queued', templateName, recipient },
+    `Queued template email (${templateName})`
+  );
   return data;
 }
 

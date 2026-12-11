@@ -70,7 +70,10 @@ async function ensureDefaultBranch() {
   try {
     await Branch.create(hqData);
   } catch (err) {
-    console.warn('Could not auto-seed default Head Office branch:', err.message);
+    require('../../utils/logger').logger.warn(
+      { event: 'branch.auto_seed_failed', err },
+      'Could not auto-seed default Head Office branch'
+    );
   }
 }
 

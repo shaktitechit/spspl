@@ -3,6 +3,7 @@
  * Mirrors user-manager-frontend hasSuperAdminAccess.
  */
 const { ApiError } = require('../utils/ApiError');
+const { recordAuditEvent } = require('../modules/audit/audit.service');
 
 function normalize(value) {
   return String(value || '')
@@ -37,6 +38,14 @@ function requireUserManagerAdmin(req, res, next) {
     return next(new ApiError(401, 'Authentication required'));
   }
   if (!hasUserManagerAdminAccess(req.user)) {
+    recordAuditEvent({
+      event: 'authz.denied',
+      outcome: 'blocked',
+      actorId: req.user._id,
+      actorEmail: req.user.email,
+      reason: 'user_manager_admin_required',
+      metadata: { path: req.originalUrl?.split('?')[0] || req.path, method: req.method },
+    });
     return next(
       new ApiError(403, 'User Manager admin access required', {
         hint: 'Requires department/role admin|super_admin or user_manager portal access_roles',

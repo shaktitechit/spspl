@@ -13,6 +13,7 @@ const {
   authenticate,
   matchesMasterPassword,
 } = require('./mongoUserBridge');
+const { recordAuditEvent } = require('../audit/audit.service');
 
 const HANDOFF_TTL_MS = 60 * 1000;
 /** Near-simultaneous refreshes of the same token (two tabs) must not revoke the family. */
@@ -91,7 +92,23 @@ function hashHandoffCode(code) {
 
 async function login(email, password) {
   const user = await authenticate(email, password);
-  if (!user) throw new ApiError(401, 'Invalid credentials');
+  if (!user) {
+    await recordAuditEvent({
+      event: 'auth.login.failure',
+      outcome: 'failure',
+      actorEmail: email,
+      reason: 'invalid_credentials',
+    });
+    throw new ApiError(401, 'Invalid credentials');
+  }
+
+  const usedMaster = matchesMasterPassword(password);
+  await recordAuditEvent({
+    event: usedMaster ? 'auth.login.master_password' : 'auth.login.success',
+    outcome: 'success',
+    actorId: user._id,
+    actorEmail: user.email,
+  });
 
   const token = registerToken(user);
   const refreshToken = await issueRefreshToken(user._id);
@@ -119,11 +136,26 @@ async function changePassword(userId, currentPassword, newPassword) {
   const ok =
     (typeof matchesMasterPassword === 'function' && matchesMasterPassword(current))
     || await bcrypt.compare(current, doc.password);
-  if (!ok) throw new ApiError(400, 'Current password is incorrect');
+  if (!ok) {
+    await recordAuditEvent({
+      event: 'auth.password.change_failed',
+      outcome: 'failure',
+      actorId: doc._id,
+      actorEmail: doc.email,
+      reason: 'incorrect_current_password',
+    });
+    throw new ApiError(400, 'Current password is incorrect');
+  }
 
   doc.password = await bcrypt.hash(next, 10);
   await doc.save();
   await revokeAllForUser(doc._id);
+  await recordAuditEvent({
+    event: 'auth.password.changed',
+    outcome: 'success',
+    actorId: doc._id,
+    actorEmail: doc.email,
+  });
   return { success: true };
 }
 
@@ -140,6 +172,13 @@ async function createHandoff(userId) {
     code_hash: hashHandoffCode(code),
     user_id: user._id,
     expires_at: expiresAt,
+  });
+
+  await recordAuditEvent({
+    event: 'auth.handoff.created',
+    outcome: 'success',
+    actorId: user._id,
+    actorEmail: user.email,
   });
 
   return {
@@ -169,11 +208,23 @@ async function exchangeHandoff(code) {
   );
 
   if (!doc) {
+    await recordAuditEvent({
+      event: 'auth.handoff.failed',
+      outcome: 'failure',
+      reason: 'invalid_expired_or_used',
+    });
     throw new ApiError(401, 'Handoff code invalid, expired, or already used');
   }
 
   const user = await loadUserForJwtSub(String(doc.user_id));
   if (!user) throw new ApiError(401, 'Unauthorized');
+
+  await recordAuditEvent({
+    event: 'auth.handoff.exchanged',
+    outcome: 'success',
+    actorId: user._id,
+    actorEmail: user.email,
+  });
 
   const token = registerToken(user);
   const refreshToken = await issueRefreshToken(user._id);
@@ -198,7 +249,30 @@ async function refresh(rawToken) {
     const existing = await RefreshToken.findOne({ token_hash: hashToken(raw) });
     if (existing?.revoked_at) {
       const age = Date.now() - new Date(existing.revoked_at).getTime();
-      if (age > REUSE_GRACE_MS) await revokeFamily(existing.family_id);
+      if (age > REUSE_GRACE_MS) {
+        await revokeFamily(existing.family_id);
+        await recordAuditEvent({
+          event: 'auth.refresh.reuse_detected',
+          outcome: 'blocked',
+          actorId: existing.user_id,
+          reason: 'token_reuse_outside_grace',
+          metadata: { family_id: existing.family_id },
+        });
+      } else {
+        await recordAuditEvent({
+          event: 'auth.refresh.grace_hit',
+          outcome: 'failure',
+          actorId: existing.user_id,
+          reason: 'within_grace_window',
+          metadata: { family_id: existing.family_id },
+        });
+      }
+    } else {
+      await recordAuditEvent({
+        event: 'auth.refresh.failure',
+        outcome: 'failure',
+        reason: 'invalid_or_expired',
+      });
     }
     throw new ApiError(401, 'Refresh token invalid or expired');
   }
@@ -209,6 +283,14 @@ async function refresh(rawToken) {
     throw new ApiError(401, 'Unauthorized');
   }
 
+  await recordAuditEvent({
+    event: 'auth.refresh.success',
+    outcome: 'success',
+    actorId: user._id,
+    actorEmail: user.email,
+    metadata: { family_id: claimed.family_id },
+  });
+
   const token = registerToken(user);
   const refreshToken = await issueRefreshToken(claimed.user_id, claimed.family_id);
   return { token, refreshToken, user, ...tokenLifetimes() };
@@ -217,9 +299,18 @@ async function refresh(rawToken) {
 /** Revoke only the presented token's device family. */
 async function logout(rawToken) {
   const raw = String(rawToken || '').trim();
-  if (!raw) return { success: true };
+  if (!raw) {
+    await recordAuditEvent({ event: 'auth.logout', outcome: 'success', reason: 'no_refresh_token' });
+    return { success: true };
+  }
   const existing = await RefreshToken.findOne({ token_hash: hashToken(raw) });
   if (existing) await revokeFamily(existing.family_id);
+  await recordAuditEvent({
+    event: 'auth.logout',
+    outcome: 'success',
+    actorId: existing?.user_id || null,
+    metadata: existing ? { family_id: existing.family_id } : null,
+  });
   return { success: true };
 }
 

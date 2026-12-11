@@ -63,6 +63,12 @@ backups/
 
 # Project docs (local only)
 /docs/
+**/docs/
+!**/src/docs/
 
 # Mobile App
 mobile/
+
+# Sales Force
+
+sales-force/
