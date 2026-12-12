@@ -2,8 +2,6 @@ import type ExcelJS from "exceljs";
 import type {
   ProductGroupColumn,
   ProjectionMode,
-  ProjectionDataType,
-  ProjectionGstMode,
 } from "../types/projectionsAchievements.types";
 import type { Rep3DProjectionMatrix } from "../types/repReports.types";
 import {
@@ -26,8 +24,6 @@ export interface ExportRepProjectionsParams {
   productGroups: readonly ProductGroupColumn[];
   financialYear: string;
   projectionMode: ProjectionMode;
-  dataType?: ProjectionDataType;
-  gstMode?: ProjectionGstMode;
 }
 
 export async function buildRepProjectionsWorkbook({
@@ -35,8 +31,6 @@ export async function buildRepProjectionsWorkbook({
   productGroups,
   financialYear,
   projectionMode,
-  dataType = "approved",
-  gstMode = "with_gst",
 }: ExportRepProjectionsParams): Promise<ExcelJS.Workbook> {
   const workbook = await createWorkbook();
   const ws = workbook.addWorksheet("Sales Rep Projections");
@@ -61,16 +55,12 @@ export async function buildRepProjectionsWorkbook({
   ws.getColumn(monthTotalCol).width = 16;
 
   // Rows 1 & 2: Title Banner
-  const dataTypeLabel = dataType === "billed" ? "Billed" : "Approved";
-  const gstLabel = gstMode === "without_gst" ? "Without GST" : "With GST";
   applyTitleBanner(
     ws,
     totalCols,
     `Sales Rep Projections Planner — FY ${financialYear}`,
     [
       `Target Basis: ${modeLabel}`,
-      `Data Type: ${dataTypeLabel}`,
-      isValue ? `GST: ${gstLabel}` : null,
       `Representatives: ${matrices.length}`,
       `Exported: ${formatExportTimestamp()}`,
     ]
@@ -391,13 +381,8 @@ export async function exportRepProjectionsExcel(
 ): Promise<void> {
   const workbook = await buildRepProjectionsWorkbook(params);
   const unitLabel = params.projectionMode === "value" ? "Value" : "Qty";
-  const dataTypeTag = params.dataType === "billed" ? "Billed" : "Approved";
-  const gstTag =
-    params.projectionMode === "value"
-      ? `_${params.gstMode === "without_gst" ? "ExclGST" : "InclGST"}`
-      : "";
   await downloadWorkbook(
     workbook,
-    `SalesRep_Projections_${params.financialYear}_${unitLabel}_${dataTypeTag}${gstTag}.xlsx`,
+    `SalesRep_Projections_${params.financialYear}_${unitLabel}.xlsx`,
   );
 }

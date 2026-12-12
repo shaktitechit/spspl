@@ -386,7 +386,7 @@ async function getPartyProjectionsMatrix(query = {}) {
     getProjectionConfig(financialYear, 'party'),
     getTrackedParties(financialYear, { city: query.city, search: query.search }),
   ]);
-  const { projectionMode, dataType, gstMode } = config;
+  const { projectionMode } = config;
 
   const trackedPgIdSet = new Set(productGroups.map((pg) => pg.id));
 
@@ -476,8 +476,6 @@ async function getPartyProjectionsMatrix(query = {}) {
   return {
     financialYear,
     projectionMode,
-    dataType,
-    gstMode,
     productGroups,
     matrices,
     summary,
@@ -485,7 +483,7 @@ async function getPartyProjectionsMatrix(query = {}) {
 }
 
 /**
- * Updates persisted projection config (projectionMode, dataType, gstMode)
+ * Updates persisted projection config (projectionMode)
  * for Party Projections (and synced Party Performance)
  */
 async function updatePartyProjectionConfig(payload, userId) {

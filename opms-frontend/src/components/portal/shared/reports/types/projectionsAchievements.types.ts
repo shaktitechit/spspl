@@ -1,6 +1,4 @@
 export type ProjectionMode = "value" | "quantity";
-export type ProjectionDataType = "approved" | "billed";
-export type ProjectionGstMode = "with_gst" | "without_gst";
 export type SalesAttributionMode = "order_rep" | "party_assigned";
 export type MetricViewMode = "both" | "value" | "quantity" | "comparison";
 export type GridDensity = "compact" | "standard";
@@ -16,7 +14,7 @@ export type ReportDateFilterPreset =
 export interface ReportDateFilterMeta {
   dateFrom: string | null;
   dateTo: string | null;
-  dateField: "order_date" | "billing_date";
+  dateField: "billing_date";
 }
 
 export interface CellMetric {

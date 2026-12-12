@@ -7,8 +7,6 @@ import type {
   EligibleProjectionProductGroup,
   ReportSummary,
   ProjectionMode,
-  ProjectionDataType,
-  ProjectionGstMode,
   SalesAttributionMode,
   ReportDateFilterMeta,
 } from "@/components/portal/shared/reports/types/projectionsAchievements.types";
@@ -25,8 +23,6 @@ import type {
 export interface PartyPerformanceApiResponse {
   financialYear: string;
   projectionMode: ProjectionMode;
-  dataType: ProjectionDataType;
-  gstMode: ProjectionGstMode;
   attributionMode?: SalesAttributionMode;
   dateFilter?: ReportDateFilterMeta;
   activeMonthKey: string;
@@ -39,8 +35,6 @@ export interface PartyPerformanceApiResponse {
 export interface PartyProjectionsApiResponse {
   financialYear: string;
   projectionMode: ProjectionMode;
-  dataType: ProjectionDataType;
-  gstMode: ProjectionGstMode;
   productGroups: ProductGroupColumn[];
   matrices: Party3DProjectionMatrix[];
   summary?: ReportSummary;
@@ -49,8 +43,6 @@ export interface PartyProjectionsApiResponse {
 export interface RepPerformanceApiResponse {
   financialYear: string;
   projectionMode: ProjectionMode;
-  dataType: ProjectionDataType;
-  gstMode: ProjectionGstMode;
   attributionMode?: SalesAttributionMode;
   dateFilter?: ReportDateFilterMeta;
   activeMonthKey: string;
@@ -63,8 +55,6 @@ export interface RepPerformanceApiResponse {
 export interface RepProjectionsApiResponse {
   financialYear: string;
   projectionMode: ProjectionMode;
-  dataType: ProjectionDataType;
-  gstMode: ProjectionGstMode;
   productGroups: ProductGroupColumn[];
   matrices: Rep3DProjectionMatrix[];
   summary?: ReportSummary;
@@ -119,16 +109,12 @@ export interface RemoveProjectionProductGroupPayload {
 export interface UpdateProjectionConfigPayload {
   financialYear: string;
   projectionMode?: ProjectionMode;
-  dataType?: ProjectionDataType;
-  gstMode?: ProjectionGstMode;
 }
 
 export interface UpdateProjectionConfigResponse {
   financialYear: string;
   scope: "party" | "rep";
   projectionMode: ProjectionMode;
-  dataType: ProjectionDataType;
-  gstMode: ProjectionGstMode;
 }
 
 export interface ProjectionBlockCellUpdate {

@@ -13,8 +13,6 @@ import {
 } from "lucide-react";
 import type {
   ProjectionMode,
-  ProjectionDataType,
-  ProjectionGstMode,
   SalesAttributionMode,
   GridDensity,
   MonthColumn,
@@ -40,8 +38,6 @@ interface RepPerformanceToolbarProps {
   onSetSelectedMonths: (monthKeys: string[]) => void;
   months: readonly MonthColumn[];
   projectionMode: ProjectionMode;
-  dataType: ProjectionDataType;
-  gstMode: ProjectionGstMode;
   attributionMode: SalesAttributionMode;
   onAttributionModeChange: (mode: SalesAttributionMode) => void;
   onGoToProjections?: () => void;
@@ -71,8 +67,6 @@ export function RepPerformanceToolbar({
   onSetSelectedMonths,
   months,
   projectionMode,
-  dataType,
-  gstMode,
   attributionMode,
   onAttributionModeChange,
   onGoToProjections,
@@ -119,7 +113,6 @@ export function RepPerformanceToolbar({
             onCustomDateFromChange={onCustomDateFromChange}
             customDateTo={customDateTo}
             onCustomDateToChange={onCustomDateToChange}
-            dataType={dataType}
             financialYear={selectedYear}
           />
 
@@ -149,23 +142,11 @@ export function RepPerformanceToolbar({
             type="button"
             onClick={onGoToProjections}
             className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-primary/30 bg-primary-muted/40 px-2.5 text-2xs font-semibold text-primary transition hover:bg-primary-muted/70"
-            title="Report metric, Data Type (Approved/Billed), and GST setting are synced from Sales Rep Projections for this Financial Year. Click to configure."
+            title="Report metric is synced from Sales Rep Projections for this Financial Year. Click to configure."
           >
             <span className="font-bold">
               {projectionMode === "value" ? "Value (₹)" : "Qty"}
             </span>
-            <span className="text-muted">·</span>
-            <span className="rounded bg-indigo-100/90 dark:bg-indigo-950/70 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:text-indigo-300">
-              {dataType === "billed" ? "Billed" : "Approved"}
-            </span>
-            {projectionMode === "value" && (
-              <>
-                <span className="text-muted">·</span>
-                <span className="rounded bg-emerald-100/90 dark:bg-emerald-950/70 px-1.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                  {gstMode === "without_gst" ? "Without GST" : "With GST"}
-                </span>
-              </>
-            )}
           </button>
 
           {/* Density Toggle */}

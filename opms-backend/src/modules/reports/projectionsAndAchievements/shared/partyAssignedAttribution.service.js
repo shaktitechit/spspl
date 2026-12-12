@@ -158,7 +158,6 @@ async function buildUserPartyAssignments({ partyIds = null, userIds = null, incl
  */
 async function fetchPartyOrdersAndProducts({
   partyIds,
-  dataType,
   effectiveStartDate,
   effectiveEndDate,
   orderSelect,
@@ -175,7 +174,7 @@ async function fetchPartyOrdersAndProducts({
     deletedAt: null,
     status: { $nin: ['draft', 'cancelled'] },
     party: { $in: partyIds },
-    $and: [buildOrderDateFilter(dataType, effectiveStartDate, effectiveEndDate)],
+    $and: [buildOrderDateFilter(effectiveStartDate, effectiveEndDate)],
   };
 
   const [allProducts, fetchedOrders] = await Promise.all([
@@ -195,8 +194,8 @@ async function fetchPartyOrdersAndProducts({
   });
 
   const orders = fetchedOrders.filter((ord) => {
-    if (!shouldIncludeOrderForReport(ord, dataType)) return false;
-    const eventDate = resolveOrderEventDate(ord, dataType);
+    if (!shouldIncludeOrderForReport(ord)) return false;
+    const eventDate = resolveOrderEventDate(ord);
     return isDateWithinRange(eventDate, effectiveStartDate, effectiveEndDate);
   });
 
@@ -212,8 +211,6 @@ function allocatePartyAssignedOrderShares({
   productGroups,
   productToGroupMap,
   productTypeMap,
-  dataType,
-  gstMode,
   getMonthKeyFromDate,
   resolveOrderDate,
   onShare,
@@ -224,7 +221,7 @@ function allocatePartyAssignedOrderShares({
     const partyAssignment = partyToUsersMap.get(pId);
     const assignedUserIds = partyAssignment?.assignedUserIds || [];
     const assignedCount = partyAssignment?.assignedCount || 0;
-    const eventDate = resolveOrderDate(ord, dataType);
+    const eventDate = resolveOrderDate(ord);
     const mKey = getMonthKeyFromDate(eventDate);
     const orderItems = ord.order_items || [];
 
@@ -234,8 +231,6 @@ function allocatePartyAssignedOrderShares({
           const { quantity: qty, value: val } = computeOrderLineAchievement(
             item,
             orderItems,
-            dataType,
-            gstMode,
             productTypeMap
           );
           if (qty === 0 && val === 0) return;
@@ -256,8 +251,6 @@ function allocatePartyAssignedOrderShares({
       const { quantity: qty, value: val } = computeOrderLineAchievement(
         item,
         orderItems,
-        dataType,
-        gstMode,
         productTypeMap
       );
       if (qty === 0 && val === 0) return;
@@ -295,8 +288,6 @@ module.exports = {
 async function computePartyAssignedSharesForUsers({
   userIds,
   productGroups,
-  dataType,
-  gstMode,
   effectiveStartDate,
   effectiveEndDate,
   orderSelect,
@@ -311,7 +302,6 @@ async function computePartyAssignedSharesForUsers({
     const { orders, productToGroupMap, productTypeMap } =
       await fetchPartyOrdersAndProducts({
         partyIds: matchedPartyObjectIds,
-        dataType,
         effectiveStartDate,
         effectiveEndDate,
         orderSelect,
@@ -323,8 +313,6 @@ async function computePartyAssignedSharesForUsers({
       productGroups,
       productToGroupMap,
       productTypeMap,
-      dataType,
-      gstMode,
       getMonthKeyFromDate,
       resolveOrderDate,
       onShare,

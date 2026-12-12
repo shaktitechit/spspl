@@ -9,8 +9,6 @@ import {
 } from "@/store/api";
 import type {
   ProjectionMode,
-  ProjectionDataType,
-  ProjectionGstMode,
   SalesAttributionMode,
   GridDensity,
   SelectedCellInfo,
@@ -136,10 +134,6 @@ export default function AchievementsPage({
 
   const partyPerfMode: ProjectionMode =
     partyPerfApiData?.projectionMode ?? "value";
-  const partyPerfDataType: ProjectionDataType =
-    partyPerfApiData?.dataType ?? "approved";
-  const partyPerfGstMode: ProjectionGstMode =
-    partyPerfApiData?.gstMode ?? "with_gst";
 
   const allRows = useMemo(
     () => partyPerfApiData?.rows || [],
@@ -278,10 +272,6 @@ export default function AchievementsPage({
     );
 
   const repPerfMode: ProjectionMode = repPerfApiData?.projectionMode ?? "value";
-  const repPerfDataType: ProjectionDataType =
-    repPerfApiData?.dataType ?? "approved";
-  const repPerfGstMode: ProjectionGstMode =
-    repPerfApiData?.gstMode ?? "with_gst";
 
   const repPerformanceRows = useMemo(
     () => repPerfApiData?.rows || [],
@@ -344,8 +334,6 @@ export default function AchievementsPage({
         productGroups: partyPgs,
         financialYear: selectedYear,
         projectionMode: partyPerfMode,
-        dataType: partyPerfDataType,
-        gstMode: partyPerfGstMode,
         selectedMonths,
         selectedCity,
         selectedRep,
@@ -354,7 +342,6 @@ export default function AchievementsPage({
           partyDateFilter,
           partyCustomDateFrom,
           partyCustomDateTo,
-          partyPerfDataType,
         ),
       });
     } catch {
@@ -367,8 +354,6 @@ export default function AchievementsPage({
     partyPgs,
     selectedYear,
     partyPerfMode,
-    partyPerfDataType,
-    partyPerfGstMode,
     selectedMonths,
     selectedCity,
     selectedRep,
@@ -387,15 +372,12 @@ export default function AchievementsPage({
         productGroups: repPgs,
         financialYear: repPerfYear,
         projectionMode: repPerfMode,
-        dataType: repPerfDataType,
-        gstMode: repPerfGstMode,
         selectedMonths: repPerfSelectedMonths,
         attributionMode: repAttributionMode,
         dateFilterLabel: formatDateFilterSummary(
           repPerfDateFilter,
           repPerfCustomDateFrom,
           repPerfCustomDateTo,
-          repPerfDataType,
         ),
       });
     } catch {
@@ -408,8 +390,6 @@ export default function AchievementsPage({
     repPgs,
     repPerfYear,
     repPerfMode,
-    repPerfDataType,
-    repPerfGstMode,
     repPerfSelectedMonths,
     repAttributionMode,
     repPerfDateFilter,
@@ -541,8 +521,6 @@ export default function AchievementsPage({
             onSetSelectedMonths={setSelectedMonths}
             months={FINANCIAL_MONTHS}
             projectionMode={partyPerfMode}
-            dataType={partyPerfDataType}
-            gstMode={partyPerfGstMode}
             attributionMode={partyAttributionMode}
             onAttributionModeChange={handleAttributionModeChange}
             onGoToProjections={() => goToProjections("party", selectedYear)}
@@ -608,8 +586,6 @@ export default function AchievementsPage({
             onSetSelectedMonths={setRepPerfSelectedMonths}
             months={FINANCIAL_MONTHS}
             projectionMode={repPerfMode}
-            dataType={repPerfDataType}
-            gstMode={repPerfGstMode}
             attributionMode={repAttributionMode}
             onAttributionModeChange={handleRepAttributionModeChange}
             onGoToProjections={() => goToProjections("rep", repPerfYear)}

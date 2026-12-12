@@ -3,7 +3,6 @@
 import React from "react";
 import { CalendarRange, X } from "lucide-react";
 import type {
-  ProjectionDataType,
   ReportDateFilterPreset,
 } from "../types/projectionsAchievements.types";
 
@@ -72,16 +71,15 @@ export function resolveDateFilterBounds(
 
 /**
  * Returns a human-readable label for the active date filter and date basis
- * (`Order Date` for Approved, `Billing Date` for Billed).
+ * (`Billing Date` for Billed orders).
  */
 export function formatDateFilterSummary(
   preset: ReportDateFilterPreset,
   customFrom: string,
   customTo: string,
-  dataType: ProjectionDataType,
 ): string | undefined {
   if (preset === "all") return undefined;
-  const dateBasis = dataType === "billed" ? "Billing Date" : "Order Date";
+  const dateBasis = "Billing Date";
   if (preset === "custom") {
     if (!customFrom && !customTo) return undefined;
     if (customFrom && customTo) return `${dateBasis}: ${customFrom} to ${customTo}`;
@@ -109,7 +107,6 @@ interface PerformanceDateFilterProps {
   onCustomDateFromChange: (val: string) => void;
   customDateTo: string;
   onCustomDateToChange: (val: string) => void;
-  dataType: ProjectionDataType;
   financialYear?: string;
 }
 
@@ -120,10 +117,9 @@ export function PerformanceDateFilter({
   onCustomDateFromChange,
   customDateTo,
   onCustomDateToChange,
-  dataType,
   financialYear,
 }: PerformanceDateFilterProps) {
-  const dateBasisLabel = dataType === "billed" ? "Billing Date" : "Order Date";
+  const dateBasisLabel = "Billing Date";
   const fyBounds = getFyDateBounds(financialYear);
   const isActive = dateFilter !== "all";
 
@@ -141,9 +137,7 @@ export function PerformanceDateFilter({
             ? "border-indigo-300 bg-indigo-50/80 text-indigo-900 dark:border-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-100"
             : "border-border bg-surface-muted/60 text-slate-700 dark:text-slate-300"
         }`}
-        title={`Filter achievements by ${dateBasisLabel} (${
-          dataType === "billed" ? "Billed data type" : "Approved data type"
-        })`}
+        title={`Filter achievements by ${dateBasisLabel}`}
       >
         <CalendarRange className="size-3.5 shrink-0 text-indigo-600 dark:text-indigo-400" />
         <span className="rounded bg-indigo-100/90 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700 dark:bg-indigo-900/70 dark:text-indigo-200">

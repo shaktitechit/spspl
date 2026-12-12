@@ -335,7 +335,7 @@ async function getRepProjectionsMatrix(query = {}) {
     getProjectionConfig(financialYear, 'rep'),
     getTrackedSalesReps(financialYear, query.search),
   ]);
-  const { projectionMode, dataType, gstMode } = config;
+  const { projectionMode } = config;
 
   const trackedPgIdSet = new Set(productGroups.map((pg) => pg.id));
 
@@ -428,8 +428,6 @@ async function getRepProjectionsMatrix(query = {}) {
   return {
     financialYear,
     projectionMode,
-    dataType,
-    gstMode,
     productGroups,
     matrices,
     summary,
@@ -437,7 +435,7 @@ async function getRepProjectionsMatrix(query = {}) {
 }
 
 /**
- * Updates persisted projection config (projectionMode, dataType, gstMode)
+ * Updates persisted projection config (projectionMode)
  * for Sales Rep Projections (and synced Sales Rep Performance)
  */
 async function updateRepProjectionConfig(payload, userId) {

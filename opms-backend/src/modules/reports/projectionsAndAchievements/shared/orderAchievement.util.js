@@ -42,32 +42,24 @@ function refId(value) {
 }
 
 /**
- * Builds a MongoDB date-range filter clause safe to compose inside `$and`.
+ * Builds a MongoDB date-range filter clause for billed/dispatched orders,
+ * safe to compose inside `$and`.
  */
-function buildOrderDateFilter(dataType, startDate, endDate) {
-  if (dataType === 'billed') {
-    return {
-      $or: [
-        { billing_date: { $gte: startDate, $lte: endDate } },
-        { dispatched_at: { $gte: startDate, $lte: endDate } },
-        { dispatch_date: { $gte: startDate, $lte: endDate } },
-      ],
-    };
-  }
+function buildOrderDateFilter(startDate, endDate) {
   return {
     $or: [
-      { order_date: { $gte: startDate, $lte: endDate } },
-      { order_date: null, createdAt: { $gte: startDate, $lte: endDate } },
-      { order_date: { $exists: false }, createdAt: { $gte: startDate, $lte: endDate } },
+      { billing_date: { $gte: startDate, $lte: endDate } },
+      { dispatched_at: { $gte: startDate, $lte: endDate } },
+      { dispatch_date: { $gte: startDate, $lte: endDate } },
     ],
   };
 }
 
 /**
- * Determines whether an order counts toward achievements for the given dataType ('approved' | 'billed').
+ * Determines whether a billed/dispatched order counts toward achievements.
  * Mirrors `shouldInclude` in `ordersSummary.service.js`.
  */
-function shouldIncludeOrderForReport(order, dataType) {
+function shouldIncludeOrderForReport(order) {
   if (!order || order.deletedAt != null) return false;
   const status = deriveOrderWorkflowStatus(order);
   if (
@@ -81,23 +73,14 @@ function shouldIncludeOrderForReport(order, dataType) {
     return false;
   }
 
-  if (dataType === 'billed') {
-    return Boolean(order.billing_date || order.dispatched_at || order.dispatch_date);
-  }
-
-  return true;
+  return Boolean(order.billing_date || order.dispatched_at || order.dispatch_date);
 }
 
 /**
- * Resolves the date used to bucket an order into a Financial Year & month.
- * - 'billed': billing_date || dispatched_at || dispatch_date
- * - 'approved': order_date || createdAt
+ * Resolves the billing/dispatch date used to bucket an order into a Financial Year & month.
  */
-function resolveOrderEventDate(order, dataType) {
-  const raw =
-    dataType === 'billed'
-      ? order.billing_date || order.dispatched_at || order.dispatch_date
-      : order.order_date || order.createdAt;
+function resolveOrderEventDate(order) {
+  const raw = order.billing_date || order.dispatched_at || order.dispatch_date;
   if (!raw) return null;
   const d = new Date(raw);
   return Number.isNaN(d.getTime()) ? null : d;
@@ -125,35 +108,31 @@ function isKitShellLine(item, allItems, productTypeMap) {
 }
 
 /**
- * Resolves the active commercial/fulfillment quantity for an order line.
- * - 'approved': item.approved_quantity
- * - 'billed': explicit dispatched_quantity (> 0) else fallback approved/ordered quantity
+ * Resolves the billed/dispatched quantity for an order line:
+ * explicit dispatched_quantity (> 0) else fallback approved/ordered quantity.
  */
-function resolveLineQuantity(item, dataType) {
-  if (dataType === 'billed') {
-    const explicit = num(
-      item.dispatched_quantity ?? item.dispatch_quantity ?? item.billed_dispatched_quantity
-    );
-    if (explicit > 0) return explicit;
-    return num(item.approved_quantity ?? item.ordered_quantity ?? item.quantity);
-  }
-  return num(item.approved_quantity);
+function resolveLineQuantity(item) {
+  const explicit = num(
+    item.dispatched_quantity ?? item.dispatch_quantity ?? item.billed_dispatched_quantity
+  );
+  if (explicit > 0) return explicit;
+  return num(item.approved_quantity ?? item.ordered_quantity ?? item.quantity);
 }
 
 /**
- * Computes `{ quantity, value }` contribution for a single order item under
- * the configured `dataType` ('approved' | 'billed') and `gstMode` ('with_gst' | 'without_gst').
+ * Computes `{ quantity, value }` contribution for a single billed order item,
+ * always excluding GST (taxable value).
  *
  * Kit rules:
  * - Quantity excludes kit shells (commercial-only wrapper).
  * - Value excludes kit buckets (fulfillment-only children; commercial value sits on shell).
  */
-function computeOrderLineAchievement(item, allItems, dataType, gstMode, productTypeMap) {
+function computeOrderLineAchievement(item, allItems, productTypeMap) {
   if (!item || item.line_status === 'cancelled') {
     return { quantity: 0, value: 0 };
   }
 
-  const rawQty = resolveLineQuantity(item, dataType);
+  const rawQty = resolveLineQuantity(item);
   if (rawQty <= 0) {
     return { quantity: 0, value: 0 };
   }
@@ -179,8 +158,7 @@ function computeOrderLineAchievement(item, allItems, dataType, gstMode, productT
     }
 
     const taxable = Math.max(0, gross - discount);
-    const gstPct = num(item.gst_percent ?? item.tax_percent);
-    value = gstMode === 'without_gst' ? taxable : taxable * (1 + gstPct / 100);
+    value = taxable;
   }
 
   return { quantity, value };
@@ -306,10 +284,6 @@ function pruneMonthlyProductGroups(monthlyProductGroups) {
   return pruned;
 }
 
-function getDateFieldForDataType(dataType) {
-  return dataType === 'billed' ? 'billing_date' : 'order_date';
-}
-
 function parseQueryDateBoundary(raw, isEnd = false) {
   if (!raw) return null;
   const str = String(raw).trim();
@@ -367,7 +341,6 @@ module.exports = {
   shouldIncludeOrderForReport,
   resolveOrderEventDate,
   isDateWithinRange,
-  getDateFieldForDataType,
   resolveEffectiveDateRange,
   resolveLineQuantity,
   computeOrderLineAchievement,

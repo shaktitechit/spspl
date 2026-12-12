@@ -18,7 +18,6 @@ const {
   shouldIncludeOrderForReport,
   resolveOrderEventDate,
   isDateWithinRange,
-  getDateFieldForDataType,
   resolveEffectiveDateRange,
   computeOrderLineAchievement,
   resolveMatchedProductGroupId,
@@ -59,7 +58,7 @@ async function getRepPerformanceReport(query = {}) {
     getProjectionConfig(financialYear, 'rep'),
     getTrackedSalesReps(financialYear, query.search),
   ]);
-  const { projectionMode, dataType, gstMode } = config;
+  const { projectionMode } = config;
   const {
     effectiveStartDate,
     effectiveEndDate,
@@ -124,8 +123,6 @@ async function getRepPerformanceReport(query = {}) {
       await computePartyAssignedSharesForUsers({
         userIds: repIds,
         productGroups,
-        dataType,
-        gstMode,
         effectiveStartDate,
         effectiveEndDate,
         orderSelect: ORDER_ACHIEVEMENT_SELECT,
@@ -155,7 +152,7 @@ async function getRepPerformanceReport(query = {}) {
                 { created_by: { $in: repIds } },
               ],
             },
-            buildOrderDateFilter(dataType, effectiveStartDate, effectiveEndDate),
+            buildOrderDateFilter(effectiveStartDate, effectiveEndDate),
           ],
         })
           .select(ORDER_ACHIEVEMENT_SELECT)
@@ -172,8 +169,8 @@ async function getRepPerformanceReport(query = {}) {
       });
 
       fetchedOrders.forEach((ord) => {
-        if (!shouldIncludeOrderForReport(ord, dataType)) return;
-        const eventDate = resolveOrderEventDate(ord, dataType);
+        if (!shouldIncludeOrderForReport(ord)) return;
+        const eventDate = resolveOrderEventDate(ord);
         if (!isDateWithinRange(eventDate, effectiveStartDate, effectiveEndDate)) return;
 
         const repObjId = ord.assigned_sales_user || ord.created_by;
@@ -188,8 +185,6 @@ async function getRepPerformanceReport(query = {}) {
           const { quantity: qty, value: val } = computeOrderLineAchievement(
             item,
             orderItems,
-            dataType,
-            gstMode,
             productTypeMap
           );
           if (qty === 0 && val === 0) return;
@@ -284,13 +279,11 @@ async function getRepPerformanceReport(query = {}) {
   return {
     financialYear,
     projectionMode,
-    dataType,
-    gstMode,
     attributionMode,
     dateFilter: {
       dateFrom,
       dateTo,
-      dateField: getDateFieldForDataType(dataType),
+      dateField: 'billing_date',
     },
     activeMonthKey,
     months: FINANCIAL_MONTHS,

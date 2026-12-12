@@ -3,8 +3,6 @@ import type {
   MonthColumn,
   ProductGroupColumn,
   ProjectionMode,
-  ProjectionDataType,
-  ProjectionGstMode,
   SalesAttributionMode,
 } from "../types/projectionsAchievements.types";
 import {
@@ -34,8 +32,6 @@ export interface ExportRepPerformanceParams {
   productGroups: readonly ProductGroupColumn[];
   financialYear: string;
   projectionMode: ProjectionMode;
-  dataType?: ProjectionDataType;
-  gstMode?: ProjectionGstMode;
   selectedMonths: readonly string[];
   attributionMode?: SalesAttributionMode;
   dateFilterLabel?: string;
@@ -47,8 +43,6 @@ export async function buildRepPerformanceWorkbook({
   productGroups,
   financialYear,
   projectionMode,
-  dataType = "approved",
-  gstMode = "with_gst",
   selectedMonths,
   attributionMode = "order_rep",
   dateFilterLabel,
@@ -90,8 +84,6 @@ export async function buildRepPerformanceWorkbook({
   ws.getColumn(fyTotalCol).width = 16;
 
   // Rows 1 & 2: Title Banner
-  const dataTypeLabel = dataType === "billed" ? "Billed" : "Approved";
-  const gstLabel = gstMode === "without_gst" ? "Without GST" : "With GST";
   const attributionLabel =
     attributionMode === "party_assigned"
       ? "Party Assigned Users (Equal Split)"
@@ -102,8 +94,6 @@ export async function buildRepPerformanceWorkbook({
     `Sales Rep Performance Report — FY ${financialYear}`,
     [
       `Metric: ${modeLabel}`,
-      `Data Type: ${dataTypeLabel}`,
-      isValue ? `GST: ${gstLabel}` : null,
       `Attribution: ${attributionLabel}`,
       dateFilterLabel || null,
       `PG Breakdown: ${monthsSummary.label}`,
@@ -573,17 +563,12 @@ export async function exportRepPerformanceExcel(
 ): Promise<void> {
   const workbook = await buildRepPerformanceWorkbook(params);
   const unitLabel = params.projectionMode === "value" ? "Value" : "Qty";
-  const dataTypeTag = params.dataType === "billed" ? "Billed" : "Approved";
-  const gstTag =
-    params.projectionMode === "value"
-      ? `_${params.gstMode === "without_gst" ? "ExclGST" : "InclGST"}`
-      : "";
   const { filenamePart } = formatSelectedMonthsSummary(
     params.months,
     params.selectedMonths,
   );
   await downloadWorkbook(
     workbook,
-    `SalesRep_Performance_${params.financialYear}_${unitLabel}_${dataTypeTag}${gstTag}_PG_${filenamePart}.xlsx`,
+    `SalesRep_Performance_${params.financialYear}_${unitLabel}_PG_${filenamePart}.xlsx`,
   );
 }

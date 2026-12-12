@@ -19,7 +19,6 @@ const {
   shouldIncludeOrderForReport,
   resolveOrderEventDate,
   isDateWithinRange,
-  getDateFieldForDataType,
   resolveEffectiveDateRange,
   computeOrderLineAchievement,
   resolveMatchedProductGroupId,
@@ -94,7 +93,7 @@ async function getPartyPerformanceReport(query = {}) {
       search: query.search,
     }),
   ]);
-  const { projectionMode, dataType, gstMode } = config;
+  const { projectionMode } = config;
   const {
     effectiveStartDate,
     effectiveEndDate,
@@ -123,7 +122,7 @@ async function getPartyPerformanceReport(query = {}) {
       deletedAt: null,
       status: { $nin: ['draft', 'cancelled'] },
       party: { $in: partyIds },
-      $and: [buildOrderDateFilter(dataType, effectiveStartDate, effectiveEndDate)],
+      $and: [buildOrderDateFilter(effectiveStartDate, effectiveEndDate)],
     };
 
     if (attributionMode === 'order_rep' && hasValidSalesPersonFilter) {
@@ -169,8 +168,8 @@ async function getPartyPerformanceReport(query = {}) {
     });
 
     const eligibleOrders = orders.filter((ord) => {
-      if (!shouldIncludeOrderForReport(ord, dataType)) return false;
-      const eventDate = resolveOrderEventDate(ord, dataType);
+      if (!shouldIncludeOrderForReport(ord)) return false;
+      const eventDate = resolveOrderEventDate(ord);
       return isDateWithinRange(eventDate, effectiveStartDate, effectiveEndDate);
     });
 
@@ -180,8 +179,6 @@ async function getPartyPerformanceReport(query = {}) {
       productGroups,
       productToGroupMap,
       productTypeMap,
-      dataType,
-      gstMode,
       getMonthKeyFromDate,
       resolveOrderDate: resolveOrderEventDate,
       onShare: ({ partyId, userId, monthKey, productGroupId, quantity, value }) => {
@@ -206,8 +203,8 @@ async function getPartyPerformanceReport(query = {}) {
     });
   } else {
     orders.forEach((ord) => {
-      if (!shouldIncludeOrderForReport(ord, dataType)) return;
-      const eventDate = resolveOrderEventDate(ord, dataType);
+      if (!shouldIncludeOrderForReport(ord)) return;
+      const eventDate = resolveOrderEventDate(ord);
       if (!isDateWithinRange(eventDate, effectiveStartDate, effectiveEndDate)) return;
 
       const pId = String(ord.party);
@@ -232,8 +229,6 @@ async function getPartyPerformanceReport(query = {}) {
         const { quantity: qty, value: val } = computeOrderLineAchievement(
           item,
           orderItems,
-          dataType,
-          gstMode,
           productTypeMap
         );
         if (qty === 0 && val === 0) return;
@@ -384,13 +379,11 @@ async function getPartyPerformanceReport(query = {}) {
   return {
     financialYear,
     projectionMode,
-    dataType,
-    gstMode,
     attributionMode,
     dateFilter: {
       dateFrom,
       dateTo,
-      dateField: getDateFieldForDataType(dataType),
+      dateField: 'billing_date',
     },
     activeMonthKey,
     months: FINANCIAL_MONTHS,
