@@ -200,7 +200,7 @@ export function ListLeadsPage({ portalHome = "/dashboard", scope, fixedSource }:
 
   const { data: sources } = useListLeadSourcesQuery();
   const { data: usersData } = useListUsersQuery();
-  const { data: catalogProductsData } = useListProductsQuery({ limit: "200" });
+  const { data: catalogProductsData } = useListProductsQuery({ limit: "200", sales_only: "true" });
   const { data: partiesData } = useListPartiesQuery({ limit: "200" });
 
   const { isAdmin: isRoleAdmin, isManager: isRoleManager, isCoordinator: isRoleCoord, isExecutive: isRoleExecutive } = useLeadManagerRole();

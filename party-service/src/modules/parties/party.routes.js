@@ -22,6 +22,7 @@ router.get(
   controller.listDeleted,
 );
 router.get('/', requireDepartment(...readDepartments), controller.list);
+router.post('/check-duplicate', requireDepartment(...readDepartments), controller.checkDuplicate);
 router.post('/bulk', requireDepartment(...manageDepartments), controller.bulkCreate);
 router.post('/bulk-assign', requireDepartment(...manageDepartments), controller.bulkAssign);
 router.post('/bulk-delete', requireDepartment(...manageDepartments), controller.bulkDelete);

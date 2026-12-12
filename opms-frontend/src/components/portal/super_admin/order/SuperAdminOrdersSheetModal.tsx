@@ -981,7 +981,7 @@ export function SuperAdminOrdersSheetModal({
 
   const partiesQ = useListPartiesQuery({}, { skip: !isOpen });
   const usersQ = useListUsersQuery({}, { skip: !isOpen });
-  const productsQ = useListProductsQuery({}, { skip: !isOpen });
+  const productsQ = useListProductsQuery({ sales_only: "true" }, { skip: !isOpen });
   const approvalsQ = useListOrderApprovalsQuery({}, { skip: !isOpen });
   const dispatchesQ = useListDispatchesQuery({}, { skip: !isOpen });
   const transportsQ = useListTransportsQuery({}, { skip: !isOpen });

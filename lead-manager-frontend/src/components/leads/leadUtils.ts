@@ -327,9 +327,10 @@ export function isSeniorLeadRole(user: AuthUserLike): boolean {
   return isAdmin(user as any) || isManager(user as any) || isCoordinator(user as any);
 }
 
-/** Returns true if user can quick add new products to the catalog (coordinator, manager, admin; not executive) */
+/** Returns true if user can quick add new products to the catalog (admin only) */
 export function canQuickAddProduct(user: AuthUserLike): boolean {
-  return isSeniorLeadRole(user);
+  if (!user) return false;
+  return isAdmin(user as any);
 }
 
 /** Returns true if the user is in the admin department */

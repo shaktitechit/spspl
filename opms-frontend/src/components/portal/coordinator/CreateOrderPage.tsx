@@ -770,7 +770,7 @@ export default function CoordinatorCreateOrderPage({
   const user = useAppSelector((s) => s.auth.user);
 
   const partiesQ = useListPartiesQuery({ status: "active" });
-  const productsQ = useListProductsQuery({});
+  const productsQ = useListProductsQuery({ sales_only: "true" });
   const kitItemsQ = useListProductKitItemsQuery({ paginate: "false" });
   const salesUsersQ = useListUsersQuery({});
 

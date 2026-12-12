@@ -421,7 +421,7 @@ export default function CreateOrderPage() {
   const router = useRouter();
   const user = useAppSelector((s) => s.auth.user);
   const partiesQ = useListPartiesQuery({ status: "active" });
-  const productsQ = useListProductsQuery({});
+  const productsQ = useListProductsQuery({ sales_only: "true" });
   const kitItemsQ = useListProductKitItemsQuery({ paginate: "false" });
 
   const parties = useMemo(() => pickList(partiesQ.data), [partiesQ.data]);

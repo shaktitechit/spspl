@@ -83,6 +83,16 @@ const productSchema = new mongoose.Schema(
     },
 
     /**
+     * Product categories (many-to-many)
+     */
+    product_categories: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "ProductCategory",
+      },
+    ],
+
+    /**
      * Brand name
      */
     brand: {
@@ -258,6 +268,10 @@ productSchema.index({
 productSchema.index({
   is_featured: 1,
   is_active: 1,
+});
+
+productSchema.index({
+  product_categories: 1,
 });
 
 /* -------------------------------------------------------

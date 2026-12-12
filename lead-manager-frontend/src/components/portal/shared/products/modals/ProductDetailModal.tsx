@@ -24,7 +24,7 @@ import {
   normalizeRichHtml,
   sanitizeRichHtml,
 } from "@/components/quotations/shared/richText";
-import { ArrowRight, Link2, Plus } from "lucide-react";
+import { ArrowRight, Link2, Plus, X, Tags } from "lucide-react";
 import {
   compositionToDraftItems,
   compositionToHeadKit,
@@ -39,6 +39,7 @@ import {
   type HeadKitConfig,
 } from "../components/KitBucketItemsEditor";
 import ProductGroupDetailModal from "./ProductGroupDetailModal";
+import ProductCategoryDetailModal from "./ProductCategoryDetailModal";
 import ProductBrandDetailModal from "./ProductBrandDetailModal";
 import ProductManufacturerDetailModal from "./ProductManufacturerDetailModal";
 import ProductUnitDetailModal from "./ProductUnitDetailModal";
@@ -99,6 +100,7 @@ type ProductState = {
   generic_name: string;
   hsn_code: string;
   product_group: string;
+  product_categories: string[];
   brand: string;
   manufacturer: string;
   unit: string;
@@ -122,6 +124,7 @@ const defaultProductState = (): ProductState => ({
   generic_name: "",
   hsn_code: "",
   product_group: "",
+  product_categories: [],
   brand: "",
   manufacturer: "",
   unit: "Pcs",
@@ -157,6 +160,15 @@ function productToFormState(
     // HSN code can be shared across multiple products, so keep it on duplicate
     hsn_code: stringField(p.hsn_code),
     product_group: productRefLabel(p.product_group),
+    product_categories: Array.isArray(p.product_categories)
+      ? Array.from(
+          new Set(
+            p.product_categories
+              .map((c) => productRefLabel(c))
+              .filter(Boolean),
+          ),
+        )
+      : [],
     brand: productRefLabel(p.brand),
     manufacturer: productRefLabel(p.manufacturer),
     unit: productRefLabel(p.unit) || "Pcs",
@@ -233,6 +245,8 @@ export function ProductDetailModal({
     record: Record<string, unknown>;
   } | null>(null);
   const [quickGroupOpen, setQuickGroupOpen] = useState(false);
+  const [quickCategoryOpen, setQuickCategoryOpen] = useState(false);
+  const [categorySearch, setCategorySearch] = useState("");
   const [quickBrandOpen, setQuickBrandOpen] = useState(false);
   const [quickManufacturerOpen, setQuickManufacturerOpen] = useState(false);
   const [quickUnitOpen, setQuickUnitOpen] = useState(false);
@@ -402,6 +416,7 @@ export function ProductDetailModal({
       generic_name: form.generic_name.trim() || undefined,
       hsn_code: form.hsn_code.trim() || undefined,
       product_group: groupName || undefined,
+      product_categories: form.product_categories,
       brand: form.brand.trim() || undefined,
       manufacturer: form.manufacturer.trim() || undefined,
       unit: form.unit,
@@ -481,6 +496,14 @@ export function ProductDetailModal({
         if (!valsEqual(form.hsn_code.trim(), pObj.hsn_code)) patch.hsn_code = form.hsn_code.trim() || null;
 
         if (!valsEqual(groupName, oldGroup)) patch.product_group = groupName || null;
+
+        const oldCategories = Array.isArray(pObj.product_categories)
+          ? pObj.product_categories.map((c: unknown) => productRefLabel(c)).filter(Boolean).sort()
+          : [];
+        const newCategories = [...form.product_categories].sort();
+        if (JSON.stringify(newCategories) !== JSON.stringify(oldCategories)) {
+          patch.product_categories = form.product_categories;
+        }
 
         if (!valsEqual(form.brand.trim(), oldBrand)) patch.brand = form.brand.trim() || null;
         if (!valsEqual(form.manufacturer.trim(), oldManufacturer)) patch.manufacturer = form.manufacturer.trim() || null;
@@ -852,6 +875,141 @@ export function ProductDetailModal({
                 </p>
               </div>
 
+              <div className="space-y-1.5 sm:col-span-2">
+                <div className="flex items-center justify-between">
+                  <label className={labelClass}>Product Categories (Multi-select)</label>
+                  {!isSaving && (
+                    <button
+                      type="button"
+                      onClick={() => setQuickCategoryOpen(true)}
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 transition-colors cursor-pointer"
+                      title="Quick add a new product category"
+                    >
+                      <Plus className="size-3" />
+                      <span>Add Category</span>
+                    </button>
+                  )}
+                </div>
+
+                {form.product_categories.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pb-1">
+                    {form.product_categories.map((catName) => (
+                      <span
+                        key={catName}
+                        className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-700 ring-1 ring-inset ring-blue-600/20 dark:bg-blue-500/10 dark:text-blue-300 dark:ring-blue-500/30"
+                      >
+                        <Tags className="size-3" />
+                        <span>{catName}</span>
+                        {!isSaving && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setForm((f) => ({
+                                ...f,
+                                product_categories: f.product_categories.filter((c) => c !== catName),
+                              }))
+                            }
+                            className="ml-0.5 rounded-full p-0.5 hover:bg-blue-200/60 dark:hover:bg-blue-500/25 cursor-pointer"
+                            aria-label={`Remove ${catName}`}
+                          >
+                            <X className="size-3" />
+                          </button>
+                        )}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                <input
+                  type="text"
+                  className={inputClass}
+                  placeholder="Search categories to select or type to filter..."
+                  value={categorySearch}
+                  onChange={(e) => setCategorySearch(e.target.value)}
+                  disabled={isSaving}
+                />
+
+                <div className="max-h-32 overflow-y-auto rounded-lg border border-slate-200/90 bg-slate-50/50 p-2 dark:border-white/10 dark:bg-slate-950/50">
+                  {(() => {
+                    const q = categorySearch.trim().toLowerCase();
+                    const allCats = metaOptions?.categories ?? [];
+                    const filteredCats = q
+                      ? allCats.filter((c) => c.name.toLowerCase().includes(q))
+                      : allCats;
+
+                    if (filteredCats.length === 0) {
+                      return (
+                        <div className="py-2 text-center text-2xs text-slate-500 dark:text-slate-400">
+                          {q ? (
+                            <button
+                              type="button"
+                              disabled={isSaving}
+                              onClick={() => {
+                                const trimmed = categorySearch.trim();
+                                if (trimmed && !form.product_categories.includes(trimmed)) {
+                                  setForm((f) => ({
+                                    ...f,
+                                    product_categories: [...f.product_categories, trimmed],
+                                  }));
+                                }
+                                setCategorySearch("");
+                              }}
+                              className="text-blue-600 hover:underline dark:text-blue-400 font-semibold cursor-pointer"
+                            >
+                              + Add &ldquo;{categorySearch.trim()}&rdquo; (creates on save)
+                            </button>
+                          ) : (
+                            "No categories available yet."
+                          )}
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <div className="flex flex-wrap gap-1.5">
+                        {filteredCats.map((cat) => {
+                          const selected = form.product_categories.some(
+                            (c) => c.toLowerCase() === cat.name.toLowerCase(),
+                          );
+                          return (
+                            <button
+                              key={String(cat._id ?? cat.name)}
+                              type="button"
+                              disabled={isSaving}
+                              onClick={() => {
+                                setForm((f) => {
+                                  const exists = f.product_categories.some(
+                                    (c) => c.toLowerCase() === cat.name.toLowerCase(),
+                                  );
+                                  return {
+                                    ...f,
+                                    product_categories: exists
+                                      ? f.product_categories.filter(
+                                          (c) => c.toLowerCase() !== cat.name.toLowerCase(),
+                                        )
+                                      : [...f.product_categories, cat.name],
+                                  };
+                                });
+                              }}
+                              className={`inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition cursor-pointer ${
+                                selected
+                                  ? "bg-blue-600 text-white shadow-sm"
+                                  : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-100 dark:bg-slate-900 dark:text-slate-300 dark:border-white/10 dark:hover:bg-white/5"
+                              }`}
+                            >
+                              <span>{cat.name}</span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
+                </div>
+                <p className="text-2xs text-slate-500 dark:text-slate-400">
+                  Select one or more categories for this product.
+                </p>
+              </div>
+
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
                   <label className={labelClass}>Brand</label>
@@ -1173,6 +1331,26 @@ export function ProductDetailModal({
         onSuccess={(createdGroup) => {
           if (createdGroup?.name) {
             setForm((f) => ({ ...f, product_group: createdGroup.name }));
+          }
+        }}
+      />
+    )}
+
+    {quickCategoryOpen && (
+      <ProductCategoryDetailModal
+        create={true}
+        initialName=""
+        onClose={() => setQuickCategoryOpen(false)}
+        onSuccess={(createdCategory) => {
+          if (createdCategory?.name) {
+            setForm((f) => ({
+              ...f,
+              product_categories: f.product_categories.some(
+                (c) => c.toLowerCase() === createdCategory.name.toLowerCase(),
+              )
+                ? f.product_categories
+                : [...f.product_categories, createdCategory.name],
+            }));
           }
         }}
       />

@@ -66,6 +66,7 @@ import {
   resolveRateDisplayStatus,
 } from "@/components/portal/shared/orders/lib/orderLineRateDisplay";
 import { usePortalSettings } from "@/hooks/usePortalSettings";
+import { isAdmin as checkIsAdmin } from "@/utils/authStorage";
 import {
   buildKitCompositionMap,
   buildProductTypeMap,
@@ -673,8 +674,9 @@ export function ConvertQuotationModal({
   onSuccess,
 }: ConvertQuotationModalProps) {
   const currentUser = useAppSelector((s) => s.auth.user);
+  const isAdminUser = checkIsAdmin(currentUser as any);
   const { data: partiesRaw, refetch: refetchParties } = useListPartiesQuery({ paginate: "false" });
-  const { data: productsRaw, refetch: refetchProducts } = useListProductsQuery({ paginate: "false" });
+  const { data: productsRaw, refetch: refetchProducts } = useListProductsQuery({ paginate: "false", sales_only: "true" });
   const kitItemsQ = useListProductKitItemsQuery({ paginate: "false" }, { skip: !open });
   const { data: usersRaw } = useListUsersQuery();
 
@@ -1153,21 +1155,26 @@ export function ConvertQuotationModal({
     setPartyId(newPartyId);
   };
 
-  const handleProductChange = (index: number, productId: string) => {
-    const p = products.find((x) => String(x._id ?? x.id) === productId);
-    if (!p) return;
-
+  const buildLineRowFromProduct = (
+    p: Record<string, unknown>,
+    baseLine?: Partial<LineRow>,
+  ): LineRow => {
+    const productId = String(p._id ?? p.id ?? "");
     const getLabel = (v: unknown) =>
       typeof v === "object" && v !== null
         ? String((v as { name?: unknown }).name ?? "")
         : String(v ?? "");
 
-    const currentLine = lines[index];
-    const rateType = currentLine.rate_type || "SR";
+    const rateType = baseLine?.rate_type || "SR";
     const resolvedPrice = resolvePriceForLine(productId, rateType, p);
 
-    const nextLine: LineRow = {
-      ...currentLine,
+    return {
+      quantity: 1,
+      free_qty: 0,
+      discount_percent: 0,
+      discount_amount: 0,
+      remarks: "",
+      ...baseLine,
       productId,
       product_name: String(p.product_name ?? p.name ?? ""),
       sku: String(p.sku ?? ""),
@@ -1187,8 +1194,26 @@ export function ConvertQuotationModal({
       approval_reason: "",
       rate_mapped: false,
     };
+  };
 
+  const handleProductChange = (index: number, productId: string) => {
+    const p = products.find((x) => String(x._id ?? x.id) === productId);
+    if (!p) return;
+
+    const nextLine = buildLineRowFromProduct(p, lines[index]);
     setLines((prev) => prev.map((l, i) => (i === index ? nextLine : l)));
+  };
+
+  const handleAddCatalogProduct = (productId: string) => {
+    const p = products.find((x) => String(x._id ?? x.id) === productId);
+    if (!p) return;
+
+    setLines((prev) => {
+      if (prev.length === 1 && !prev[0].productId) {
+        return [buildLineRowFromProduct(p, prev[0])];
+      }
+      return [...prev, buildLineRowFromProduct(p)];
+    });
   };
 
   const handleRateTypeChange = (
@@ -1302,23 +1327,6 @@ export function ConvertQuotationModal({
     },
     [mapPriceLineIndex, rateCheckQ],
   );
-
-  const addLine = () => {
-    setLines((prev) => [
-      ...prev,
-      {
-        productId: "",
-        quantity: 1,
-        free_qty: 0,
-        unit_price: 0,
-        rate_type: "SR",
-        discount_percent: 0,
-        discount_amount: 0,
-        gst_percent: 18,
-        remarks: "",
-      },
-    ]);
-  };
 
   const handleAddPreviousItems = (itemsToAdd: QuickAddProductPayload[]) => {
     if (!itemsToAdd.length) return;
@@ -2016,30 +2024,48 @@ export function ConvertQuotationModal({
                         Line Items ({lines.filter((l) => l.productId).length})
                       </h2>
                       <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const emptyIdx = lines.findIndex(
-                              (l) => !l.productId,
-                            );
-                            setQuickAddProductLineIndex(
-                              emptyIdx >= 0 ? emptyIdx : lines.length,
-                            );
-                            setQuickProductInitialName("");
-                          }}
-                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                        >
-                          <Plus className="h-3.5 w-3.5 text-teal-600" /> Quick
-                          Add Product
-                        </button>
-                        <button
-                          type="button"
-                          onClick={addLine}
-                          className="inline-flex items-center gap-1 rounded-md bg-teal-50 px-2.5 py-1.5 text-xs font-medium text-teal-700 hover:bg-teal-100"
-                        >
-                          <Plus className="h-3.5 w-3.5" /> Add Item
-                        </button>
+                        {isAdminUser && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const emptyIdx = lines.findIndex(
+                                (l) => !l.productId,
+                              );
+                              setQuickAddProductLineIndex(
+                                emptyIdx >= 0 ? emptyIdx : lines.length,
+                              );
+                              setQuickProductInitialName("");
+                            }}
+                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                          >
+                            <Plus className="h-3.5 w-3.5 text-teal-600" /> Quick
+                            Add Product
+                          </button>
+                        )}
                       </div>
+                    </div>
+
+                    <div className="border-b border-slate-100 bg-slate-50/50 px-5 py-3">
+                      <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-slate-600">
+                        <Search className="h-3.5 w-3.5 text-teal-600" />
+                        <span>Search Catalog &amp; Add Item</span>
+                      </div>
+                      <ProductAutocomplete
+                        products={products}
+                        value=""
+                        onChange={(pid) => handleAddCatalogProduct(pid)}
+                        onQuickAdd={
+                          isAdminUser
+                            ? (searchQuery) => {
+                                const emptyIdx = lines.findIndex((l) => !l.productId);
+                                setQuickProductInitialName(searchQuery || "");
+                                setQuickAddProductLineIndex(
+                                  emptyIdx >= 0 ? emptyIdx : lines.length,
+                                );
+                              }
+                            : undefined
+                        }
+                      />
                     </div>
 
                     <div className="w-full overflow-x-visible">
@@ -2121,12 +2147,16 @@ export function ConvertQuotationModal({
                                     onChange={(pid) =>
                                       void handleProductChange(i, pid)
                                     }
-                                    onQuickAdd={(searchQuery) => {
-                                      setQuickProductInitialName(
-                                        searchQuery || line.product_name || "",
-                                      );
-                                      setQuickAddProductLineIndex(i);
-                                    }}
+                                    onQuickAdd={
+                                      isAdminUser
+                                        ? (searchQuery) => {
+                                            setQuickProductInitialName(
+                                              searchQuery || line.product_name || "",
+                                            );
+                                            setQuickAddProductLineIndex(i);
+                                          }
+                                        : undefined
+                                    }
                                   />
                                   {line.productId && (
                                     <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
@@ -2378,15 +2408,6 @@ export function ConvertQuotationModal({
                       </table>
                     </div>
 
-                    <div className="border-t border-slate-100 px-5 py-3">
-                      <button
-                        type="button"
-                        onClick={addLine}
-                        className="inline-flex items-center gap-1.5 text-xs font-medium text-teal-600 hover:text-teal-700"
-                      >
-                        <Plus className="h-3.5 w-3.5" /> Add another item
-                      </button>
-                    </div>
                   </div>
 
                   {/* Email Notification Controls */}
@@ -2691,7 +2712,7 @@ export function ConvertQuotationModal({
       />
 
       {/* Quick Add Product Modal */}
-      {quickAddProductLineIndex !== null && (
+      {isAdminUser && quickAddProductLineIndex !== null && (
         <ProductDetailModal
           productId={null}
           create

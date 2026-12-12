@@ -716,8 +716,11 @@ export function GoogleSheetPartiesModal({
       toast.success("Added new party row!");
       refetch();
       if (onSuccess) onSuccess();
-    } catch (err) {
-      toast.error("Failed to create party");
+    } catch (err: unknown) {
+      const msg =
+        (err as { data?: { message?: string } })?.data?.message ||
+        "Failed to create party";
+      toast.error(msg);
     }
   };
 

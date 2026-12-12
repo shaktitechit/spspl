@@ -899,7 +899,7 @@ export default function AdminCreateOrderPage({
   const user = useAppSelector((s) => s.auth.user);
   const portalConfig = PORTAL_CREATE_CONFIG[portalHome];
   const partiesQ = useListPartiesQuery({ status: "active" });
-  const productsQ = useListProductsQuery({});
+  const productsQ = useListProductsQuery({ sales_only: "true" });
   const kitItemsQ = useListProductKitItemsQuery({ paginate: "false" });
   const salesUsersQ = useListUsersQuery({});
 

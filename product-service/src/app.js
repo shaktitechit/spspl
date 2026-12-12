@@ -8,6 +8,7 @@ const { notFound } = require('./middlewares/notFound.middleware');
 
 const productRoutes = require('./modules/products/product.routes');
 const productGroupRoutes = require('./modules/productGroups/productGroup.routes');
+const productCategoryRoutes = require('./modules/productCategories/productCategory.routes');
 const productBrandRoutes = require('./modules/productBrands/productBrand.routes');
 const productManufacturerRoutes = require('./modules/productManufacturers/productManufacturer.routes');
 const productUnitRoutes = require('./modules/productUnits/productUnit.routes');
@@ -27,6 +28,7 @@ app.get(['/health', '/api/health'], (req, res) => {
 
 app.use('/api/products', productRoutes);
 app.use('/api/product-groups', productGroupRoutes);
+app.use('/api/product-categories', productCategoryRoutes);
 app.use('/api/product-brands', productBrandRoutes);
 app.use('/api/product-manufacturers', productManufacturerRoutes);
 app.use('/api/product-units', productUnitRoutes);

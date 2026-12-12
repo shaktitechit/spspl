@@ -2209,6 +2209,7 @@ function registerModels() {
           "return",
           "order_due_sheet",
           "product_group",
+          "product_category",
           "product_brand",
           "product_manufacturer",
           "product_kit_item",

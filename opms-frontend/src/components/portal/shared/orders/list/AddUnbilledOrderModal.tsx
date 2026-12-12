@@ -328,7 +328,7 @@ export function AddUnbilledOrderModal({
 
   const [createUnbilledOrder] = useCreateUnbilledOrderMutation();
   const [patchUnbilledOrder] = usePatchUnbilledOrderMutation();
-  const productsQ = useListProductsQuery(undefined, { skip: !isOpen });
+  const productsQ = useListProductsQuery({ sales_only: "true" }, { skip: !isOpen });
 
   const isEditMode = mode === "edit" && Boolean(initialRecord);
 

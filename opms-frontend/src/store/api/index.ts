@@ -23,6 +23,7 @@ export * from "./slices/ordersApi";
 export * from "./slices/orderApprovalApi";
 export * from "./slices/productsApi";
 export * from "./slices/productGroupsApi";
+export * from "./slices/productCategoriesApi";
 export * from "./slices/productBrandsApi";
 export * from "./slices/productManufacturersApi";
 export * from "./slices/productUnitsApi";

@@ -12,6 +12,7 @@ export type ProductWriteBody = {
   sku?: string | null;
   hsn_code?: string | null;
   product_group?: string | null;
+  product_categories?: string[];
   brand?: string | null;
   manufacturer?: string | null;
   unit?: string;
@@ -36,6 +37,8 @@ export type ProductWriteBody = {
 export type ProductListParams = {
   search?: string;
   group?: string;
+  category?: string;
+  sales_only?: "true" | "false";
   status?: string;
   /** Filter featured products: `"true"` | `"false"` | `"all"` */
   is_featured?: string;
@@ -82,6 +85,7 @@ export const productsApi = medicaApi.injectEndpoints({
     }),
     getProductMetaOptions: build.query<{
       groups: { _id: string; name: string }[];
+      categories: { _id: string; name: string }[];
       brands: { _id: string; name: string }[];
       manufacturers: { _id: string; name: string }[];
       units: { _id: string; name: string; is_default?: boolean }[];
@@ -96,6 +100,7 @@ export const productsApi = medicaApi.injectEndpoints({
       invalidatesTags: [
         "Products",
         "ProductGroups",
+        "ProductCategories",
         "ProductBrands",
         "ProductManufacturers",
       ],
@@ -114,6 +119,7 @@ export const productsApi = medicaApi.injectEndpoints({
         "Products",
         { type: "Products", id: arg.id },
         "ProductGroups",
+        "ProductCategories",
         "ProductBrands",
         "ProductManufacturers",
       ],
@@ -148,6 +154,7 @@ export const productsApi = medicaApi.injectEndpoints({
       invalidatesTags: [
         "Products",
         "ProductGroups",
+        "ProductCategories",
         "ProductBrands",
         "ProductManufacturers",
       ],

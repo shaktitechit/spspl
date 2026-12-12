@@ -17,6 +17,14 @@ const {
   inferZoneIdForParty,
   hydratePartyZoneIdsFromMembership,
 } = require('./partyZone.sync');
+const {
+  buildDuplicateFields,
+  findDuplicateParties,
+  assertNoDuplicateParty,
+  normalizeGst,
+  normalizePartyName,
+  extractNormalizedPhones,
+} = require('./partyDuplicate.util');
 
 const nf = 'Party not found';
 
@@ -492,11 +500,19 @@ async function applyPartyCategoryField(body) {
   return body;
 }
 
+async function checkDuplicate(body = {}) {
+  const { Party } = getModels();
+  return findDuplicateParties(Party, body, {
+    excludeId: body.excludeId || null,
+    includeDeleted: true,
+  });
+}
+
 async function create(body, user) {
   await resolvePartyGeoFields(body);
   await applyPartyZoneField(body);
   await applyPartyCategoryField(body);
-  const gst = body.gst_no != null ? String(body.gst_no).trim().toUpperCase() : '';
+  const gst = normalizeGst(body.gst_no);
   const contacts = sanitizeContacts(body.contacts);
   const primary = primaryContactFields(contacts);
   const assignedUsers =
@@ -550,7 +566,14 @@ async function create(body, user) {
     created_by: user._id,
   };
 
-  const doc = await getModels().Party.create(payload);
+  const Party = getModels().Party;
+  await assertNoDuplicateParty(Party, payload, {
+    allowDuplicate: Boolean(body.allowDuplicate),
+    ignoreDeleted: Boolean(body.ignoreDeleted),
+  });
+  Object.assign(payload, buildDuplicateFields(payload));
+
+  const doc = await Party.create(payload);
   await doc.populate('assigned_users', ASSIGNED_USER_SELECT);
   const plain = toPlain(doc.toObject());
   if (body.zone_id) {
@@ -620,6 +643,30 @@ async function update(id, patch, user) {
     throw new ApiError(400, 'No valid fields to patch');
   }
 
+  const dupKeys = ['party_name', 'gst_no', 'mobile', 'contacts', 'state_id', 'city_id', 'state', 'billing_address'];
+  const touchesIdentity = dupKeys.some((k) => Object.prototype.hasOwnProperty.call(sanitized, k));
+  if (touchesIdentity) {
+    const candidate = {
+      party_name: sanitized.party_name !== undefined ? sanitized.party_name : doc.party_name,
+      gst_no: sanitized.gst_no !== undefined ? sanitized.gst_no : doc.gst_no,
+      mobile: sanitized.mobile !== undefined ? sanitized.mobile : doc.mobile,
+      contacts: sanitized.contacts !== undefined ? sanitized.contacts : doc.contacts,
+      state_id: sanitized.state_id !== undefined ? sanitized.state_id : doc.state_id,
+      city_id: sanitized.city_id !== undefined ? sanitized.city_id : doc.city_id,
+      state: sanitized.state !== undefined ? sanitized.state : doc.state,
+      billing_address: sanitized.billing_address !== undefined ? sanitized.billing_address : doc.billing_address,
+    };
+    await assertNoDuplicateParty(getModels().Party, candidate, {
+      excludeId: id,
+      allowDuplicate: Boolean(patch.allowDuplicate),
+      ignoreDeleted: Boolean(patch.ignoreDeleted),
+    });
+    const derived = buildDuplicateFields(candidate);
+    if (sanitized.gst_no !== undefined) sanitized.gst_no = derived.gst_no;
+    sanitized.party_name_normalized = derived.party_name_normalized;
+    sanitized.normalized_phones = derived.normalized_phones;
+  }
+
   const zoneChanged = Object.prototype.hasOwnProperty.call(sanitized, 'zone_id');
   const assignedUsersChanged = Object.prototype.hasOwnProperty.call(sanitized, 'assigned_users');
   doc.set(sanitized);
@@ -680,24 +727,76 @@ async function bulkCreate(items, user) {
 
   const { Party } = getModels();
   const createdParties = [];
+  const skipped = [];
 
+  // Pre-compute normalized keys across batch for fast DB + in-file duplicate detection
+  const batchGsts = new Set();
+  const batchNames = new Set();
+  const batchPhones = new Set();
   for (const item of items) {
+    const g = normalizeGst(item.gst_no);
+    if (g) batchGsts.add(g);
+    const n = normalizePartyName(item.party_name);
+    if (n) batchNames.add(n);
+    for (const p of extractNormalizedPhones(item)) {
+      batchPhones.add(p);
+    }
+  }
+
+  const dbOr = [];
+  if (batchGsts.size > 0) dbOr.push({ gst_no: { $in: Array.from(batchGsts) } });
+  if (batchNames.size > 0) dbOr.push({ party_name_normalized: { $in: Array.from(batchNames) } });
+  if (batchPhones.size > 0) {
+    const pArr = Array.from(batchPhones);
+    dbOr.push({ normalized_phones: { $in: pArr } });
+    dbOr.push({ mobile: { $in: pArr } });
+  }
+
+  const existingByGst = new Map();
+  const existingByName = new Map();
+  const existingByPhone = new Map();
+  if (dbOr.length > 0) {
+    const existingDocs = await Party.find({ $or: dbOr, deletedAt: null })
+      .select('_id party_name gst_no mobile contacts party_name_normalized normalized_phones')
+      .lean();
+    for (const ed of existingDocs) {
+      const eg = normalizeGst(ed.gst_no);
+      if (eg && !existingByGst.has(eg)) existingByGst.set(eg, ed);
+      const en = ed.party_name_normalized || normalizePartyName(ed.party_name);
+      if (en && !existingByName.has(en)) existingByName.set(en, ed);
+      const ePhones =
+        Array.isArray(ed.normalized_phones) && ed.normalized_phones.length > 0
+          ? ed.normalized_phones
+          : extractNormalizedPhones(ed);
+      for (const ep of ePhones) {
+        if (!existingByPhone.has(ep)) existingByPhone.set(ep, ed);
+      }
+    }
+  }
+
+  const seenGstInBatch = new Set();
+  const seenNameInBatch = new Set();
+  const seenPhoneInBatch = new Set();
+
+  for (let idx = 0; idx < items.length; idx++) {
+    const item = items[idx];
     const name = item.party_name != null ? String(item.party_name).trim() : '';
-    if (!name) continue;
+    if (!name) {
+      skipped.push({ index: idx, party_name: '', gst_no: '', reason: 'Missing party_name' });
+      continue;
+    }
 
     const itemBody = { ...item };
     await resolvePartyGeoFields(itemBody);
     await applyPartyZoneField(itemBody);
     await applyPartyCategoryField(itemBody);
 
-    const gst = itemBody.gst_no != null ? String(itemBody.gst_no).trim().toUpperCase() : '';
+    const gst = normalizeGst(itemBody.gst_no);
     const type = itemBody.party_type && PARTY_TYPES.has(itemBody.party_type) ? itemBody.party_type : 'customer';
 
     const contacts = sanitizeContacts(itemBody.contacts);
     const primary = primaryContactFields(contacts);
-    const assignedUsers =
-    body.assigned_users !== undefined ? await resolveAssignedUsers(body.assigned_users) : [];
-  const payload = {
+    const payload = {
       party_type: type,
       party_name: name,
       contact_person:
@@ -740,16 +839,84 @@ async function bulkCreate(items, user) {
       sra_to_date: parseDateOrNull(itemBody.sra_to_date),
     };
 
+    const derived = buildDuplicateFields(payload);
+    Object.assign(payload, derived);
+
+    // Check DB & in-batch duplicates
+    let skipReason = null;
+    let existingPartyId = null;
+
+    if (derived.gst_no) {
+      if (existingByGst.has(derived.gst_no)) {
+        const ex = existingByGst.get(derived.gst_no);
+        skipReason = `GSTIN "${derived.gst_no}" already exists (${ex.party_name})`;
+        existingPartyId = String(ex._id);
+      } else if (seenGstInBatch.has(derived.gst_no)) {
+        skipReason = `Duplicate GSTIN "${derived.gst_no}" in upload`;
+      }
+    }
+    if (!skipReason && derived.party_name_normalized) {
+      if (existingByName.has(derived.party_name_normalized)) {
+        const ex = existingByName.get(derived.party_name_normalized);
+        skipReason = `Party name "${name}" already exists (${ex.party_name})`;
+        existingPartyId = String(ex._id);
+      } else if (seenNameInBatch.has(derived.party_name_normalized)) {
+        skipReason = `Duplicate party name "${name}" in upload`;
+      }
+    }
+    if (!skipReason && derived.normalized_phones.length > 0) {
+      const dbPhoneHit = derived.normalized_phones.find((p) => existingByPhone.has(p));
+      if (dbPhoneHit) {
+        const ex = existingByPhone.get(dbPhoneHit);
+        skipReason = `Phone "${dbPhoneHit}" already exists (${ex.party_name})`;
+        existingPartyId = String(ex._id);
+      } else {
+        const batchPhoneHit = derived.normalized_phones.find((p) => seenPhoneInBatch.has(p));
+        if (batchPhoneHit) {
+          skipReason = `Duplicate phone "${batchPhoneHit}" in upload`;
+        }
+      }
+    }
+
+    if (skipReason) {
+      skipped.push({
+        index: idx,
+        party_name: name,
+        gst_no: derived.gst_no,
+        mobile: payload.mobile,
+        reason: skipReason,
+        ...(existingPartyId ? { existingPartyId } : {}),
+      });
+      continue;
+    }
+
     if (user) {
       payload.created_by = user._id;
     }
 
-    const doc = await Party.create(payload);
-    const plain = toPlain(doc.toObject());
-    if (itemBody.zone_id) {
-      await syncPartyZoneMembership(plain._id, itemBody.zone_id);
+    try {
+      const doc = await Party.create(payload);
+      const plain = toPlain(doc.toObject());
+      if (itemBody.zone_id) {
+        await syncPartyZoneMembership(plain._id, itemBody.zone_id);
+      }
+      createdParties.push(plain);
+      if (derived.gst_no) seenGstInBatch.add(derived.gst_no);
+      if (derived.party_name_normalized) seenNameInBatch.add(derived.party_name_normalized);
+      for (const p of derived.normalized_phones) seenPhoneInBatch.add(p);
+    } catch (err) {
+      if (err && (err.code === 11000 || err.code === 11001)) {
+        skipped.push({
+          index: idx,
+          party_name: name,
+          gst_no: derived.gst_no,
+          mobile: payload.mobile,
+          reason: `Duplicate key (${Object.keys(err.keyValue || {}).join(', ') || 'record'})`,
+        });
+      } else {
+        throw err;
+      }
     }
-    createdParties.push(plain);
   }
 
   if (createdParties.length > 0 && user) {
@@ -758,11 +925,19 @@ async function bulkCreate(items, user) {
       entity_type: 'party',
       entity_id: createdParties[0]._id,
       action: 'created',
-      message: `Bulk uploaded ${createdParties.length} parties`,
+      message: `Bulk uploaded ${createdParties.length} parties (skipped ${skipped.length})`,
     });
   }
 
-  return createdParties;
+  return {
+    created: createdParties,
+    skipped,
+    summary: {
+      total: items.length,
+      createdCount: createdParties.length,
+      skippedCount: skipped.length,
+    },
+  };
 }
 
 async function bulkDelete(ids, user) {
@@ -909,10 +1084,30 @@ async function syncFromGoogleSheet(row) {
   const persistPayload = { ...payload };
   delete persistPayload.city;
 
+  if (!doc && (persistPayload.party_name || persistPayload.mobile)) {
+    const dupCheck = await findDuplicateParties(Party, persistPayload, { includeDeleted: false });
+    const match = dupCheck.matches.find((m) =>
+      m.matchReasons.some((r) => r === 'name_geo' || r === 'phone_exact' || r === 'name_exact')
+    );
+    if (match) {
+      doc = await Party.findOne({ _id: match._id, deletedAt: null });
+    }
+  }
+
   if (doc) {
     for (const [k, v] of Object.entries(persistPayload)) {
       doc.set(k, v);
     }
+    const mergedForDup = {
+      party_name: doc.party_name,
+      gst_no: doc.gst_no,
+      mobile: doc.mobile,
+      contacts: doc.contacts,
+    };
+    const derived = buildDuplicateFields(mergedForDup);
+    doc.set('party_name_normalized', derived.party_name_normalized);
+    doc.set('normalized_phones', derived.normalized_phones);
+    if (derived.gst_no) doc.set('gst_no', derived.gst_no);
     await doc.save();
     await doc.populate('assigned_users', ASSIGNED_USER_SELECT);
     const plain = toPlain(doc.toObject());
@@ -928,6 +1123,7 @@ async function syncFromGoogleSheet(row) {
   // defaults
   if (!persistPayload.party_name) persistPayload.party_name = 'New Sheet Party';
   if (persistPayload.party_type === undefined) persistPayload.party_type = 'customer';
+  Object.assign(persistPayload, buildDuplicateFields(persistPayload));
 
   const newDoc = await Party.create(persistPayload);
   await newDoc.populate('assigned_users', ASSIGNED_USER_SELECT);
@@ -973,6 +1169,7 @@ async function bulkAssignUsers({ partyIds, assigned_users = [], mode = 'replace'
 module.exports = {
   list,
   get,
+  checkDuplicate,
   create,
   update,
   listDeleted,

@@ -595,7 +595,7 @@ export function QuotationFormPage({
 
   const { data: linkedLead } = useGetLeadQuery(leadId || "", { skip: !leadId });
 
-  const { data: productsData, refetch: refetchProducts } = useListProductsQuery({ paginate: "false" });
+  const { data: productsData, refetch: refetchProducts } = useListProductsQuery({ paginate: "false", sales_only: "true" });
   const { data: kitItemsData } = useListProductKitItemsQuery({ paginate: "false" });
   const [locallyAddedProducts, setLocallyAddedProducts] = useState<CatalogProduct[]>([]);
   const products = useMemo(() => {

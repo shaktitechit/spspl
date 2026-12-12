@@ -15,6 +15,17 @@ export type ProductGroupRecord = {
   updatedAt?: string;
 };
 
+export type ProductCategoryRecord = {
+  _id: string;
+  name: string;
+  description?: string;
+  is_active: boolean;
+  is_featured?: boolean;
+  is_included_in_sales_list?: "yes" | "no";
+  createdAt?: string;
+  updatedAt?: string;
+};
+
 export type ProductBrandRecord = {
   _id: string;
   name: string;
@@ -55,6 +66,7 @@ export type ProductWriteBody = {
   sku?: string | null;
   hsn_code?: string | null;
   product_group?: string | null;
+  product_categories?: string[];
   brand?: string | null;
   manufacturer?: string | null;
   unit?: string;
@@ -73,6 +85,8 @@ export type ProductWriteBody = {
 export type ProductListParams = {
   search?: string;
   group?: string;
+  category?: string;
+  sales_only?: "true" | "false";
   status?: string;
   /** Filter featured products: `"true"` | `"false"` | `"all"` */
   is_featured?: string;
@@ -114,6 +128,7 @@ export const productsApi = medicaApi.injectEndpoints({
     }),
     getProductMetaOptions: build.query<{
       groups: { _id: string; name: string }[];
+      categories?: { _id: string; name: string }[];
       brands: { _id: string; name: string }[];
       manufacturers: { _id: string; name: string }[];
       units?: { _id: string; name: string; is_default?: boolean }[];
@@ -128,6 +143,7 @@ export const productsApi = medicaApi.injectEndpoints({
       invalidatesTags: [
         "Products",
         "ProductGroups",
+        "ProductCategories",
         "ProductBrands",
         "ProductManufacturers",
       ],
@@ -146,6 +162,7 @@ export const productsApi = medicaApi.injectEndpoints({
         "Products",
         { type: "Products", id: arg.id },
         "ProductGroups",
+        "ProductCategories",
         "ProductBrands",
         "ProductManufacturers",
       ],
@@ -180,6 +197,7 @@ export const productsApi = medicaApi.injectEndpoints({
       invalidatesTags: [
         "Products",
         "ProductGroups",
+        "ProductCategories",
         "ProductBrands",
         "ProductManufacturers",
       ],
@@ -235,6 +253,51 @@ export const productsApi = medicaApi.injectEndpoints({
         "ProductGroups",
         { type: "ProductGroups", id: arg.id },
         { type: "ProductGroups", id: "LIST" },
+        "Products",
+      ],
+    }),
+    listProductCategories: build.query<
+      { data: ProductCategoryRecord[]; total: number; page: number; limit: number; pages: number },
+      Record<string, string | number | undefined> | void
+    >({
+      query: (params) => ({
+        url: `${PRODUCT_SERVICE_URL}/api/product-categories`,
+        params: params ?? {},
+      }),
+      transformResponse: (raw: ApiEnvelope<any>) => unwrapEnvelope(raw),
+      providesTags: [{ type: "ProductCategories", id: "LIST" }],
+    }),
+    getProductCategory: build.query<ProductCategoryRecord, string>({
+      query: (id) => `${PRODUCT_SERVICE_URL}/api/product-categories/${id}`,
+      transformResponse: (raw: ApiEnvelope<ProductCategoryRecord>) =>
+        unwrapEnvelope(raw) as ProductCategoryRecord,
+      providesTags: (_r, _e, id) => [{ type: "ProductCategories", id }],
+    }),
+    createProductCategory: build.mutation<ProductCategoryRecord, Partial<ProductCategoryRecord>>({
+      query: (body) => ({
+        url: `${PRODUCT_SERVICE_URL}/api/product-categories`,
+        method: "POST",
+        body,
+      }),
+      transformResponse: (raw: ApiEnvelope<ProductCategoryRecord>) =>
+        unwrapEnvelope(raw) as ProductCategoryRecord,
+      invalidatesTags: [{ type: "ProductCategories", id: "LIST" }, "Products"],
+    }),
+    patchProductCategory: build.mutation<
+      ProductCategoryRecord,
+      { id: string; patch: Partial<ProductCategoryRecord> }
+    >({
+      query: ({ id, patch }) => ({
+        url: `${PRODUCT_SERVICE_URL}/api/product-categories/${id}`,
+        method: "PATCH",
+        body: patch,
+      }),
+      transformResponse: (raw: ApiEnvelope<ProductCategoryRecord>) =>
+        unwrapEnvelope(raw) as ProductCategoryRecord,
+      invalidatesTags: (_r, _e, arg) => [
+        "ProductCategories",
+        { type: "ProductCategories", id: arg.id },
+        { type: "ProductCategories", id: "LIST" },
         "Products",
       ],
     }),
@@ -398,6 +461,10 @@ export const {
   useGetProductGroupQuery,
   useCreateProductGroupMutation,
   usePatchProductGroupMutation,
+  useListProductCategoriesQuery,
+  useGetProductCategoryQuery,
+  useCreateProductCategoryMutation,
+  usePatchProductCategoryMutation,
   useListProductBrandsQuery,
   useGetProductBrandQuery,
   useCreateProductBrandMutation,

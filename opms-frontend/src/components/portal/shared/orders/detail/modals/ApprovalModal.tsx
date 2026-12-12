@@ -200,7 +200,7 @@ export function ApprovalModal({
     skip: !open || !lineRateCheckInput,
   });
 
-  const productsQ = useListProductsQuery({}, { skip: !open });
+  const productsQ = useListProductsQuery({ sales_only: "true" }, { skip: !open });
   const kitItemsQ = useListProductKitItemsQuery(
     { paginate: "false" },
     { skip: !open },

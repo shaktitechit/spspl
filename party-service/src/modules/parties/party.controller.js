@@ -15,6 +15,10 @@ exports.get = asyncHandler(async (req, res) => {
   res.json({ success: true, data: await service.get(req.params.id) });
 });
 
+exports.checkDuplicate = asyncHandler(async (req, res) => {
+  res.json({ success: true, data: await service.checkDuplicate(req.body || {}) });
+});
+
 exports.create = asyncHandler(async (req, res) => {
   validation.assertCreate(req.body || {});
   res.status(201).json({ success: true, data: await service.create(req.body, req.user) });

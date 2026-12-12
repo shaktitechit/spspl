@@ -26,9 +26,11 @@ export { default as ListPartyDistrictsPage } from "./shared/parties/pages/ListPa
 export { default as ListPartyCitiesPage } from "./shared/parties/pages/ListPartyCitiesPage";
 export { default as ListProductsPage } from "./shared/products/pages/ListProductsPage";
 export { default as ListProductGroupsPage } from "./shared/products/pages/ListProductGroupsPage";
+export { default as ListProductCategoriesPage } from "./shared/products/pages/ListProductCategoriesPage";
 export { default as ListProductBrandsPage } from "./shared/products/pages/ListProductBrandsPage";
 export { default as ListProductManufacturersPage } from "./shared/products/pages/ListProductManufacturersPage";
 export { default as GroupProductsPage } from "./shared/products/pages/GroupProductsPage";
+export { default as CategoryProductsPage } from "./shared/products/pages/CategoryProductsPage";
 export { default as BrandProductsPage } from "./shared/products/pages/BrandProductsPage";
 export { default as ManufacturerProductsPage } from "./shared/products/pages/ManufacturerProductsPage";
 export { default as PartyDetailPage } from "./shared/parties/pages/PartyDetailPage";

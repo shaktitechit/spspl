@@ -126,6 +126,74 @@ async function attachProductRefs(rows) {
     }),
   );
 
+  // Hydrate many-to-many product_categories array
+  const categoryIdSet = new Set();
+  const categoryNameSet = new Set();
+  for (const row of rows) {
+    if (!row || typeof row !== 'object' || !Array.isArray(row.product_categories)) continue;
+    for (const item of row.product_categories) {
+      if (item == null || item === '') continue;
+      if (typeof item === 'object' && !(item instanceof mongoose.Types.ObjectId) && item.name) continue;
+      const id = refIdString(item);
+      if (id) categoryIdSet.add(id);
+      else {
+        const name = refDisplayName(item);
+        if (name) categoryNameSet.add(name);
+      }
+    }
+  }
+
+  const catById = new Map();
+  const catByName = new Map();
+  const CategoryModel = models.ProductCategory;
+  if (CategoryModel && (categoryIdSet.size || categoryNameSet.size)) {
+    const catTasks = [];
+    if (categoryIdSet.size) {
+      catTasks.push(
+        CategoryModel.find({ _id: { $in: [...categoryIdSet] }, deletedAt: null })
+          .lean()
+          .then((docs) => {
+            for (const d of docs) catById.set(String(d._id), d);
+          })
+          .catch(() => undefined),
+      );
+    }
+    if (categoryNameSet.size) {
+      catTasks.push(
+        CategoryModel.find({ name: { $in: [...categoryNameSet] }, deletedAt: null })
+          .lean()
+          .then((docs) => {
+            for (const d of docs) catByName.set(String(d.name).trim().toLowerCase(), d);
+          })
+          .catch(() => undefined),
+      );
+    }
+    await Promise.all(catTasks);
+  }
+
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    if (!Array.isArray(row.product_categories)) {
+      row.product_categories = [];
+    } else {
+      row.product_categories = row.product_categories
+        .map((item) => {
+          if (item == null || item === '') return null;
+          if (typeof item === 'object' && !(item instanceof mongoose.Types.ObjectId) && item.name) {
+            return item;
+          }
+          const id = refIdString(item);
+          if (id) return catById.get(id) || { _id: id, name: null };
+          if (typeof item === 'string') {
+            const trimmed = item.trim();
+            return catByName.get(trimmed.toLowerCase()) || (trimmed ? { name: trimmed } : null);
+          }
+          return null;
+        })
+        .filter(Boolean);
+    }
+  }
+
   for (const row of rows) {
     if (!row || typeof row !== 'object') continue;
     for (const { key } of PRODUCT_REF_FIELDS) {

@@ -304,7 +304,7 @@ export function OrderDetailModal({
     { skip: !open || !isDraft || !editing },
   );
   const productsQ = useListProductsQuery(
-    {},
+    { sales_only: "true" },
     { skip: !open || !isDraft || !editing },
   );
 

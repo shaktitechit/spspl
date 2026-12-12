@@ -377,7 +377,7 @@ export default function EditOrderModal({
   }, [isOpen, performaData]);
 
   const partiesQ = useListPartiesQuery({ status: "active" }, { skip: !isOpen });
-  const productsQ = useListProductsQuery({}, { skip: !isOpen });
+  const productsQ = useListProductsQuery({ sales_only: "true" }, { skip: !isOpen });
   const kitItemsQ = useListProductKitItemsQuery(
     { paginate: "false" },
     { skip: !isOpen },

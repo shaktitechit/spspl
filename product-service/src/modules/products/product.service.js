@@ -23,6 +23,7 @@ const PATCHABLE_KEYS = Object.freeze([
   'sku',
   'hsn_code',
   'product_group',
+  'product_categories',
   'brand',
   'manufacturer',
   'unit',
@@ -199,6 +200,38 @@ async function _resolveProductRefs(payload, user, existing = null) {
     const doc = await findOrCreateNamedRef(field.model, normalized, { user });
     payload[field.key] = doc._id;
   }
+
+  if (Object.prototype.hasOwnProperty.call(payload, 'product_categories')) {
+    const rawCats = payload.product_categories;
+    if (!Array.isArray(rawCats) || rawCats.length === 0) {
+      payload.product_categories = [];
+    } else {
+      const { ProductCategory } = getModels();
+      const resolvedIds = [];
+      const seen = new Set();
+      for (const item of rawCats) {
+        const normalized = normalizeRefInput(item);
+        if (normalized == null) continue;
+        let docId;
+        if (isObjectId(normalized)) {
+          const existingDoc = await ProductCategory.findOne({ _id: normalized, deletedAt: null });
+          if (!existingDoc) {
+            throw new ApiError(400, 'Unknown product category');
+          }
+          docId = existingDoc._id;
+        } else {
+          const doc = await findOrCreateNamedRef(ProductCategory, normalized, { user });
+          docId = doc._id;
+        }
+        const idStr = String(docId);
+        if (!seen.has(idStr)) {
+          seen.add(idStr);
+          resolvedIds.push(docId);
+        }
+      }
+      payload.product_categories = resolvedIds;
+    }
+  }
 }
 
 /** Allowlisted PATCH aligned with mongoRegistry Product schema. */
@@ -235,6 +268,22 @@ function sanitizePatch(patch) {
       }
       out[k] = typeof v === 'string' ? v.trim() : String(v).trim();
       continue;
+    }
+
+    if (k === 'product_categories') {
+      if (v === null || v === '') {
+        out[k] = [];
+        continue;
+      }
+      if (Array.isArray(v)) {
+        out[k] = v;
+        continue;
+      }
+      if (typeof v === 'string') {
+        out[k] = v.split(',').map((s) => s.trim()).filter(Boolean);
+        continue;
+      }
+      throw new ApiError(400, 'product_categories must be an array');
     }
 
     if (k === 'sku' || k === 'hsn_code') {
@@ -326,7 +375,7 @@ function sanitizePatch(patch) {
 }
 
 async function list(query = {}) {
-  const { Product, ProductGroup, ProductBrand, ProductManufacturer } = getModels();
+  const { Product, ProductGroup, ProductCategory, ProductBrand, ProductManufacturer } = getModels();
 
   const paginate = query.paginate === 'true';
   const page = Math.max(Number(query.page) || 1, 1);
@@ -370,8 +419,9 @@ async function list(query = {}) {
 
   if (query.search && String(query.search).trim()) {
     const s = String(query.search).trim();
-    const [matchingGroups, matchingBrands, matchingMfrs] = await Promise.all([
+    const [matchingGroups, matchingCategories, matchingBrands, matchingMfrs] = await Promise.all([
       ProductGroup.find({ name: { $regex: s, $options: 'i' } }, '_id'),
+      ProductCategory.find({ name: { $regex: s, $options: 'i' } }, '_id'),
       ProductBrand.find({ name: { $regex: s, $options: 'i' } }, '_id'),
       ProductManufacturer.find({ name: { $regex: s, $options: 'i' } }, '_id'),
     ]);
@@ -382,9 +432,56 @@ async function list(query = {}) {
       { sku: { $regex: s, $options: 'i' } },
       { hsn_code: { $regex: s, $options: 'i' } },
       { product_group: { $in: matchingGroups.map(g => g._id) } },
+      { product_categories: { $in: matchingCategories.map(c => c._id) } },
       { brand: { $in: matchingBrands.map(b => b._id) } },
       { manufacturer: { $in: matchingMfrs.map(m => m._id) } }
     ];
+  }
+
+  if (query.category && query.category !== 'all') {
+    const rawCats = String(query.category)
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    const catIds = [];
+    for (const c of rawCats) {
+      if (isObjectId(c)) {
+        catIds.push(new mongoose.Types.ObjectId(c));
+      } else {
+        const catDoc = await ProductCategory.findOne({
+          name: { $regex: new RegExp(`^${escapeRegex(c)}$`, 'i') },
+          deletedAt: null,
+        });
+        if (catDoc) catIds.push(catDoc._id);
+      }
+    }
+    if (catIds.length > 0) {
+      mongoFilter.product_categories = { $in: catIds };
+    } else {
+      mongoFilter.product_categories = new mongoose.Types.ObjectId();
+    }
+  }
+
+  if (query.sales_only === 'true' || query.sales_only === true) {
+    const excludedCats = await ProductCategory.find(
+      { deletedAt: null, is_included_in_sales_list: 'no' },
+      '_id',
+    ).lean();
+    if (excludedCats.length > 0) {
+      const excludedIds = excludedCats.map((c) => c._id);
+      if (
+        mongoFilter.product_categories &&
+        typeof mongoFilter.product_categories === 'object' &&
+        !(mongoFilter.product_categories instanceof mongoose.Types.ObjectId)
+      ) {
+        mongoFilter.product_categories = {
+          ...mongoFilter.product_categories,
+          $nin: excludedIds,
+        };
+      } else if (!mongoFilter.product_categories) {
+        mongoFilter.product_categories = { $nin: excludedIds };
+      }
+    }
   }
 
   if (query.group && query.group !== 'all') {
@@ -516,6 +613,11 @@ async function create(body, user) {
     sku: skuTrim || undefined,
     hsn_code: hsnTrim || undefined,
     product_group: body.product_group,
+    product_categories: Array.isArray(body.product_categories)
+      ? body.product_categories
+      : typeof body.product_categories === 'string'
+        ? body.product_categories.split(',').map((s) => s.trim()).filter(Boolean)
+        : [],
     brand: body.brand,
     manufacturer: body.manufacturer,
     unit: body.unit,
@@ -826,6 +928,12 @@ async function syncFromGoogleSheet(row) {
   if (row.product_group !== undefined || row.group !== undefined) {
     payload.product_group = String(row.product_group ?? row.group ?? '').trim();
   }
+  if (row.product_categories !== undefined || row.categories !== undefined) {
+    const rawCats = row.product_categories ?? row.categories;
+    payload.product_categories = Array.isArray(rawCats)
+      ? rawCats
+      : String(rawCats ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+  }
   if (row.brand !== undefined) payload.brand = String(row.brand ?? '').trim();
   if (row.manufacturer !== undefined) payload.manufacturer = String(row.manufacturer ?? '').trim();
 
@@ -884,12 +992,13 @@ async function syncFromGoogleSheet(row) {
 }
 
 async function getMetaOptions() {
-  const { ProductGroup, ProductBrand, ProductManufacturer, ProductUnit } = getModels();
+  const { ProductGroup, ProductCategory, ProductBrand, ProductManufacturer, ProductUnit } = getModels();
   const { ensureProductUnitsSeeded } = require('../productUnits/productUnit.service');
   await ensureProductUnitsSeeded();
 
-  const [groups, brands, manufacturers, units] = await Promise.all([
+  const [groups, categories, brands, manufacturers, units] = await Promise.all([
     ProductGroup.find({ deletedAt: null }).sort({ name: 1 }).lean(),
+    ProductCategory.find({ deletedAt: null }).sort({ name: 1 }).lean(),
     ProductBrand.find({ deletedAt: null }).sort({ name: 1 }).lean(),
     ProductManufacturer.find({ deletedAt: null }).sort({ name: 1 }).lean(),
     ProductUnit.find({ deletedAt: null, is_active: { $ne: false } }).sort({ name: 1 }).lean(),
@@ -897,6 +1006,7 @@ async function getMetaOptions() {
 
   return {
     groups: groups.map(toPlain),
+    categories: categories.map(toPlain),
     brands: brands.map(toPlain),
     manufacturers: manufacturers.map(toPlain),
     units: units.map(toPlain),

@@ -23,6 +23,7 @@ type ParsedProduct = {
   aliases: string;
   hsn_code: string;
   product_group: string;
+  product_categories: string;
   brand: string;
   manufacturer: string;
   unit: string;
@@ -125,7 +126,8 @@ export function BulkUploadProductsModal({
       const priceRaw = raw.base_price || raw.default_price || raw.price || "";
       const minSaleRaw = raw.minimum_sale_rate || raw.min_sale_rate || priceRaw;
       const hsn_code = raw.hsn_code || raw.hsn || raw["hsn code"] || "";
-      const product_group = raw.product_group || raw.group || raw.category || "";
+      const product_group = raw.product_group || raw.group || "";
+      const product_categories = raw.product_categories || raw.categories || "";
       const brand = raw.brand || "";
       const manufacturer = raw.manufacturer || "";
       const unit = raw.unit ? String(raw.unit).trim() : "Pcs";
@@ -185,6 +187,7 @@ export function BulkUploadProductsModal({
         aliases,
         hsn_code,
         product_group,
+        product_categories,
         brand,
         manufacturer,
         unit,
@@ -224,7 +227,10 @@ export function BulkUploadProductsModal({
             const generic_name = String(item.generic_name ?? item.generic ?? "");
             const aliases = Array.isArray(item.aliases) ? item.aliases.join(", ") : String(item.aliases ?? "");
             const hsn_code = String(item.hsn_code ?? item.hsn ?? "");
-            const product_group = String(item.product_group ?? item.group ?? item.category ?? "");
+            const product_group = String(item.product_group ?? item.group ?? "");
+            const product_categories = Array.isArray(item.product_categories)
+              ? item.product_categories.join(", ")
+              : String(item.product_categories ?? item.categories ?? "");
             const brand = String(item.brand ?? "");
             const manufacturer = String(item.manufacturer ?? "");
             const unit = item.unit != null && String(item.unit).trim() ? String(item.unit).trim() : "Pcs";
@@ -283,6 +289,7 @@ export function BulkUploadProductsModal({
               aliases,
               hsn_code,
               product_group,
+              product_categories,
               brand,
               manufacturer,
               unit,
@@ -339,7 +346,7 @@ export function BulkUploadProductsModal({
 
   const downloadTemplate = useCallback(() => {
     const csvContent =
-      "product_name,generic_name,aliases,hsn_code,product_group,brand,manufacturer,unit,base_price,minimum_sale_rate,mrp,gst_percent,warranty_months,unit_weight_kg,units_per_box,description,tags\n" +
+      "product_name,generic_name,aliases,hsn_code,product_group,product_categories,brand,manufacturer,unit,base_price,minimum_sale_rate,mrp,gst_percent,warranty_months,unit_weight_kg,units_per_box,description,tags\n" +
       '"Surgical Mask Box","Disposable surgical masks","face mask, 3-ply mask","63079090","Consumables","Asep","Pfizer","box","450.00","400.00","499.00","12","24","0.05","50","High-quality surgical masks","surgical,mask,covid"\n' +
       '"Paracetamol 500mg","Paracetamol IP","pcm, acetaminophen","30049099","Tablets","Crocin","GSK","pcs","12.50","10.00","15.00","18","36","0.02","100","Pain reliever","tablet,pain,fever"';
     const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
@@ -373,6 +380,9 @@ export function BulkUploadProductsModal({
         aliases: p.aliases ? p.aliases.split(",").map((s) => s.trim()).filter(Boolean) : undefined,
         hsn_code: p.hsn_code || undefined,
         product_group: p.product_group || undefined,
+        product_categories: p.product_categories
+          ? p.product_categories.split(/[;,]/).map((s) => s.trim()).filter(Boolean)
+          : undefined,
         brand: p.brand || undefined,
         manufacturer: p.manufacturer || undefined,
         unit: p.unit || undefined,

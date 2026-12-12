@@ -32,16 +32,19 @@ import { toast } from "@/lib/toast";
 import {
   useDeleteProductMutation,
   useListProductsQuery,
+  useListProductCategoriesQuery,
   useBulkDeleteProductsMutation,
 } from "@/store/api";
 import { OrderListPaginationBar } from "@/components/portal/shared/orders/list/OrderListPaginationBar";
 import { ListEntitySearchPanel } from "@/components/portal/shared/orders/list/ListEntitySearchPanel";
 import { OrderListBottomTabStrip } from "@/components/portal/shared/orders/list/OrderListBottomTabStrip";
 import ListProductGroupsPage from "./ListProductGroupsPage";
+import ListProductCategoriesPage from "./ListProductCategoriesPage";
 import ListProductBrandsPage from "./ListProductBrandsPage";
 import ListProductManufacturersPage from "./ListProductManufacturersPage";
 import ListProductUnitsPage from "./ListProductUnitsPage";
 import GroupProductsPage from "./GroupProductsPage";
+import CategoryProductsPage from "./CategoryProductsPage";
 import BrandProductsPage from "./BrandProductsPage";
 import ManufacturerProductsPage from "./ManufacturerProductsPage";
 import { productRefLabel } from "@/components/portal/shared/lib/productRefLabel";
@@ -74,6 +77,7 @@ type ProductRow = {
   aliases?: string[];
   hsn_code?: string;
   product_group?: string;
+  product_categories?: unknown[];
   brand?: string;
   manufacturer?: string;
   unit?: string;
@@ -139,6 +143,7 @@ export default function ListProductsPage({
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [groupFilter, setGroupFilter] = useState("all");
+  const [categoryFilter, setCategoryFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
 
@@ -160,8 +165,14 @@ export default function ListProductsPage({
     limit: itemsPerPage.toString(),
     search: debouncedSearch,
     group: groupFilter,
+    category: categoryFilter,
     status: statusFilter,
     product_type: typeFilter,
+  });
+
+  const { data: categoriesCatalogData } = useListProductCategoriesQuery({
+    limit: 500,
+    status: "active",
   });
 
   const products = useMemo(() => pickList(data) as ProductRow[], [data]);
@@ -322,6 +333,11 @@ export default function ListProductsPage({
     setCurrentPage(1);
   }, []);
 
+  const handleCategoryChange = useCallback((val: string) => {
+    setCategoryFilter(val);
+    setCurrentPage(1);
+  }, []);
+
   const handleStatusChange = useCallback((val: string) => {
     setStatusFilter(val);
     setCurrentPage(1);
@@ -335,6 +351,7 @@ export default function ListProductsPage({
   const handleResetFilters = useCallback(() => {
     setSearch("");
     setGroupFilter("all");
+    setCategoryFilter("all");
     setStatusFilter("all");
     setTypeFilter("all");
     setCurrentPage(1);
@@ -343,6 +360,7 @@ export default function ListProductsPage({
   const showReset =
     search.trim() !== "" ||
     groupFilter !== "all" ||
+    categoryFilter !== "all" ||
     statusFilter !== "all" ||
     typeFilter !== "all";
 
@@ -354,6 +372,16 @@ export default function ListProductsPage({
     [uniqueGroups],
   );
 
+  const categoryFilterOptions = useMemo(() => {
+    const list = Array.isArray(categoriesCatalogData?.data)
+      ? categoriesCatalogData.data
+      : [];
+    return [
+      { value: "all", label: "All Categories" },
+      ...list.map((c) => ({ value: c._id, label: c.name })),
+    ];
+  }, [categoriesCatalogData]);
+
   const searchPanelFilters = useMemo(
     () => [
       {
@@ -363,6 +391,14 @@ export default function ListProductsPage({
         ariaLabel: "Product group",
         label: "Group",
         options: groupFilterOptions,
+      },
+      {
+        id: "category",
+        value: categoryFilter,
+        onChange: handleCategoryChange,
+        ariaLabel: "Product category",
+        label: "Category",
+        options: categoryFilterOptions,
       },
       {
         id: "type",
@@ -390,8 +426,11 @@ export default function ListProductsPage({
       },
     ],
     [
+      categoryFilter,
+      categoryFilterOptions,
       groupFilter,
       groupFilterOptions,
+      handleCategoryChange,
       handleGroupChange,
       handleStatusChange,
       handleTypeChange,
@@ -408,6 +447,9 @@ export default function ListProductsPage({
   if (view === "groups") {
     return <ListProductGroupsPage portalHome={portalHome} />;
   }
+  if (view === "categories") {
+    return <ListProductCategoriesPage portalHome={portalHome} />;
+  }
   if (view === "brands") {
     return <ListProductBrandsPage portalHome={portalHome} />;
   }
@@ -419,6 +461,9 @@ export default function ListProductsPage({
   }
   if (view === "group-products") {
     return <GroupProductsPage portalHome={portalHome} />;
+  }
+  if (view === "category-products") {
+    return <CategoryProductsPage portalHome={portalHome} />;
   }
   if (view === "brand-products") {
     return <BrandProductsPage portalHome={portalHome} />;
@@ -625,6 +670,9 @@ export default function ListProductsPage({
                     const label = rowLabel(p, id);
                     const name = p.product_name || "—";
                     const groupText = productRefLabel(p.product_group) || "—";
+                    const categoryLabels = Array.isArray(p.product_categories)
+                      ? p.product_categories.map((c) => productRefLabel(c)).filter(Boolean)
+                      : [];
 
                     const brandPart = productRefLabel(p.brand);
                     const mfrPart = productRefLabel(p.manufacturer);
@@ -708,6 +756,23 @@ export default function ListProductsPage({
                               {groupText}
                             </span>
                           </div>
+                          {categoryLabels.length > 0 && (
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {categoryLabels.slice(0, 3).map((catName) => (
+                                <span
+                                  key={catName}
+                                  className="inline-flex items-center rounded bg-blue-50 px-1.5 py-0.5 text-3xs font-medium text-blue-700 ring-1 ring-inset ring-blue-600/10 dark:bg-blue-500/10 dark:text-blue-300 dark:ring-blue-500/20"
+                                >
+                                  {catName}
+                                </span>
+                              ))}
+                              {categoryLabels.length > 3 && (
+                                <span className="inline-flex items-center rounded bg-slate-100 px-1.5 py-0.5 text-3xs font-medium text-slate-600 dark:bg-white/5 dark:text-slate-400">
+                                  +{categoryLabels.length - 3}
+                                </span>
+                              )}
+                            </div>
+                          )}
                         </td>
                         <td className="px-4 py-3 align-top text-slate-600 dark:text-slate-400">
                           <div className="flex items-center gap-1.5 min-w-0">

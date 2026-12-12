@@ -15,11 +15,15 @@ import {
   sanitizePartyContacts,
   type PartyContact,
 } from "@/lib/partyContacts";
-import { Plus, Trash2, MapPin, Star } from "lucide-react";
+import { Plus, Trash2, MapPin, Star, AlertTriangle, ExternalLink, RotateCcw } from "lucide-react";
 import {
+  useCheckPartyDuplicateMutation,
   useCreatePartyMutation,
   useGetPartyQuery,
   usePatchPartyMutation,
+  useRestorePartyMutation,
+  type PartyDuplicateCheckResult,
+  type PartyDuplicateMatch,
   type PartyShippingAddress,
 } from "@/store/api";
 import { PartyGeoFields } from "@/components/portal/shared/parties/components/PartyGeoFields";
@@ -203,7 +207,7 @@ function partyToFormState(p: Record<string, unknown>, opts?: { asCopy?: boolean 
         : "customer";
     })(),
     contacts: loadedContacts.length > 0 ? loadedContacts : [emptyPartyContact()],
-    gst_no: stringField(p.gst_no),
+    gst_no: opts?.asCopy ? "" : stringField(p.gst_no),
     drug_license_no: stringField(p.drug_license_no),
     district: stringField(p.district),
     state: stringField(p.state),
@@ -280,10 +284,13 @@ export function PartyDetailModal({
 
   const [createParty, { isLoading: isCreating }] = useCreatePartyMutation();
   const [patchParty, { isLoading: isPatching }] = usePatchPartyMutation();
-  const isSaving = isCreating || isPatching;
+  const [checkPartyDuplicate] = useCheckPartyDuplicateMutation();
+  const [restoreParty, { isLoading: isRestoring }] = useRestorePartyMutation();
+  const isSaving = isCreating || isPatching || isRestoring;
 
   const [form, setForm] = useState<PartyState>(() => defaultPartyState(defaultPartyType));
   const [activeTab, setActiveTab] = useState<"details" | "contacts" | "address">(initialTab);
+  const [dupState, setDupState] = useState<PartyDuplicateCheckResult | null>(null);
   const filledContactCount = sanitizePartyContacts(form.contacts).length;
 
   const syncGeoToBilling = useCallback(
@@ -321,6 +328,7 @@ export function PartyDetailModal({
     if (!show) {
       setForm(defaultPartyState(defaultPartyType));
       setActiveTab("details");
+      setDupState(null);
     } else {
       setActiveTab(initialTab);
       if (create && !isDuplicating && initialName) {
@@ -331,6 +339,60 @@ export function PartyDetailModal({
       }
     }
   }, [show, initialTab, create, isDuplicating, initialName, defaultPartyType]);
+
+  const contactPhonesKey = sanitizePartyContacts(form.contacts)
+    .map((c) => c.phone)
+    .filter(Boolean)
+    .join(",");
+
+  useEffect(() => {
+    if (!show) return;
+
+    const hasName = Boolean(form.party_name.trim());
+    const hasGst = Boolean(form.gst_no.trim());
+    const hasPhone = Boolean(contactPhonesKey);
+    if (!hasName && !hasGst && !hasPhone) {
+      setDupState(null);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      void checkPartyDuplicate({
+        excludeId: isEditing ? partyId : null,
+        party_name: form.party_name.trim(),
+        gst_no: form.gst_no.trim(),
+        contacts: sanitizePartyContacts(form.contacts),
+        state_id: form.state_id || null,
+        city_id: form.city_id || null,
+        state: form.state,
+        billing_address: form.billing_address,
+      })
+        .unwrap()
+        .then((res) => {
+          if (!cancelled) setDupState(res);
+        })
+        .catch(() => {
+          // Non-fatal pre-flight check failure; server still enforces on submit
+        });
+    }, 400);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [
+    show,
+    isEditing,
+    partyId,
+    form.party_name,
+    form.gst_no,
+    contactPhonesKey,
+    form.state_id,
+    form.city_id,
+    form.state,
+    checkPartyDuplicate,
+  ]);
 
   useEffect(() => {
     if (!show) return;
@@ -356,6 +418,11 @@ export function PartyDetailModal({
     if (!contacts.some((c) => c.phone)) {
       toast.error("At least one contact must have a phone number");
       setActiveTab("contacts");
+      return;
+    }
+
+    if (dupState && dupState.matches.length > 0) {
+      toast.error("Duplicate party found. Update the party details to make it unique before saving.");
       return;
     }
 
@@ -466,10 +533,34 @@ export function PartyDetailModal({
         toast.success(mutationSuccessCopy("patchParty"));
         onClose();
       }
-    } catch (rejected) {
+    } catch (rejected: unknown) {
+      const errObj = rejected as { status?: number; data?: { details?: { code?: string; matches?: PartyDuplicateMatch[] } } };
+      if (errObj?.status === 409 && Array.isArray(errObj?.data?.details?.matches)) {
+        const matches = errObj.data.details.matches;
+        setDupState({
+          hasHardBlock: matches.some((m) => m.severity === "block"),
+          hasDeletedMatch: matches.some((m) => m.severity === "deleted"),
+          hasWarning: matches.some((m) => m.severity === "warn"),
+          matches,
+        });
+      }
       toast.error(mutationRejectedMessage(rejected));
     }
-  }, [form, create, partyId, rawParty, createParty, patchParty, onSuccess, onClose]);
+  }, [form, create, partyId, rawParty, createParty, patchParty, onSuccess, onClose, dupState]);
+
+  const handleRestoreMatch = useCallback(
+    async (matchId: string) => {
+      try {
+        const restored = (await restoreParty(matchId).unwrap()) as Record<string, unknown>;
+        toast.success("Deleted party restored successfully!");
+        onSuccess?.(restored);
+        onClose();
+      } catch (err) {
+        toast.error(mutationRejectedMessage(err));
+      }
+    },
+    [restoreParty, onSuccess, onClose]
+  );
 
   const copyBillingToShipping = () => {
     setForm((f) => ({
@@ -531,6 +622,82 @@ export function PartyDetailModal({
               ✕
             </button>
           </div>
+
+          {/* Duplicate Detection Banner */}
+          {dupState && dupState.matches.length > 0 ? (
+            <div
+              className={`border-b px-5 py-3 text-xs ${
+                dupState.hasHardBlock
+                  ? "border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-500/30 dark:bg-rose-950/40 dark:text-rose-100"
+                  : "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-500/30 dark:bg-amber-950/40 dark:text-amber-100"
+              }`}
+            >
+              <div className="flex items-start gap-2">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <div className="font-semibold">
+                    Duplicate party detected — make details unique to continue
+                  </div>
+                  <ul className="space-y-1">
+                    {dupState.matches.slice(0, 3).map((m) => {
+                      const reasonLabels = m.matchReasons
+                        .map((r) =>
+                          r === "gst_exact"
+                            ? "Same GSTIN"
+                            : r === "name_geo"
+                              ? "Same name & location"
+                              : r === "name_exact"
+                                ? "Same name"
+                                : "Same phone"
+                        )
+                        .join(", ");
+                      const partyUrl = `${portalHome || "/admin"}/parties/${m._id}`;
+                      return (
+                        <li
+                          key={m._id}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded bg-white/70 px-2.5 py-1.5 dark:bg-slate-900/60"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-semibold">{m.party_name}</span>
+                            {m.gst_no ? <span className="ml-1.5 font-mono opacity-80">({m.gst_no})</span> : null}
+                            {m.mobile ? <span className="ml-1.5 opacity-80">• {m.mobile}</span> : null}
+                            {m.state || m.city ? (
+                              <span className="ml-1.5 opacity-75">
+                                • {[m.city, m.state].filter(Boolean).join(", ")}
+                              </span>
+                            ) : null}
+                            <span className="ml-1.5 rounded bg-black/5 px-1.5 py-0.5 text-[10px] font-medium dark:bg-white/10">
+                              {m.deletedAt ? `Deleted • ${reasonLabels}` : reasonLabels}
+                            </span>
+                          </div>
+                          {m.deletedAt ? (
+                            <button
+                              type="button"
+                              onClick={() => void handleRestoreMatch(m._id)}
+                              disabled={isSaving}
+                              className="inline-flex items-center gap-1 rounded bg-amber-600 px-2 py-1 text-[11px] font-semibold text-white hover:bg-amber-700 disabled:opacity-50"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                              Restore
+                            </button>
+                          ) : (
+                            <a
+                              href={partyUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 font-semibold underline hover:opacity-80"
+                            >
+                              Open <ExternalLink className="h-3 w-3" />
+                            </a>
+                          )}
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
+              </div>
+            </div>
+          ) : null}
 
           {/* Tabs */}
           <div className="flex border-b border-slate-200/90 px-5 dark:border-white/10">
@@ -1323,7 +1490,7 @@ export function PartyDetailModal({
             <button
               type="button"
               onClick={() => void handleSave()}
-              disabled={isSaving || (isDuplicating && isFetching)}
+              disabled={isSaving || (isDuplicating && isFetching) || Boolean(dupState && dupState.matches.length > 0)}
               className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50 dark:bg-blue-500 dark:hover:bg-blue-400"
             >
               {isSaving

@@ -26,6 +26,29 @@ export type {
   PartyCategoryRecord,
 };
 
+export type PartyDuplicateReason = "gst_exact" | "name_geo" | "name_exact" | "phone_exact";
+
+export type PartyDuplicateMatch = {
+  _id: string;
+  party_name: string;
+  party_type?: string;
+  gst_no?: string;
+  mobile?: string;
+  contact_person?: string;
+  state?: string;
+  city?: string;
+  deletedAt?: string | null;
+  matchReasons: PartyDuplicateReason[];
+  severity: "block" | "warn" | "deleted";
+};
+
+export type PartyDuplicateCheckResult = {
+  hasHardBlock: boolean;
+  hasDeletedMatch: boolean;
+  hasWarning: boolean;
+  matches: PartyDuplicateMatch[];
+};
+
 export const partyApiSlice = baseApi.injectEndpoints({
   overrideExisting: true,
   endpoints: (builder) => ({
@@ -188,6 +211,29 @@ export const partyApiSlice = baseApi.injectEndpoints({
         { type: "Party", id: arg.id },
         { type: "Party", id: "LIST" },
       ],
+    }),
+    restoreParty: builder.mutation<any, string>({
+      query: (id) => ({
+        url: PARTY_SERVICE_URL && /^https?:\/\//i.test(PARTY_SERVICE_URL)
+          ? `${PARTY_SERVICE_URL.replace(/\/$/, "")}/api/parties/${id}/restore`
+          : `parties/${id}/restore`,
+        method: "POST",
+      }),
+      transformResponse: (res: any) => res?.data ?? res,
+      invalidatesTags: (_result, _error, id) => [
+        { type: "Party", id },
+        { type: "Party", id: "LIST" },
+      ],
+    }),
+    checkPartyDuplicate: builder.mutation<PartyDuplicateCheckResult, Record<string, any>>({
+      query: (body) => ({
+        url: PARTY_SERVICE_URL && /^https?:\/\//i.test(PARTY_SERVICE_URL)
+          ? `${PARTY_SERVICE_URL.replace(/\/$/, "")}/api/parties/check-duplicate`
+          : "parties/check-duplicate",
+        method: "POST",
+        body,
+      }),
+      transformResponse: (res: any) => res?.data ?? res,
     }),
     getPartyCountry: builder.query<PartyCountryRecord, string>({
       query: (id) => {
@@ -382,6 +428,8 @@ export const {
   useLazyGetPartyCitiesQuery,
   useCreatePartyMutation,
   usePatchPartyMutation,
+  useRestorePartyMutation,
+  useCheckPartyDuplicateMutation,
   useGetPartyCountryQuery,
   useCreatePartyCountryMutation,
   usePatchPartyCountryMutation,

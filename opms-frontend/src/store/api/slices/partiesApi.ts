@@ -54,7 +54,49 @@ export type PartyWriteBody = {
   sra_from_date?: string | null;
   sra_to_date?: string | null;
   assigned_users?: string[];
+  allowDuplicate?: boolean;
+  ignoreDeleted?: boolean;
   [key: string]: unknown;
+};
+
+export type PartyDuplicateReason = "gst_exact" | "name_geo" | "name_exact" | "phone_exact";
+
+export type PartyDuplicateMatch = {
+  _id: string;
+  party_name: string;
+  party_type?: string;
+  gst_no?: string;
+  mobile?: string;
+  contact_person?: string;
+  state?: string;
+  city?: string;
+  deletedAt?: string | null;
+  matchReasons: PartyDuplicateReason[];
+  severity: "block" | "warn" | "deleted";
+};
+
+export type PartyDuplicateCheckResult = {
+  hasHardBlock: boolean;
+  hasDeletedMatch: boolean;
+  hasWarning: boolean;
+  matches: PartyDuplicateMatch[];
+};
+
+export type BulkCreatePartiesResult = {
+  created: unknown[];
+  skipped: Array<{
+    index: number;
+    party_name?: string;
+    gst_no?: string;
+    mobile?: string;
+    reason: string;
+    existingPartyId?: string;
+  }>;
+  summary: {
+    total: number;
+    createdCount: number;
+    skippedCount: number;
+  };
 };
 
 export type PartyListParams = {
@@ -134,10 +176,17 @@ export const partiesApi = medicaApi.injectEndpoints({
         { type: "Parties", id: "DELETED" },
       ],
     }),
-    bulkCreateParty: build.mutation<unknown, PartyWriteBody[]>({
+    bulkCreateParty: build.mutation<BulkCreatePartiesResult, PartyWriteBody[]>({
       query: (body) => ({ url: "parties/bulk", method: "POST", body }),
-      transformResponse: (raw: ApiEnvelope<unknown>) => unwrapEnvelope(raw),
+      transformResponse: (raw: ApiEnvelope<BulkCreatePartiesResult>) => unwrapEnvelope(raw),
       invalidatesTags: ["Parties"],
+    }),
+    checkPartyDuplicate: build.mutation<
+      PartyDuplicateCheckResult,
+      PartyWriteBody & { excludeId?: string | null }
+    >({
+      query: (body) => ({ url: "parties/check-duplicate", method: "POST", body }),
+      transformResponse: (raw: ApiEnvelope<PartyDuplicateCheckResult>) => unwrapEnvelope(raw),
     }),
     bulkDeleteParties: build.mutation<unknown, string[]>({
       query: (ids) => ({
@@ -175,6 +224,7 @@ export const {
   useDeletePartyMutation,
   useRestorePartyMutation,
   useBulkCreatePartyMutation,
+  useCheckPartyDuplicateMutation,
   useBulkDeletePartiesMutation,
   useBulkAssignPartyUsersMutation,
 } = partiesApi;

@@ -289,6 +289,28 @@ export default function ProductDetailPage({ id, portalHome }: ProductDetailPageP
                 <div className={valueClass}>{productRefLabel(p.product_group) || "—"}</div>
               </div>
 
+              {/* Categories */}
+              <div className="space-y-1">
+                <label className={labelClass}>Product Categories</label>
+                {Array.isArray(p.product_categories) && p.product_categories.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5 pt-0.5">
+                    {p.product_categories
+                      .map((c: unknown) => productRefLabel(c))
+                      .filter(Boolean)
+                      .map((catName: string) => (
+                        <span
+                          key={catName}
+                          className="inline-flex items-center rounded-full bg-blue-50 px-2.5 py-0.5 text-xs font-medium text-blue-700 ring-1 ring-inset ring-blue-600/20 dark:bg-blue-500/10 dark:text-blue-300 dark:ring-blue-500/30"
+                        >
+                          {catName}
+                        </span>
+                      ))}
+                  </div>
+                ) : (
+                  <div className={valueClass}>—</div>
+                )}
+              </div>
+
               {/* Brand */}
               <div className="space-y-1">
                 <label className={labelClass}>Brand</label>

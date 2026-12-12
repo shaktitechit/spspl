@@ -420,7 +420,7 @@ export function SuperAdminCreateOrderForm({ isOpen, onClose, onOrderCreated, ord
 
   // Data queries (only load when we have an orderId)
   const partiesQ = useListPartiesQuery({ status: "active" });
-  const productsQ = useListProductsQuery({});
+  const productsQ = useListProductsQuery({ sales_only: "true" });
   const kitItemsQ = useListProductKitItemsQuery(
     { paginate: "false" },
     { skip: !isOpen },

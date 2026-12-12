@@ -702,6 +702,8 @@ function registerModels() {
       email: { type: String, lowercase: true, trim: true },
       contacts: { type: [partyContactSchema], default: [] },
       gst_no: { type: String, uppercase: true, trim: true },
+      party_name_normalized: { type: String, index: true },
+      normalized_phones: { type: [String], default: [], index: true },
       drug_license_no: { type: String, trim: true },
       billing_address: partyAddressSchema,
       shipping_address: partyAddressSchema,
@@ -728,7 +730,16 @@ function registerModels() {
     { timestamps: true }
   );
   partySchema.index({ party_name: 1 });
-  partySchema.index({ gst_no: 1 }, { sparse: true });
+  partySchema.index(
+    { gst_no: 1 },
+    {
+      unique: true,
+      partialFilterExpression: {
+        deletedAt: null,
+        gst_no: { $type: "string", $gt: "" },
+      },
+    }
+  );
   partySchema.index({ is_featured: 1, is_active: 1 });
   partySchema.index({ assigned_users: 1, deletedAt: 1 });
   partySchema.plugin(softDeletePlugin);

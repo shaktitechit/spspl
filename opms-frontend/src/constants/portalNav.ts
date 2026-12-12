@@ -108,6 +108,7 @@ export const PORTAL_NAV: Record<PortalKey, readonly PortalNavLeaf[]> = {
       children: [
         { label: "Master Product List", query: "view=products", icon: "Package" },
         { label: "Product Group List", query: "view=groups", icon: "Boxes" },
+        { label: "Product Category List", query: "view=categories", icon: "Tags" },
         { label: "Product Brand List", query: "view=brands", icon: "Building2" },
         { label: "Product Manufacturer List", query: "view=manufacturers", icon: "Landmark" },
         { label: "Product Unit List", query: "view=units", icon: "Ruler" },
@@ -177,6 +178,7 @@ export const PORTAL_NAV: Record<PortalKey, readonly PortalNavLeaf[]> = {
       children: [
         { label: "Master Product List", query: "view=products", icon: "Package" },
         { label: "Product Group List", query: "view=groups", icon: "Boxes" },
+        { label: "Product Category List", query: "view=categories", icon: "Tags" },
         { label: "Product Brand List", query: "view=brands", icon: "Building2" },
         { label: "Product Manufacturer List", query: "view=manufacturers", icon: "Landmark" },
         { label: "Product Unit List", query: "view=units", icon: "Ruler" },
@@ -234,6 +236,7 @@ export const PORTAL_NAV: Record<PortalKey, readonly PortalNavLeaf[]> = {
       children: [
         { label: "Master Product List", query: "view=products", icon: "Package" },
         { label: "Product Group List", query: "view=groups", icon: "Boxes" },
+        { label: "Product Category List", query: "view=categories", icon: "Tags" },
         { label: "Product Brand List", query: "view=brands", icon: "Building2" },
         { label: "Product Manufacturer List", query: "view=manufacturers", icon: "Landmark" },
         { label: "Product Unit List", query: "view=units", icon: "Ruler" },
@@ -303,6 +306,7 @@ export const PORTAL_NAV: Record<PortalKey, readonly PortalNavLeaf[]> = {
       children: [
         { label: "Master Product List", query: "view=products", icon: "Package" },
         { label: "Product Group List", query: "view=groups", icon: "Boxes" },
+        { label: "Product Category List", query: "view=categories", icon: "Tags" },
         { label: "Product Brand List", query: "view=brands", icon: "Building2" },
         { label: "Product Manufacturer List", query: "view=manufacturers", icon: "Landmark" },
         { label: "Product Unit List", query: "view=units", icon: "Ruler" },
@@ -361,6 +365,7 @@ export const PORTAL_NAV: Record<PortalKey, readonly PortalNavLeaf[]> = {
       children: [
         { label: "Master Product List", query: "view=products", icon: "Package" },
         { label: "Product Group List", query: "view=groups", icon: "Boxes" },
+        { label: "Product Category List", query: "view=categories", icon: "Tags" },
         { label: "Product Brand List", query: "view=brands", icon: "Building2" },
         { label: "Product Manufacturer List", query: "view=manufacturers", icon: "Landmark" },
         { label: "Product Unit List", query: "view=units", icon: "Ruler" },

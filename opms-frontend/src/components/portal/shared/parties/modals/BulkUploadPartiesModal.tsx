@@ -142,6 +142,53 @@ function parsePartyImportRow(raw: Record<string, unknown>): ParsedParty {
   };
 }
 
+function normNameKey(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function normPhoneKey(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  if (!digits) return "";
+  return digits.length > 10 ? digits.slice(-10) : digits;
+}
+
+function markInFileDuplicates(rows: ParsedParty[]): ParsedParty[] {
+  const seenGst = new Set<string>();
+  const seenName = new Set<string>();
+  const seenPhone = new Set<string>();
+
+  return rows.map((row) => {
+    if (row.status !== "ready") return row;
+
+    const gst = row.gst_no.trim().toUpperCase().replace(/\s+/g, "");
+    const nameKey = normNameKey(row.party_name);
+    const phones = row.contacts
+      .flatMap((c) => [c.phone, c.alternate_phone])
+      .map((p) => (p ? normPhoneKey(p) : ""))
+      .filter((p) => p.length >= 7);
+
+    if (gst && seenGst.has(gst)) {
+      return { ...row, status: "invalid", reason: `Duplicate GSTIN (${gst}) in file` };
+    }
+    if (nameKey && seenName.has(nameKey)) {
+      return { ...row, status: "invalid", reason: "Duplicate party name in file" };
+    }
+    const dupPhone = phones.find((p) => seenPhone.has(p));
+    if (dupPhone) {
+      return { ...row, status: "invalid", reason: `Duplicate phone (${dupPhone}) in file` };
+    }
+
+    if (gst) seenGst.add(gst);
+    if (nameKey) seenName.add(nameKey);
+    for (const p of phones) seenPhone.add(p);
+    return row;
+  });
+}
+
 export function BulkUploadPartiesModal({
   open,
   onClose,
@@ -158,6 +205,10 @@ export function BulkUploadPartiesModal({
   const [uploadBatch, setUploadBatch] = useState<{ current: number; total: number } | null>(
     null,
   );
+  const [uploadReport, setUploadReport] = useState<{
+    createdCount: number;
+    skipped: Array<{ index: number; party_name?: string; gst_no?: string; reason: string }>;
+  } | null>(null);
 
   useEffect(() => {
     if (!open) {
@@ -165,6 +216,7 @@ export function BulkUploadPartiesModal({
       setParsedParties([]);
       setDragActive(false);
       setUploadBatch(null);
+      setUploadReport(null);
     }
   }, [open]);
 
@@ -248,9 +300,11 @@ export function BulkUploadPartiesModal({
                 : {},
             ),
           );
-          setParsedParties(mapped);
+          setParsedParties(markInFileDuplicates(mapped));
+          setUploadReport(null);
         } else {
-          setParsedParties(parseCSV(text));
+          setParsedParties(markInFileDuplicates(parseCSV(text)));
+          setUploadReport(null);
         }
       } catch {
         toast.error("Failed to parse file. Ensure it is valid CSV or JSON.");
@@ -364,19 +418,37 @@ export function BulkUploadPartiesModal({
     }
 
     try {
-      const imported = await uploadInBatches(
-        validPayload,
-        (batch) => bulkCreateParty(batch).unwrap(),
-        {
-          batchSize: BULK_PARTY_UPLOAD_BATCH_SIZE,
-          onProgress: (current, total) => setUploadBatch({ current, total }),
-        },
-      );
+      const totalBatches = Math.ceil(validPayload.length / BULK_PARTY_UPLOAD_BATCH_SIZE);
+      let createdCount = 0;
+      const allSkipped: Array<{ index: number; party_name?: string; gst_no?: string; reason: string }> = [];
+
+      for (let b = 0; b < totalBatches; b++) {
+        setUploadBatch({ current: b + 1, total: totalBatches });
+        const slice = validPayload.slice(
+          b * BULK_PARTY_UPLOAD_BATCH_SIZE,
+          (b + 1) * BULK_PARTY_UPLOAD_BATCH_SIZE,
+        );
+        const res = await bulkCreateParty(slice).unwrap();
+        if (res && typeof res === "object" && "summary" in res) {
+          createdCount += res.summary?.createdCount ?? (Array.isArray(res.created) ? res.created.length : 0);
+          if (Array.isArray(res.skipped)) {
+            allSkipped.push(...res.skipped);
+          }
+        } else if (Array.isArray(res)) {
+          createdCount += (res as unknown[]).length;
+        }
+      }
 
       setUploadBatch(null);
-      toast.success(`Successfully imported ${imported} parties!`);
-      onSuccess();
-      onClose();
+      if (allSkipped.length > 0) {
+        setUploadReport({ createdCount, skipped: allSkipped });
+        toast.warning(`Imported ${createdCount} parties; skipped ${allSkipped.length} duplicate(s).`);
+        onSuccess();
+      } else {
+        toast.success(`Successfully imported ${createdCount} parties!`);
+        onSuccess();
+        onClose();
+      }
     } catch (err) {
       setUploadBatch(null);
       toast.error(mutationRejectedMessage(err));
@@ -508,6 +580,7 @@ export function BulkUploadPartiesModal({
                   onClick={() => {
                     setFile(null);
                     setParsedParties([]);
+                    setUploadReport(null);
                   }}
                   className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:text-slate-500 dark:hover:bg-white/5 dark:hover:text-slate-200"
                 >
@@ -533,6 +606,25 @@ export function BulkUploadPartiesModal({
                   </span>
                 )}
               </div>
+
+              {uploadReport ? (
+                <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-500/30 dark:bg-amber-950/40 dark:text-amber-100">
+                  <div className="font-semibold">
+                    Import complete: {uploadReport.createdCount} created, {uploadReport.skipped.length} duplicate(s) skipped
+                  </div>
+                  <ul className="mt-2 max-h-36 space-y-1 overflow-y-auto">
+                    {uploadReport.skipped.map((s, idx) => (
+                      <li key={idx} className="flex items-center justify-between gap-2 rounded bg-white/70 px-2 py-1 dark:bg-slate-900/60">
+                        <span className="font-medium truncate">
+                          {s.party_name || "(Unnamed)"}
+                          {s.gst_no ? ` (${s.gst_no})` : ""}
+                        </span>
+                        <span className="shrink-0 text-amber-800 dark:text-amber-300">{s.reason}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
 
               <div className="overflow-x-auto rounded-lg border border-slate-200/90 dark:border-white/10 max-h-[300px]">
                 <table className="w-full text-left text-xs min-w-[1100px]">

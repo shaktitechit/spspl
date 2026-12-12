@@ -1041,7 +1041,7 @@ export function QuotationFormModal({
   }, [leadsData]);
 
   const { data: productsMasterData, refetch: refetchProductsMaster } = useListProductsQuery(
-    { paginate: "false" },
+    { paginate: "false", sales_only: "true" },
     { skip: !open }
   );
   const { data: kitItemsData } = useListProductKitItemsQuery(
@@ -1666,6 +1666,34 @@ export function QuotationFormModal({
 
   const itemGstRates = useMemo(() => items.map((it) => it.gst_rate), [items]);
   const { gstRateOptions } = useGstRateOptions(itemGstRates);
+
+  const handleAddCatalogProduct = (p: CatalogProduct) => {
+    const rate = Number(p.base_price ?? p.minimum_sale_rate ?? p.mrp ?? 0);
+    const gstRate = Number(p.gst_percent ?? p.default_gst_rate ?? 18);
+    const prodName = getFieldText(p.product_name) || "Catalog Item";
+    const prodDesc = getFieldText(p.description);
+    const prodHsn = getFieldText(p.hsn_code);
+    const prodUnit = getFieldText(p.unit) || "Nos";
+
+    setItems((prev) => [
+      ...prev,
+      {
+        product: String(p._id),
+        product_name: prodName,
+        description: prodDesc,
+        hsn_code: prodHsn,
+        quantity: 1,
+        unit: prodUnit,
+        mrp: p.mrp != null ? Number(p.mrp) : undefined,
+        rate,
+        discount_percent: 0,
+        discount_amount: 0,
+        gst_enabled: true,
+        gst_text: "",
+        gst_rate: Number.isFinite(gstRate) ? gstRate : 18,
+      },
+    ]);
+  };
 
   // Rich editor modal state for line item specifications
   const [richDescModalItemIdx, setRichDescModalItemIdx] = useState<number | null>(null);
@@ -3904,31 +3932,6 @@ export function QuotationFormModal({
                             <span>Quick Add GST</span>
                           </button>
                         )}
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setItems((prev) => [
-                              ...prev,
-                              {
-                                product_name: "",
-                                description: "",
-                                hsn_code: "",
-                                quantity: 1,
-                                unit: "Nos",
-                                rate: 0,
-                                discount_percent: 0,
-                                discount_amount: 0,
-                                gst_enabled: true,
-                                gst_text: "",
-                                gst_rate: 18,
-                              },
-                            ])
-                          }
-                          className="inline-flex items-center gap-1 rounded-lg bg-primary px-3.5 py-1.5 text-sm font-bold text-white shadow-2xs hover:bg-primary-hover transition cursor-pointer"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                          <span>Add Item</span>
-                        </button>
                       </div>
                     </div>
 
@@ -3973,36 +3976,25 @@ export function QuotationFormModal({
                       </div>
                     )}
 
+                    {/* Quick Search & Add from Catalog */}
+                    <div className="rounded-xl border border-blue-200 bg-blue-50/40 p-3 dark:border-blue-900/40 dark:bg-blue-950/20">
+                      <div className="mb-1.5 text-xs font-bold uppercase tracking-wider text-blue-900 dark:text-blue-300 flex items-center gap-1.5">
+                        <Sparkles className="h-3.5 w-3.5 text-blue-600" />
+                        <span>Search Catalog &amp; Add Item</span>
+                      </div>
+                      <QuickProductSearchAndAdd
+                        products={productMasterList}
+                        onAddProduct={handleAddCatalogProduct}
+                      />
+                    </div>
+
                     <div className="space-y-3">
                       {items.length === 0 && (
-                        <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center text-xs text-slate-500 dark:border-white/10 dark:bg-slate-800/40 dark:text-slate-400 space-y-2.5">
+                        <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50/70 p-6 text-center text-xs text-slate-500 dark:border-white/10 dark:bg-slate-800/40 dark:text-slate-400">
                           <p>
-                            No line items yet. Click <strong>Add Item</strong> to add products or{" "}
+                            No line items yet. Search a product in the catalog above or click{" "}
                             <strong>Sync from Lead</strong> to pull from the parent Lead.
                           </p>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setItems([
-                                {
-                                  product_name: "",
-                                  description: "",
-                                  hsn_code: "",
-                                  quantity: 1,
-                                  unit: "Nos",
-                                  rate: 0,
-                                  discount_percent: 0,
-                                  discount_amount: 0,
-                                  gst_enabled: true,
-                                  gst_rate: 18,
-                                },
-                              ])
-                            }
-                            className="inline-flex items-center gap-1 rounded-lg border border-primary/30 bg-primary/10 px-3 py-1.5 text-xs font-bold text-primary hover:bg-primary/20 transition cursor-pointer"
-                          >
-                            <Plus className="h-3.5 w-3.5" />
-                            <span>Add Line Item</span>
-                          </button>
                         </div>
                       )}
                       {items.map((it, idx) => {
