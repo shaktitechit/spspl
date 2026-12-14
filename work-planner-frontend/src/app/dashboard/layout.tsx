@@ -9,6 +9,8 @@ import { useTheme } from "@/hooks/useTheme";
 import { Sidebar } from "@/components/shell/Sidebar";
 import { Topbar } from "@/components/shell/Topbar";
 import { MobileBottomNav } from "@/components/shell/MobileBottomNav";
+import { ChatSocketProvider } from "@/components/chat/ChatSocketProvider";
+import { CallProvider } from "@/components/chat/CallProvider";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -134,7 +136,9 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }
 
   return (
-    <div className="flex h-screen w-full overflow-hidden bg-background text-foreground">
+    <ChatSocketProvider token={session.token} userId={session.user?._id}>
+      <CallProvider>
+        <div className="flex h-screen w-full overflow-hidden bg-background text-foreground">
       <Sidebar
         mobileNavOpen={mobileNavOpen}
         setMobileNavOpen={setMobileNavOpen}
@@ -164,5 +168,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <MobileBottomNav onOpenMobileDrawer={() => setMobileNavOpen(true)} />
       </div>
     </div>
+      </CallProvider>
+    </ChatSocketProvider>
   );
 }

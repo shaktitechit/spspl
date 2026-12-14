@@ -279,6 +279,69 @@ services:
       retries: 5
       start_period: 30s
 
+  chat-service:
+    build:
+      context: ./chat-service
+      dockerfile: Dockerfile
+      pull: false
+    restart: unless-stopped
+    ports:
+      - "${CHAT_SERVICE_PORT:-7017}:${CHAT_SERVICE_PORT:-7017}"
+    env_file: *env_file
+    extra_hosts: *extra_hosts
+    networks:
+      - default
+      - office-internal
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: ${CHAT_SERVICE_PORT:-7017}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-changeme}@redis:6379
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-change-this-internal-key}
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-opms}
+    depends_on:
+      redis:
+        condition: service_healthy
+      auth-service:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD-SHELL", "node -e \"require('http').get('http://127.0.0.1:'+(process.env.PORT||7017)+'/health',(r)=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))\"" ]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  socket-service:
+    build:
+      context: ./socket-service
+      dockerfile: Dockerfile
+      pull: false
+    restart: unless-stopped
+    ports:
+      - "${SOCKET_SERVICE_PORT:-7018}:${SOCKET_SERVICE_PORT:-7018}"
+    env_file: *env_file
+    extra_hosts: *extra_hosts
+    networks:
+      - default
+      - office-internal
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: ${SOCKET_SERVICE_PORT:-7018}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-changeme}@redis:6379
+      CHAT_SERVICE_URL: http://chat-service:${CHAT_SERVICE_PORT:-7017}
+      INTERNAL_API_KEY: ${INTERNAL_API_KEY:-change-this-internal-key}
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-opms}
+    depends_on:
+      redis:
+        condition: service_healthy
+      chat-service:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD-SHELL", "node -e \"require('http').get('http://127.0.0.1:'+(process.env.PORT||7018)+'/health',(r)=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))\"" ]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
   opms-backend:
     build:
       context: ./opms-backend

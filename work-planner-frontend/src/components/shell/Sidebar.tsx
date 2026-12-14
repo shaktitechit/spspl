@@ -21,11 +21,13 @@ import {
   LifeBuoy,
   Settings,
   ClipboardList,
+  MessageSquare,
 } from "lucide-react";
 import type { UserSession } from "@/types/workPlanner";
 import { isWpAdmin, isWpManager, isWpCoordinator, isWpElevated, readSessionFromStorage } from "@/utils/authStorage";
 import { useGetHelpDeskStatsQuery } from "@/store/api/helpDeskApiSlice";
 import { useGetSeniorRemarksFeedQuery } from "@/store/api/workPlannerApiSlice";
+import { useGetConversationsQuery } from "@/store/api/chatApiSlice";
 
 export function Sidebar({
   mobileNavOpen,
@@ -72,11 +74,20 @@ export function Sidebar({
   );
   const pendingObjectionsCount = pendingObjectionsFeed?.items?.length ?? 0;
 
+  const { data: chatConversationsData } = useGetConversationsQuery(undefined, {
+    skip: !activeUser,
+  });
+  const totalUnreadChatCount = (chatConversationsData?.items || []).reduce(
+    (sum, c) => sum + (c.membership?.unreadCount || 0),
+    0
+  );
+
   const companyLogoUrl = companyInfo?.logo_url || process.env.NEXT_PUBLIC_COMPANY_LOGO_URL || "";
   const companyTitle = companyInfo?.trade_name || companyInfo?.legal_name || process.env.NEXT_PUBLIC_COMPANY_NAME || "Portal";
 
   const isDashboardActive = pathname === "/dashboard";
   const isProjectsActive = pathname.startsWith("/dashboard/projects");
+  const isChatActive = pathname.startsWith("/dashboard/chat");
   const isNotesActive = pathname.startsWith("/dashboard/notes");
   const isHelpDeskActive = pathname.startsWith("/dashboard/help-desk");
   const isPlansActive =
@@ -253,6 +264,37 @@ export function Sidebar({
           >
             <CalendarDays className={`h-4 w-4 shrink-0 ${isCalendarActive ? "text-primary" : ""}`} />
             {!desktopCollapsed && <span>Calendar View</span>}
+          </Link>
+
+          {/* Team Chat */}
+          <Link
+            href="/dashboard/chat"
+            onClick={() => setMobileNavOpen(false)}
+            className={`relative w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
+              isChatActive
+                ? "bg-primary/15 border border-primary/30 text-primary font-bold shadow-xs"
+                : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
+            }`}
+            title="Chat"
+          >
+            <div className="relative shrink-0">
+              <MessageSquare className={`h-4 w-4 ${isChatActive ? "text-primary" : ""}`} />
+              {desktopCollapsed && totalUnreadChatCount > 0 && (
+                <span className="absolute -right-1.5 -top-1.5 flex h-3.5 min-w-[14px] items-center justify-center rounded-full bg-primary px-1 text-[8px] font-black text-white">
+                  {totalUnreadChatCount > 99 ? "99+" : totalUnreadChatCount}
+                </span>
+              )}
+            </div>
+            {!desktopCollapsed && (
+              <div className="flex items-center justify-between flex-1 min-w-0">
+                <span className="truncate">Chat</span>
+                {totalUnreadChatCount > 0 && (
+                  <span className="ml-1 text-[9px] font-black px-1.5 py-0.5 rounded-full bg-primary text-white shrink-0">
+                    {totalUnreadChatCount > 99 ? "99+" : totalUnreadChatCount}
+                  </span>
+                )}
+              </div>
+            )}
           </Link>
 
           {/* Directives & Objections Tracker */}

@@ -1,8 +1,10 @@
 const notificationWorker = require('./notification.worker');
+const chatNotificationWorker = require('./chatNotification.worker');
 const { logger } = require('../config/logger');
 
 let activeWorkers = {
   notification: null,
+  chatNotification: null,
 };
 
 function startAll() {
@@ -13,6 +15,12 @@ function startAll() {
   } catch (err) {
     logger.error(`[workers] Failed to start notification worker: ${err.message}`);
   }
+  try {
+    activeWorkers.chatNotification = chatNotificationWorker.start();
+    logger.info('[workers] Chat notification worker active.');
+  } catch (err) {
+    logger.error(`[workers] Failed to start chat notification worker: ${err.message}`);
+  }
 }
 
 function stopAll() {
@@ -20,6 +28,11 @@ function stopAll() {
   if (activeWorkers.notification) {
     activeWorkers.notification.close().catch((err) => {
       logger.error(`[workers] Error closing notification worker: ${err.message}`);
+    });
+  }
+  if (activeWorkers.chatNotification) {
+    activeWorkers.chatNotification.close().catch((err) => {
+      logger.error(`[workers] Error closing chat notification worker: ${err.message}`);
     });
   }
 }

@@ -13,6 +13,18 @@ export const PARTY_SERVICE_URL =
 export const LEAD_MANAGER_SERVICE_URL =
   process.env.NEXT_PUBLIC_LEAD_MANAGER_SERVICE_URL || "";
 
+export const CHAT_SERVICE_URL =
+  process.env.NEXT_PUBLIC_CHAT_SERVICE_URL || "http://localhost:7017";
+
+export const SOCKET_SERVICE_URL =
+  process.env.NEXT_PUBLIC_SOCKET_SERVICE_URL || "http://localhost:7018";
+
+export const AUDIO_SERVICE_URL =
+  process.env.NEXT_PUBLIC_AUDIO_SERVICE_URL || "http://localhost:7019";
+
+export const VIDEO_SERVICE_URL =
+  process.env.NEXT_PUBLIC_VIDEO_SERVICE_URL || "http://localhost:7020";
+
 /**
  * Public backend origin for work planner service (`api-work-planner` / `api-opms`).
  * In browser environments, dynamically determines the correct origin to avoid

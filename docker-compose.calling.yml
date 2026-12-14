@@ -1,0 +1,82 @@
+name: opms-calling
+
+services:
+  livekit:
+    image: livekit/livekit-server:latest
+    restart: unless-stopped
+    command: --config /etc/livekit.yaml
+    ports:
+      - "7880:7880"
+      - "7881:7881"
+      - "7882:7882/udp"
+    volumes:
+      - ./livekit/livekit.yaml:/etc/livekit.yaml:ro
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}"
+    networks:
+      - office-internal
+
+  audio-service:
+    build:
+      context: ./audio-service
+      dockerfile: Dockerfile
+      pull: false
+    restart: unless-stopped
+    ports:
+      - "${AUDIO_SERVICE_PORT:-7019}:${AUDIO_SERVICE_PORT:-7019}"
+    env_file:
+      - .env.docker
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - office-internal
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: ${AUDIO_SERVICE_PORT:-7019}
+      LIVEKIT_URL: ${LIVEKIT_URL:-http://livekit:7880}
+      LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL:-ws://localhost:7880}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
+    depends_on:
+      - livekit
+    healthcheck:
+      test: [ "CMD-SHELL", "node -e \"require('http').get('http://127.0.0.1:'+(process.env.PORT||7019)+'/health',(r)=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))\"" ]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  video-service:
+    build:
+      context: ./video-service
+      dockerfile: Dockerfile
+      pull: false
+    restart: unless-stopped
+    ports:
+      - "${VIDEO_SERVICE_PORT:-7020}:${VIDEO_SERVICE_PORT:-7020}"
+    env_file:
+      - .env.docker
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks:
+      - office-internal
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: ${VIDEO_SERVICE_PORT:-7020}
+      LIVEKIT_URL: ${LIVEKIT_URL:-http://livekit:7880}
+      LIVEKIT_PUBLIC_URL: ${LIVEKIT_PUBLIC_URL:-ws://localhost:7880}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET}
+    depends_on:
+      - livekit
+    healthcheck:
+      test: [ "CMD-SHELL", "node -e \"require('http').get('http://127.0.0.1:'+(process.env.PORT||7020)+'/health',(r)=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))\"" ]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+networks:
+  office-internal:
+    external: true
+    name: office-internal
