@@ -2,9 +2,13 @@ const presenceService = require('../services/presenceService');
 
 function registerPresenceHandlers(socket) {
   const userId = socket.user._id;
+  if (!socket.data.typingConvs) {
+    socket.data.typingConvs = new Set();
+  }
 
   socket.on('typing:start', ({ conversationId } = {}) => {
     if (!conversationId) return;
+    socket.data.typingConvs.add(String(conversationId));
     socket.to(`conv:${conversationId}`).emit('typing:update', {
       conversationId,
       userId,
@@ -14,6 +18,7 @@ function registerPresenceHandlers(socket) {
 
   socket.on('typing:stop', ({ conversationId } = {}) => {
     if (!conversationId) return;
+    socket.data.typingConvs.delete(String(conversationId));
     socket.to(`conv:${conversationId}`).emit('typing:update', {
       conversationId,
       userId,

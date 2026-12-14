@@ -52,6 +52,7 @@ export default function ChatHubPage() {
     isConnected,
     currentUserId,
     presenceByUser,
+    typingByConv,
     queryPresence,
     soundEnabled,
     toggleSound,
@@ -104,6 +105,15 @@ export default function ChatHubPage() {
     ? getDirectOtherUserId(selectedConv, currentUserId)
     : null;
   const selectedPeerStatus = selectedPeerId ? presenceByUser[selectedPeerId] : undefined;
+  const selectedTypingIds = selectedConv ? typingByConv[selectedConv._id] || [] : [];
+  const selectedTypingLabel =
+    selectedTypingIds.length === 0
+      ? null
+      : selectedConv?.type === "direct"
+        ? "typing…"
+        : selectedTypingIds.length === 1
+          ? `${userNamesById[selectedTypingIds[0]] || "Someone"} is typing…`
+          : `${selectedTypingIds.length} people typing…`;
 
   return (
     <div className="flex h-[calc(100vh-8.5rem)] min-h-[520px] overflow-hidden rounded-2xl border border-border bg-card shadow-xs">
@@ -114,6 +124,7 @@ export default function ChatHubPage() {
           currentUserId={currentUserId}
           userNamesById={userNamesById}
           presenceByUser={presenceByUser}
+          typingByConv={typingByConv}
           onSelect={setSelectedId}
           onNewChat={() => setNewChatOpen(true)}
         />
@@ -155,17 +166,23 @@ export default function ChatHubPage() {
                     <h3 className="truncate text-sm font-bold text-foreground">
                       {selectedTitle}
                     </h3>
-                    {selectedPeerStatus && (
-                      <p className="flex items-center gap-1.5 text-[11px] text-muted">
-                        {selectedPeerStatus.status === "online" ? (
-                          <>
-                            <span className="h-2 w-2 rounded-full bg-emerald-500" />
-                            <span className="font-medium text-emerald-500">Online</span>
-                          </>
-                        ) : (
-                          <span>{formatLastSeen(selectedPeerStatus.lastSeenAt)}</span>
-                        )}
+                    {selectedTypingLabel ? (
+                      <p className="text-[11px] font-semibold text-primary animate-pulse">
+                        {selectedTypingLabel}
                       </p>
+                    ) : (
+                      selectedPeerStatus && (
+                        <p className="flex items-center gap-1.5 text-[11px] text-muted">
+                          {selectedPeerStatus.status === "online" ? (
+                            <>
+                              <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                              <span className="font-medium text-emerald-500">Online</span>
+                            </>
+                          ) : (
+                            <span>{formatLastSeen(selectedPeerStatus.lastSeenAt)}</span>
+                          )}
+                        </p>
+                      )
                     )}
                     {selectedConv.type === "context" && selectedConv.contextRef && (
                       <p className="text-[11px] uppercase tracking-wide text-primary">

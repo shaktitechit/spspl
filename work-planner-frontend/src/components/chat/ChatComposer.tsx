@@ -94,6 +94,7 @@ export function ChatComposer({
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const typingTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isTypingRef = useRef(false);
+  const lastTypingEmitRef = useRef(0);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const recordChunksRef = useRef<Blob[]>([]);
   const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -187,14 +188,39 @@ export function ChatComposer({
     }
     if (isTypingRef.current) {
       isTypingRef.current = false;
+      lastTypingEmitRef.current = 0;
       onTypingStop?.();
     }
   };
 
+  useEffect(() => {
+    return () => {
+      if (typingTimeoutRef.current) {
+        clearTimeout(typingTimeoutRef.current);
+        typingTimeoutRef.current = null;
+      }
+      if (isTypingRef.current) {
+        isTypingRef.current = false;
+        lastTypingEmitRef.current = 0;
+        onTypingStop?.();
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [conversationId]);
+
   const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    setText(e.target.value);
-    if (!isTypingRef.current && e.target.value.trim()) {
+    const val = e.target.value;
+    setText(val);
+
+    if (!val.trim()) {
+      stopTyping();
+      return;
+    }
+
+    const now = Date.now();
+    if (!isTypingRef.current || now - lastTypingEmitRef.current > 3000) {
       isTypingRef.current = true;
+      lastTypingEmitRef.current = now;
       onTypingStart?.();
     }
     if (typingTimeoutRef.current) clearTimeout(typingTimeoutRef.current);

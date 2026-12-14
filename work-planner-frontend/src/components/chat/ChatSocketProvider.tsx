@@ -185,6 +185,21 @@ export function ChatSocketProvider({
       }
 
       if (!isOwn) {
+        // Clear sender's typing indicator immediately on message arrival
+        const senderKey = `${message.conversationId}:${message.senderId}`;
+        if (typingTimersRef.current[senderKey]) {
+          clearTimeout(typingTimersRef.current[senderKey]);
+          delete typingTimersRef.current[senderKey];
+        }
+        setTypingByConv((prev) => {
+          const list = prev[message.conversationId];
+          if (!list || !list.includes(String(message.senderId))) return prev;
+          return {
+            ...prev,
+            [message.conversationId]: list.filter((id) => id !== String(message.senderId)),
+          };
+        });
+
         playMessageReceivedSound();
       }
 

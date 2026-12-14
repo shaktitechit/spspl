@@ -47,6 +47,17 @@ async function handleConnection(io, socket) {
 
     socket.on('disconnect', async () => {
       try {
+        if (socket.data?.typingConvs instanceof Set && socket.data.typingConvs.size > 0) {
+          for (const convId of socket.data.typingConvs) {
+            socket.to(`conv:${convId}`).emit('typing:update', {
+              conversationId: convId,
+              userId,
+              isTyping: false,
+            });
+          }
+          socket.data.typingConvs.clear();
+        }
+
         const { becameOffline, lastSeenAt } = await presenceService.markSocketDisconnected(
           userId,
           socket.id

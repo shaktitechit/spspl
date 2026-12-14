@@ -127,8 +127,18 @@ export function ChatThreadView({
         )}
 
         {typingUserIds.length > 0 && (
-          <div className="px-1 text-xs italic text-muted">
-            {typingUserIds.map((id) => userNamesById[id] || "Someone").join(", ")} typing…
+          <div className="flex items-center gap-2 px-1">
+            <div className="inline-flex items-center gap-2 rounded-2xl rounded-bl-sm border border-border bg-surface-muted px-3.5 py-2 text-xs text-muted">
+              <span className="flex items-center gap-1">
+                <span className="h-1.5 w-1.5 rounded-full bg-primary animate-bounce [animation-delay:-0.2s]" />
+                <span className="h-1.5 w-1.5 rounded-full bg-primary animate-bounce [animation-delay:-0.1s]" />
+                <span className="h-1.5 w-1.5 rounded-full bg-primary animate-bounce" />
+              </span>
+              <span className="font-medium">
+                {typingUserIds.map((id) => userNamesById[id] || "Someone").join(", ")}{" "}
+                {typingUserIds.length === 1 ? "is" : "are"} typing…
+              </span>
+            </div>
           </div>
         )}
 

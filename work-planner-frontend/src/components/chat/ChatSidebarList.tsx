@@ -10,6 +10,7 @@ interface ChatSidebarListProps {
   currentUserId: string;
   userNamesById: Record<string, string>;
   presenceByUser: Record<string, UserPresence>;
+  typingByConv?: Record<string, string[]>;
   onSelect: (conversationId: string) => void;
   onNewChat: () => void;
 }
@@ -46,6 +47,7 @@ export function ChatSidebarList({
   currentUserId,
   userNamesById,
   presenceByUser,
+  typingByConv = {},
   onSelect,
   onNewChat,
 }: ChatSidebarListProps) {
@@ -155,9 +157,17 @@ export function ChatSidebarList({
                     )}
                   </div>
                   <div className="mt-0.5 flex items-center justify-between gap-2">
-                    <span className="truncate text-xs text-muted">
-                      {conv.lastMessage?.preview || "No messages yet"}
-                    </span>
+                    {(typingByConv[conv._id] || []).length > 0 ? (
+                      <span className="truncate text-xs font-semibold text-primary animate-pulse">
+                        {conv.type === "direct"
+                          ? "typing…"
+                          : `${userNamesById[typingByConv[conv._id][0]] || "Someone"} is typing…`}
+                      </span>
+                    ) : (
+                      <span className="truncate text-xs text-muted">
+                        {conv.lastMessage?.preview || "No messages yet"}
+                      </span>
+                    )}
                     {unread > 0 && (
                       <span className="flex h-4 min-w-[16px] shrink-0 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-bold text-white">
                         {unread > 99 ? "99+" : unread}
