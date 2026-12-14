@@ -10,7 +10,7 @@ function registerCallHandlers(io, socket) {
   const userId = socket.user._id;
   const userName = socket.user.name || 'Teammate';
 
-  socket.on('call:start', async ({ conversationId, mediaType = 'audio' } = {}, ack) => {
+  socket.on('call:start', async ({ conversationId, mediaType = 'audio', mode = 'direct', title = '' } = {}, ack) => {
     try {
       if (!conversationId || !['audio', 'video'].includes(mediaType)) {
         if (typeof ack === 'function') ack({ ok: false, error: 'Invalid call parameters' });
@@ -21,10 +21,13 @@ function registerCallHandlers(io, socket) {
 
       const { stateClient } = getRedisClients();
       const callId = crypto.randomUUID();
+      const callMode = mode === 'group' ? 'group' : 'direct';
       const callState = {
         callId,
         conversationId,
         mediaType,
+        mode: callMode,
+        title,
         initiatorId: userId,
         initiatorName: userName,
         status: 'ringing',
@@ -44,6 +47,8 @@ function registerCallHandlers(io, socket) {
         callId,
         conversationId,
         mediaType,
+        mode: callMode,
+        title,
         initiatorId: userId,
         initiatorName: userName,
       });

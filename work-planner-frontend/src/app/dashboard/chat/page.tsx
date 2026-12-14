@@ -181,7 +181,14 @@ export default function ChatHubPage() {
                   <button
                     type="button"
                     disabled={inCall}
-                    onClick={() => void startCall(selectedConv._id, "audio", selectedTitle)}
+                    onClick={() =>
+                      void startCall(
+                        selectedConv._id,
+                        "audio",
+                        selectedTitle,
+                        selectedConv.type === "direct" ? "direct" : "group"
+                      )
+                    }
                     className="rounded-lg p-1.5 text-muted hover:bg-surface-muted hover:text-emerald-500 disabled:opacity-40"
                     title="Start audio call"
                   >
@@ -192,7 +199,14 @@ export default function ChatHubPage() {
                   <button
                     type="button"
                     disabled={inCall}
-                    onClick={() => void startCall(selectedConv._id, "video", selectedTitle)}
+                    onClick={() =>
+                      void startCall(
+                        selectedConv._id,
+                        "video",
+                        selectedTitle,
+                        selectedConv.type === "direct" ? "direct" : "group"
+                      )
+                    }
                     className="rounded-lg p-1.5 text-muted hover:bg-surface-muted hover:text-primary disabled:opacity-40"
                     title="Start video call"
                   >

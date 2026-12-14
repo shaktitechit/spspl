@@ -29,6 +29,7 @@ import {
   Minimize2,
   Maximize2,
   User,
+  Users,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AUDIO_SERVICE_URL, VIDEO_SERVICE_URL } from "@/lib/env";
@@ -37,11 +38,14 @@ import { startIncomingRingtone, startOutgoingRingback } from "@/lib/chatSound";
 import { useChat } from "@/hooks/useChat";
 
 type MediaType = "audio" | "video";
+type CallMode = "direct" | "group";
 
 interface IncomingCall {
   callId: string;
   conversationId: string;
   mediaType: MediaType;
+  mode?: CallMode;
+  title?: string;
   initiatorId: string;
   initiatorName: string;
 }
@@ -58,10 +62,21 @@ interface CallContextValue {
   inCall: boolean;
   audioAvailable: boolean;
   videoAvailable: boolean;
-  startCall: (conversationId: string, mediaType: MediaType, title?: string) => Promise<void>;
+  startCall: (
+    conversationId: string,
+    mediaType: MediaType,
+    title?: string,
+    mode?: CallMode
+  ) => Promise<void>;
 }
 
 const CallContext = createContext<CallContextValue | null>(null);
+
+function formatCallDuration(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = seconds % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
 
 function TrackVideo({ track, className = "" }: { track: RemoteTrack; className?: string }) {
   const ref = useRef<HTMLVideoElement | null>(null);
@@ -97,6 +112,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     callId: string;
     conversationId: string;
     mediaType: MediaType;
+    mode: CallMode;
     title: string;
   } | null>(null);
 
@@ -106,23 +122,34 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   const [minimized, setMinimized] = useState(false);
   const [activeSpeakerId, setActiveSpeakerId] = useState<string | null>(null);
   const [remotePeers, setRemotePeers] = useState<Record<string, RemotePeerMedia>>({});
+  const [callSeconds, setCallSeconds] = useState(0);
   const [audioAvailable, setAudioAvailable] = useState(false);
   const [videoAvailable, setVideoAvailable] = useState(false);
 
   const roomRef = useRef<Room | null>(null);
   const localVideoElRef = useRef<HTMLVideoElement | null>(null);
 
-  // Incoming call ringtone
   useEffect(() => {
     if (!incomingCall) return;
     return startIncomingRingtone();
   }, [incomingCall]);
 
-  // Outgoing ringback tone while waiting for first remote participant
-  const remoteCount = Object.keys(remotePeers).length;
+  const remoteList = Object.values(remotePeers);
+  const remoteCount = remoteList.length;
+
   useEffect(() => {
     if (!activeCall || remoteCount > 0) return;
     return startOutgoingRingback();
+  }, [activeCall, remoteCount]);
+
+  // Live call duration timer once connected with at least 1 peer
+  useEffect(() => {
+    if (!activeCall || remoteCount === 0) {
+      setCallSeconds(0);
+      return;
+    }
+    const timer = setInterval(() => setCallSeconds((s) => s + 1), 1000);
+    return () => clearInterval(timer);
   }, [activeCall, remoteCount]);
 
   useEffect(() => {
@@ -159,7 +186,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     attachLocalPreview();
-  }, [activeCall, camOff, minimized, attachLocalPreview]);
+  }, [activeCall, camOff, minimized, remoteCount, attachLocalPreview]);
 
   const cleanupMediaSession = useCallback(() => {
     if (roomRef.current) {
@@ -172,6 +199,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     setCamOff(false);
     setScreenSharing(false);
     setMinimized(false);
+    setCallSeconds(0);
     setActiveCall(null);
   }, []);
 
@@ -286,7 +314,6 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     [attachLocalPreview]
   );
 
-  // Listen to call signaling from socket-service
   useEffect(() => {
     if (!chatSocket) return;
 
@@ -318,7 +345,12 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
   }, [chatSocket, currentUserId, activeCall, cleanupMediaSession]);
 
   const startCall = useCallback(
-    async (conversationId: string, mediaType: MediaType, title = "Call") => {
+    async (
+      conversationId: string,
+      mediaType: MediaType,
+      title = "Call",
+      mode: CallMode = "direct"
+    ) => {
       if (!chatSocket?.connected) {
         toast.error("Chat socket disconnected");
         return;
@@ -329,7 +361,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       }
 
       const res = await new Promise<{ ok: boolean; callId?: string; error?: string }>((resolve) => {
-        chatSocket.emit("call:start", { conversationId, mediaType }, resolve);
+        chatSocket.emit("call:start", { conversationId, mediaType, mode, title }, resolve);
       });
 
       if (!res.ok || !res.callId) {
@@ -337,7 +369,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         return;
       }
 
-      setActiveCall({ callId: res.callId, conversationId, mediaType, title });
+      setActiveCall({ callId: res.callId, conversationId, mediaType, mode, title });
       try {
         await connectToLiveKitRoom(res.callId, mediaType);
       } catch (err) {
@@ -363,11 +395,13 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
+    const mode: CallMode = call.mode === "group" ? "group" : "direct";
     setActiveCall({
       callId: call.callId,
       conversationId: call.conversationId,
       mediaType: call.mediaType,
-      title: call.initiatorName,
+      mode,
+      title: mode === "group" && call.title ? call.title : call.initiatorName,
     });
 
     try {
@@ -431,7 +465,10 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
     [activeCall, audioAvailable, videoAvailable, startCall]
   );
 
-  const remoteList = Object.values(remotePeers);
+  const isGroupUI = activeCall ? activeCall.mode === "group" || remoteList.length > 1 : false;
+  const screenPeer = remoteList.find((p) => Boolean(p.screenTrack));
+  const statusLabel =
+    remoteCount === 0 ? "Calling…" : formatCallDuration(callSeconds);
 
   return (
     <CallContext.Provider value={value}>
@@ -450,13 +487,21 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
             <div className="mx-auto mb-3 flex h-14 w-14 items-center justify-center rounded-full bg-primary/15 text-primary animate-pulse">
               {incomingCall.mediaType === "video" ? (
                 <Video className="h-6 w-6" />
+              ) : incomingCall.mode === "group" ? (
+                <Users className="h-6 w-6" />
               ) : (
                 <Phone className="h-6 w-6" />
               )}
             </div>
-            <h4 className="text-base font-bold text-foreground">{incomingCall.initiatorName}</h4>
+            <h4 className="text-base font-bold text-foreground">
+              {incomingCall.mode === "group" && incomingCall.title
+                ? incomingCall.title
+                : incomingCall.initiatorName}
+            </h4>
             <p className="mt-1 text-xs text-muted">
-              Incoming {incomingCall.mediaType} call…
+              {incomingCall.mode === "group"
+                ? `${incomingCall.initiatorName} started a group ${incomingCall.mediaType} call…`
+                : `Incoming ${incomingCall.mediaType} call…`}
             </p>
             <div className="mt-5 flex justify-center gap-3">
               <button
@@ -485,22 +530,29 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         <div
           className={
             minimized || activeCall.mediaType === "audio"
-              ? "fixed bottom-20 right-4 z-40 w-80 rounded-2xl border border-border bg-card p-3.5 shadow-2xl lg:bottom-6"
+              ? "fixed bottom-20 right-4 z-40 w-80 rounded-2xl border border-border bg-card p-4 shadow-2xl lg:bottom-6"
               : "fixed inset-4 z-40 flex flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-2xl"
           }
         >
-          <div className="flex items-center justify-between border-b border-border pb-2.5">
-            <div className="min-w-0">
-              <p className="truncate text-xs font-bold text-foreground">{activeCall.title}</p>
-              <p className="text-[10px] uppercase tracking-wide text-emerald-500">
-                {activeCall.mediaType} call • {remoteList.length + 1} in call
-              </p>
+          <div className="flex items-center justify-between border-b border-border px-1 pb-2.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary">
+                {isGroupUI ? <Users className="h-3.5 w-3.5" /> : <User className="h-3.5 w-3.5" />}
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-xs font-bold text-foreground">{activeCall.title}</p>
+                <p className="text-[10px] font-medium text-emerald-500">
+                  {statusLabel}
+                  {isGroupUI ? ` • ${remoteCount + 1} in call` : ""}
+                </p>
+              </div>
             </div>
             {activeCall.mediaType === "video" && (
               <button
                 type="button"
                 onClick={() => setMinimized((m) => !m)}
                 className="rounded-lg p-1 text-muted hover:bg-surface-muted hover:text-foreground"
+                title={minimized ? "Expand" : "Minimize"}
               >
                 {minimized ? (
                   <Maximize2 className="h-4 w-4" />
@@ -511,80 +563,176 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
             )}
           </div>
 
-          {/* Audio-only participant pills */}
-          {activeCall.mediaType === "audio" && (
-            <div className="my-3 flex flex-wrap gap-2">
+          {/* 1:1 Audio Call Interface */}
+          {activeCall.mediaType === "audio" && !isGroupUI && (
+            <div className="my-4 flex flex-col items-center text-center">
+              <div
+                className={`mb-2 flex h-16 w-16 items-center justify-center rounded-full bg-primary/15 text-primary transition ${
+                  remoteList[0] && activeSpeakerId === remoteList[0].userId
+                    ? "ring-4 ring-emerald-500/60"
+                    : ""
+                }`}
+              >
+                <User className="h-7 w-7" />
+              </div>
+              <p className="text-sm font-bold text-foreground">
+                {remoteList[0]?.userName || activeCall.title}
+              </p>
+              <p className="text-xs text-muted">{statusLabel}</p>
+            </div>
+          )}
+
+          {/* 1:N Group Audio Call Interface */}
+          {activeCall.mediaType === "audio" && isGroupUI && (
+            <div className="my-3 max-h-44 overflow-y-auto space-y-1.5">
               {remoteList.length === 0 ? (
-                <p className="text-xs text-muted">Calling…</p>
+                <p className="py-3 text-center text-xs text-muted">
+                  Waiting for group members to join…
+                </p>
               ) : (
                 remoteList.map((p) => (
                   <div
                     key={p.userId}
-                    className={`flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs ${
+                    className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs ${
                       activeSpeakerId === p.userId
                         ? "border-emerald-500 bg-emerald-500/15 text-emerald-500 font-semibold"
                         : "border-border bg-surface-muted text-foreground"
                     }`}
                   >
-                    <User className="h-3 w-3" />
-                    <span>{p.userName}</span>
+                    <div className="flex items-center gap-2 min-w-0">
+                      <User className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{p.userName}</span>
+                    </div>
+                    {activeSpeakerId === p.userId && (
+                      <span className="text-[10px] font-bold uppercase">Speaking</span>
+                    )}
                   </div>
                 ))
               )}
             </div>
           )}
 
-          {/* Video Grid */}
-          {activeCall.mediaType === "video" && !minimized && (
-            <div className="grid flex-1 gap-3 overflow-auto bg-black/90 p-3 sm:grid-cols-2 lg:grid-cols-3">
-              {/* Local video */}
-              <div className="relative flex items-center justify-center overflow-hidden rounded-xl bg-zinc-900">
-                <video
-                  ref={localVideoElRef}
-                  autoPlay
-                  muted
-                  playsInline
+          {/* 1:1 Video Call Interface (Full-stage remote + Corner PiP Self-View) */}
+          {activeCall.mediaType === "video" && !minimized && !isGroupUI && (
+            <div className="relative flex-1 overflow-hidden bg-zinc-950">
+              {screenPeer?.screenTrack ? (
+                <TrackVideo
+                  track={screenPeer.screenTrack}
+                  className="h-full w-full object-contain"
+                />
+              ) : remoteList[0]?.videoTrack ? (
+                <TrackVideo
+                  track={remoteList[0].videoTrack}
                   className="h-full w-full object-cover"
                 />
-                <span className="absolute bottom-2 left-2 rounded-md bg-black/60 px-2 py-0.5 text-[10px] font-semibold text-white">
+              ) : (
+                <div className="flex h-full flex-col items-center justify-center text-center text-zinc-400">
+                  <div className="mb-3 flex h-20 w-20 items-center justify-center rounded-full bg-zinc-800">
+                    <User className="h-10 w-10 text-zinc-400" />
+                  </div>
+                  <p className="text-sm font-semibold text-white">
+                    {remoteList[0]?.userName || activeCall.title}
+                  </p>
+                  <p className="mt-1 text-xs text-zinc-400">
+                    {remoteCount === 0 ? "Ringing…" : "Camera is off"}
+                  </p>
+                </div>
+              )}
+
+              {/* Corner PiP Self-View */}
+              <div className="absolute bottom-4 right-4 h-28 w-40 overflow-hidden rounded-xl border border-white/20 bg-zinc-900 shadow-2xl sm:h-36 sm:w-52">
+                {camOff ? (
+                  <div className="flex h-full w-full items-center justify-center text-xs text-zinc-400">
+                    Camera Off
+                  </div>
+                ) : (
+                  <video
+                    ref={localVideoElRef}
+                    autoPlay
+                    muted
+                    playsInline
+                    className="h-full w-full object-cover"
+                  />
+                )}
+                <span className="absolute bottom-1.5 left-1.5 rounded bg-black/60 px-1.5 py-0.5 text-[10px] font-semibold text-white">
                   You {micMuted ? "(Muted)" : ""}
                 </span>
               </div>
+            </div>
+          )}
 
-              {/* Remote peers */}
-              {remoteList.map((peer) => (
-                <React.Fragment key={peer.userId}>
-                  {peer.screenTrack && (
-                    <div className="relative flex items-center justify-center overflow-hidden rounded-xl bg-zinc-900 sm:col-span-2">
-                      <TrackVideo
-                        track={peer.screenTrack}
-                        className="h-full w-full object-contain"
-                      />
-                      <span className="absolute bottom-2 left-2 rounded-md bg-black/60 px-2 py-0.5 text-[10px] font-semibold text-white">
-                        {peer.userName} (Screen)
-                      </span>
-                    </div>
+          {/* 1:N Group Video Call Interface (Responsive Grid + Screen Share Spotlight) */}
+          {activeCall.mediaType === "video" && !minimized && isGroupUI && (
+            <div className="flex flex-1 flex-col gap-3 overflow-auto bg-zinc-950 p-3">
+              {screenPeer?.screenTrack && (
+                <div className="relative h-[55%] min-h-[240px] w-full overflow-hidden rounded-xl bg-zinc-900">
+                  <TrackVideo
+                    track={screenPeer.screenTrack}
+                    className="h-full w-full object-contain"
+                  />
+                  <span className="absolute bottom-2 left-2 rounded-md bg-black/60 px-2 py-0.5 text-[10px] font-semibold text-white">
+                    {screenPeer.userName} (Presenting)
+                  </span>
+                </div>
+              )}
+
+              <div
+                className={`grid flex-1 gap-3 ${
+                  remoteCount + 1 <= 2
+                    ? "grid-cols-1 sm:grid-cols-2"
+                    : remoteCount + 1 <= 4
+                      ? "grid-cols-2"
+                      : "grid-cols-2 lg:grid-cols-3"
+                }`}
+              >
+                {/* Local tile */}
+                <div className="relative flex min-h-[180px] items-center justify-center overflow-hidden rounded-xl bg-zinc-900">
+                  {camOff ? (
+                    <User className="h-10 w-10 text-zinc-500" />
+                  ) : (
+                    <video
+                      ref={localVideoElRef}
+                      autoPlay
+                      muted
+                      playsInline
+                      className="h-full w-full object-cover"
+                    />
                   )}
-                  <div className="relative flex items-center justify-center overflow-hidden rounded-xl bg-zinc-900">
+                  <span className="absolute bottom-2 left-2 rounded-md bg-black/60 px-2 py-0.5 text-[10px] font-semibold text-white">
+                    You {micMuted ? "(Muted)" : ""}
+                  </span>
+                </div>
+
+                {/* Remote tiles */}
+                {remoteList.map((peer) => (
+                  <div
+                    key={peer.userId}
+                    className={`relative flex min-h-[180px] items-center justify-center overflow-hidden rounded-xl bg-zinc-900 ${
+                      activeSpeakerId === peer.userId ? "ring-2 ring-emerald-500" : ""
+                    }`}
+                  >
                     {peer.videoTrack ? (
                       <TrackVideo
                         track={peer.videoTrack}
                         className="h-full w-full object-cover"
                       />
                     ) : (
-                      <User className="h-10 w-10 text-zinc-500" />
+                      <div className="flex flex-col items-center gap-2 text-zinc-400">
+                        <User className="h-10 w-10 text-zinc-500" />
+                        <span className="text-xs">{peer.userName}</span>
+                      </div>
                     )}
                     <span className="absolute bottom-2 left-2 rounded-md bg-black/60 px-2 py-0.5 text-[10px] font-semibold text-white">
                       {peer.userName}
                     </span>
                   </div>
-                </React.Fragment>
-              ))}
+                ))}
+              </div>
             </div>
           )}
 
           {/* Controls */}
-          <div className="mt-2.5 flex items-center justify-center gap-2.5 pt-1">
+          <div className="mt-2.5 flex items-center justify-center gap-2.5 px-2 pb-2 pt-1">
             <button
               type="button"
               onClick={() => void toggleMic()}
