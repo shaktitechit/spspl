@@ -165,6 +165,8 @@ server {
     include /etc/nginx/snippets/opms-ssl.conf;
     client_max_body_size 50m;
 
+    include /etc/nginx/snippets/chat-socket-proxy.conf;
+
     location / {
         include /etc/nginx/snippets/proxy-upgrade.conf;
         proxy_pass http://work_planner_frontend;

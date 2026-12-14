@@ -127,11 +127,11 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true;
-    const probe = async (url: string, setter: (v: boolean) => void) => {
+    const probe = async (healthUrl: string, setter: (v: boolean) => void) => {
       try {
         const controller = new AbortController();
         const timer = setTimeout(() => controller.abort(), 2500);
-        const res = await fetch(`${url.replace(/\/+$/, "")}/health`, {
+        const res = await fetch(healthUrl, {
           signal: controller.signal,
         });
         clearTimeout(timer);
@@ -140,8 +140,8 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         if (active) setter(false);
       }
     };
-    void probe(AUDIO_SERVICE_URL, setAudioAvailable);
-    void probe(VIDEO_SERVICE_URL, setVideoAvailable);
+    void probe(`${AUDIO_SERVICE_URL.replace(/\/+$/, "")}/api/audio/health`, setAudioAvailable);
+    void probe(`${VIDEO_SERVICE_URL.replace(/\/+$/, "")}/api/video/health`, setVideoAvailable);
     return () => {
       active = false;
     };

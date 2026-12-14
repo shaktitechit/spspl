@@ -13,6 +13,7 @@ app.use(cors({ origin: corsOrigins, credentials: true }));
 app.use(express.json());
 
 app.use('/health', healthRoutes);
+app.use('/api/audio/health', healthRoutes);
 app.use('/api/audio/rooms', roomRoutes);
 
 app.use((err, _req, res, _next) => {
