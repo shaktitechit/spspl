@@ -204,6 +204,19 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
       const { token, wsUrl } = (await res.json()) as { token: string; wsUrl: string };
 
+      let targetWsUrl = wsUrl;
+      if (typeof window !== "undefined") {
+        const host = window.location.hostname;
+        const isLocal = host === "localhost" || host === "127.0.0.1";
+        if (
+          !isLocal &&
+          (!targetWsUrl || /^wss?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(targetWsUrl))
+        ) {
+          const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
+          targetWsUrl = `${wsProto}//${window.location.host}/ws/livekit`;
+        }
+      }
+
       const room = new Room({
         adaptiveStream: true,
         dynacast: true,
@@ -263,7 +276,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
         setActiveSpeakerId(speakers[0]?.identity || null);
       });
 
-      await room.connect(wsUrl, token);
+      await room.connect(targetWsUrl, token);
       await room.localParticipant.setMicrophoneEnabled(true);
       if (mediaType === "video") {
         await room.localParticipant.setCameraEnabled(true);
