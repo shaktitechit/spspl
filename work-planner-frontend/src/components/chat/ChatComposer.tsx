@@ -114,6 +114,7 @@ export function ChatComposer({
 
           const res = await fetch(`${baseChatUrl}/api/chat/files/upload`, {
             method: "POST",
+            credentials: "include",
             headers: token ? { Authorization: `Bearer ${token}` } : undefined,
             body: form,
           });

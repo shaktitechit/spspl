@@ -100,6 +100,7 @@ export function ChatSocketProvider({
     const socket = io(SOCKET_SERVICE_URL, {
       path: "/socket.io/",
       transports: ["websocket"],
+      withCredentials: true,
       auth: { token: activeToken },
       reconnection: true,
       reconnectionAttempts: Infinity,

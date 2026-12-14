@@ -1,9 +1,20 @@
 const jwt = require('jsonwebtoken');
 const { JWT_SECRET } = require('../config/env');
 
-function requireAuth(req, res, next) {
+function extractToken(req) {
   const h = req.headers.authorization;
-  const token = h && h.startsWith('Bearer ') ? h.slice(7).trim() : null;
+  if (h && h.startsWith('Bearer ')) return h.slice(7).trim();
+  if (req.headers.cookie) {
+    const match = req.headers.cookie.match(
+      /(?:^|;\s*)(?:access_token|shakti_session|medica_session)=([^;]+)/i
+    );
+    if (match?.[1]) return decodeURIComponent(match[1].trim());
+  }
+  return null;
+}
+
+function requireAuth(req, res, next) {
+  const token = extractToken(req);
   if (!token) {
     return res.status(401).json({ error: 'Authentication required' });
   }

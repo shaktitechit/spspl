@@ -191,6 +191,7 @@ export function CallProvider({ children }: { children: React.ReactNode }) {
 
       const res = await fetch(endpoint, {
         method: "POST",
+        credentials: "include",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${authToken}`,
