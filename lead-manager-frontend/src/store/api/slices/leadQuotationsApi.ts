@@ -296,6 +296,12 @@ export type LeadQuotationRecord = {
     email?: string;
     department?: string;
   };
+  updated_by?: {
+    _id: string;
+    name?: string;
+    email?: string;
+    department?: string;
+  } | string | null;
   createdAt: string;
   updatedAt: string;
 };

@@ -1612,6 +1612,29 @@ export default function QuotationDetailPage({ quotationId, portalHome = "/dashbo
                     )}
                   </div>
                 )}
+
+                {(quotation.updated_by || quotation.updatedAt) && (
+                  <div className="rounded-xl bg-slate-50 p-3 dark:bg-slate-800/60">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400">Last Updated By</div>
+                    <div className="font-bold text-slate-900 dark:text-white mt-0.5">
+                      {typeof quotation.updated_by === "object" && quotation.updated_by !== null
+                        ? quotation.updated_by.name || quotation.updated_by.email || "System"
+                        : quotation.created_by?.name || quotation.created_by?.email || "System"}
+                    </div>
+                    {quotation.updatedAt && (
+                      <div className="text-[11px] text-slate-400">
+                        Updated:{" "}
+                        {new Date(quotation.updatedAt).toLocaleDateString("en-IN", {
+                          day: "numeric",
+                          month: "short",
+                          year: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -1997,7 +2020,21 @@ export default function QuotationDetailPage({ quotationId, portalHome = "/dashbo
                   )}
                 </div>
                 <span className="text-xs text-slate-400">
-                  Last updated: {quotation.updatedAt ? new Date(quotation.updatedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }) : "N/A"}
+                  Last updated:{" "}
+                  {quotation.updatedAt
+                    ? new Date(quotation.updatedAt).toLocaleDateString("en-IN", {
+                        day: "numeric",
+                        month: "short",
+                        year: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })
+                    : "N/A"}
+                  {typeof quotation.updated_by === "object" &&
+                  quotation.updated_by !== null &&
+                  (quotation.updated_by.name || quotation.updated_by.email)
+                    ? ` by ${quotation.updated_by.name || quotation.updated_by.email}`
+                    : ""}
                 </span>
               </div>
               <div className="flex flex-wrap items-center justify-between gap-2 text-slate-600 dark:text-slate-300 pt-1">

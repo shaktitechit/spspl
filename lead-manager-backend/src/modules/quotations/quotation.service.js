@@ -1161,6 +1161,7 @@ async function listAll(query = {}, user) {
       return await missingQuery
         .populate('lead', 'lead_no organization_name first_name last_name name company_name status assigned_to billing_address address city state')
         .populate('created_by', 'name email department')
+    .populate('updated_by', 'name email department')
         .populate('sales_person_user', 'name email department phone designation')
         .populate('secondary_sales_persons.user', 'name email department phone designation')
         .lean();
@@ -1205,6 +1206,7 @@ async function listByLead(leadId, user) {
 
   const quotations = await LeadQuotation.find(filter)
     .populate('created_by', 'name email department')
+    .populate('updated_by', 'name email department')
     .sort({ createdAt: -1 })
     .lean();
 
@@ -1563,6 +1565,7 @@ async function getById(id, user) {
     .populate('lead')
     .populate('catalogs')
     .populate('created_by', 'name email department')
+    .populate('updated_by', 'name email department')
     .populate('signatory_user', 'name email department phone designation')
     .populate('sales_person_user', 'name email department phone designation')
     .populate('secondary_sales_persons.user', 'name email department phone designation')
@@ -1962,6 +1965,7 @@ async function update(id, body, user) {
 
     const populatedQuotation = await LeadQuotation.findOne({ _id: quotation._id })
       .populate('created_by', 'name email department')
+    .populate('updated_by', 'name email department')
       .populate('signatory_user', 'name email department');
 
     await notifySignatoryApprovalRequest(populatedQuotation || quotation, user, {
@@ -2009,6 +2013,7 @@ async function submitForApproval(id, user) {
   const { LeadQuotation } = getModels();
   const quotation = await LeadQuotation.findOne({ _id: id, deletedAt: null })
     .populate('created_by', 'name email department')
+    .populate('updated_by', 'name email department')
     .populate('signatory_user', 'name email department');
   if (!quotation) throw new ApiError(404, 'Quotation not found');
 
@@ -2223,6 +2228,7 @@ async function approve(id, user) {
   const { LeadQuotation } = getModels();
   const quotation = await LeadQuotation.findOne({ _id: id, deletedAt: null })
     .populate('created_by', 'name email department')
+    .populate('updated_by', 'name email department')
     .populate('signatory_user', 'name email department');
   if (!quotation) throw new ApiError(404, 'Quotation not found');
 
@@ -2275,6 +2281,7 @@ async function reject(id, reason, user) {
   const { LeadQuotation } = getModels();
   const quotation = await LeadQuotation.findOne({ _id: id, deletedAt: null })
     .populate('created_by', 'name email department')
+    .populate('updated_by', 'name email department')
     .populate('signatory_user', 'name email department');
   if (!quotation) throw new ApiError(404, 'Quotation not found');
 
@@ -2400,6 +2407,7 @@ async function scheduleFollowUp(quotationId, body, user) {
 
   const populated = await LeadFollowUp.findById(doc._id)
     .populate('created_by', 'name email department')
+    .populate('updated_by', 'name email department')
     .populate('completed_by', 'name email department')
     .populate('actions.author', 'name email department')
     .lean();
@@ -2418,6 +2426,7 @@ async function listFollowUps(quotationId, user) {
 
   const rows = await LeadFollowUp.find({ quotation: quotationId, deletedAt: null })
     .populate('created_by', 'name email department')
+    .populate('updated_by', 'name email department')
     .populate('completed_by', 'name email department')
     .populate('actions.author', 'name email department')
     .sort({ follow_up_date: -1, createdAt: -1 })
@@ -3224,6 +3233,7 @@ async function convert(id, body = {}, user) {
   const populated = await LeadQuotation.findById(id)
     .populate('lead')
     .populate('created_by', 'name email department')
+    .populate('updated_by', 'name email department')
     .populate('signatory_user', 'name email department')
     .populate('conversion.converted_by', 'name email department')
     .populate('conversion.party_id')
