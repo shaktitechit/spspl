@@ -341,7 +341,7 @@ services:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${SOCKET_SERVICE_PORT:-7018}
       REDIS_URL: redis://:${REDIS_PASSWORD:-changeme}@redis:6379
-      CHAT_SERVICE_URL: http://chat-service:${CHAT_SERVICE_PORT:-7017}
+      CHAT_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-chat-service:${CHAT_SERVICE_PORT:-7017}
       INTERNAL_API_KEY: ${INTERNAL_API_KEY:-change-this-internal-key}
       COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-opms}
     depends_on:
@@ -498,7 +498,7 @@ services:
       NEXT_PUBLIC_API_ORIGIN: ${NEXT_PUBLIC_API_ORIGIN:-http://localhost:7001}
       NEXT_PUBLIC_AUTH_SERVICE_URL: ${NEXT_PUBLIC_AUTH_SERVICE_URL:-http://localhost:7003}
       NEXT_PUBLIC_AUTH_ORIGIN: ${NEXT_PUBLIC_AUTH_ORIGIN:-http://localhost:7003}
-      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:7003}
+      AUTH_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-auth-service:${AUTH_SERVICE_PORT:-7003}
       NEXT_PUBLIC_PRODUCT_SERVICE_URL: ${NEXT_PUBLIC_PRODUCT_SERVICE_URL:-http://localhost:7005}
       NEXT_PUBLIC_PARTY_SERVICE_URL: ${NEXT_PUBLIC_PARTY_SERVICE_URL:-http://localhost:7006}
       NEXT_PUBLIC_COMPANY_NAME: ${NEXT_PUBLIC_COMPANY_NAME:-}
@@ -531,7 +531,7 @@ services:
       NEXT_PUBLIC_AUTH_SERVICE_URL: ${NEXT_PUBLIC_AUTH_SERVICE_URL:-http://localhost:7003}
       NEXT_PUBLIC_COMPANY_NAME: ${NEXT_PUBLIC_COMPANY_NAME:-}
       NEXT_PUBLIC_COMPANY_LOGO_URL: ${NEXT_PUBLIC_COMPANY_LOGO_URL:-}
-      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:7003}
+      AUTH_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-auth-service:${AUTH_SERVICE_PORT:-7003}
     depends_on:
       auth-service:
         condition: service_healthy
@@ -572,7 +572,7 @@ services:
       NEXT_PUBLIC_VIDEO_SERVICE_URL: ${NEXT_PUBLIC_VIDEO_SERVICE_URL:-http://localhost:7020}
       NEXT_PUBLIC_COMPANY_NAME: ${NEXT_PUBLIC_COMPANY_NAME:-}
       NEXT_PUBLIC_COMPANY_LOGO_URL: ${NEXT_PUBLIC_COMPANY_LOGO_URL:-}
-      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:7003}
+      AUTH_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-auth-service:${AUTH_SERVICE_PORT:-7003}
     depends_on:
       work-planner-backend:
         condition: service_healthy
@@ -603,7 +603,7 @@ services:
       NEXT_PUBLIC_PARTY_SERVICE_URL: ${NEXT_PUBLIC_PARTY_SERVICE_URL:-http://localhost:7006}
       NEXT_PUBLIC_COMPANY_NAME: ${NEXT_PUBLIC_COMPANY_NAME:-}
       NEXT_PUBLIC_COMPANY_LOGO_URL: ${NEXT_PUBLIC_COMPANY_LOGO_URL:-}
-      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:7003}
+      AUTH_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-auth-service:${AUTH_SERVICE_PORT:-7003}
     depends_on:
       lead-manager-backend:
         condition: service_healthy
@@ -646,7 +646,7 @@ services:
       NEXT_PUBLIC_VIDEO_SERVICE_URL: ${NEXT_PUBLIC_VIDEO_SERVICE_URL:-http://localhost:7020}
       NEXT_PUBLIC_COMPANY_NAME: ${NEXT_PUBLIC_COMPANY_NAME:-}
       NEXT_PUBLIC_COMPANY_LOGO_URL: ${NEXT_PUBLIC_COMPANY_LOGO_URL:-}
-      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:7003}
+      AUTH_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-auth-service:${AUTH_SERVICE_PORT:-7003}
     depends_on:
       expense-backend:
         condition: service_healthy
@@ -681,7 +681,7 @@ services:
       NEXT_PUBLIC_EXPENSE_URL: ${NEXT_PUBLIC_EXPENSE_URL:-http://localhost:7016/dashboard}
       NEXT_PUBLIC_COMPANY_NAME: ${NEXT_PUBLIC_COMPANY_NAME:-}
       NEXT_PUBLIC_COMPANY_LOGO_URL: ${NEXT_PUBLIC_COMPANY_LOGO_URL:-}
-      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:7003}
+      AUTH_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-auth-service:${AUTH_SERVICE_PORT:-7003}
     depends_on:
       auth-service:
         condition: service_healthy
