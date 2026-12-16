@@ -20,12 +20,12 @@ export type ProductBrandDetailModalProps = {
 };
 
 const inputClass =
-  "w-full rounded-lg border border-slate-200/95 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-500/25 dark:border-white/15 dark:bg-slate-950 dark:text-slate-50";
+  "w-full rounded-lg border border-slate-200/95 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20 dark:border-white/15 dark:bg-slate-950 dark:text-slate-50";
 const labelClass = "text-xs font-semibold text-slate-700 dark:text-slate-300";
 const btnSecondaryClass =
   "rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/10 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 cursor-pointer";
 const btnPrimaryClass =
-  "rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-400 cursor-pointer";
+  "rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-primary-hover dark:bg-primary dark:hover:bg-primary-hover cursor-pointer";
 
 export default function ProductBrandDetailModal({
   brandId,
@@ -102,7 +102,7 @@ export default function ProductBrandDetailModal({
         <div className="w-full max-w-md bg-white dark:bg-slate-900 rounded-xl shadow-2xl border border-slate-200 dark:border-white/10 overflow-hidden">
           <div className="flex items-center justify-between px-4 py-3 border-b border-slate-100 dark:border-white/5 bg-slate-50/50 dark:bg-white/[0.01]">
             <div className="flex items-center gap-2">
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-500/10 dark:text-blue-400">
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-50 text-primary dark:bg-primary/10 dark:text-primary">
                 <Tag className="size-4" />
               </div>
               <h3 className="text-sm font-bold text-slate-900 dark:text-white">
@@ -157,7 +157,7 @@ export default function ProductBrandDetailModal({
                       checked={isActive}
                       onChange={(e) => setIsActive(e.target.checked)}
                       disabled={isSaving}
-                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                      className="rounded border-slate-300 text-primary focus:ring-blue-500"
                     />
                     <span>Active</span>
                   </label>
@@ -168,7 +168,7 @@ export default function ProductBrandDetailModal({
                       checked={isFeatured}
                       onChange={(e) => setIsFeatured(e.target.checked)}
                       disabled={isSaving}
-                      className="rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+                      className="rounded border-slate-300 text-primary focus:ring-blue-500"
                     />
                     <span>Featured</span>
                   </label>
@@ -199,4 +199,3 @@ export default function ProductBrandDetailModal({
     </LargeModalPortal>
   );
 }
-

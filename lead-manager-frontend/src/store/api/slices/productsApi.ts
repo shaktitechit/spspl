@@ -301,6 +301,49 @@ export const productsApi = medicaApi.injectEndpoints({
         "Products",
       ],
     }),
+    deleteProductCategory: build.mutation<{ success: boolean }, string>({
+      query: (id) => ({ url: `${PRODUCT_SERVICE_URL}/api/product-categories/${id}`, method: "DELETE" }),
+      transformResponse: (raw: ApiEnvelope<any>) => unwrapEnvelope(raw),
+      invalidatesTags: (_r, _e, id) => [
+        "ProductCategories",
+        { type: "ProductCategories", id },
+        { type: "ProductCategories", id: "LIST" },
+        "Products",
+      ],
+    }),
+    bulkCreateProductCategories: build.mutation<any[], any[]>({
+      query: (bodies) => ({ url: `${PRODUCT_SERVICE_URL}/api/product-categories/bulk`, method: "POST", body: bodies }),
+      transformResponse: (raw: ApiEnvelope<any[]>) => unwrapEnvelope(raw),
+      invalidatesTags: [{ type: "ProductCategories", id: "LIST" }, "Products"],
+    }),
+    bulkDeleteProductCategories: build.mutation<any[], string[]>({
+      query: (ids) => ({ url: `${PRODUCT_SERVICE_URL}/api/product-categories/bulk-delete`, method: "POST", body: { ids } }),
+      transformResponse: (raw: ApiEnvelope<any[]>) => unwrapEnvelope(raw),
+      invalidatesTags: [{ type: "ProductCategories", id: "LIST" }, "Products"],
+    }),
+    getProductCategoryProducts: build.query<any[], string>({
+      query: (id) => `${PRODUCT_SERVICE_URL}/api/product-categories/${id}/products`,
+      transformResponse: (raw: ApiEnvelope<any[]>) => unwrapEnvelope(raw) ?? [],
+      providesTags: (_r, _e, id) => [
+        { type: "ProductCategories", id: `${id}-products` },
+        "Products",
+      ],
+    }),
+    associateProductCategoryProducts: build.mutation<
+      { success: boolean; count: number },
+      { id: string; productIds: string[] }
+    >({
+      query: ({ id, productIds }) => ({
+        url: `${PRODUCT_SERVICE_URL}/api/product-categories/${id}/products`,
+        method: "POST",
+        body: { productIds },
+      }),
+      transformResponse: (raw: ApiEnvelope<any>) => unwrapEnvelope(raw),
+      invalidatesTags: (_r, _e, arg) => [
+        "Products",
+        { type: "ProductCategories", id: `${arg.id}-products` },
+      ],
+    }),
     listProductBrands: build.query<
       { data: ProductBrandRecord[]; total: number; page: number; limit: number; pages: number },
       Record<string, string | number | undefined> | void
@@ -439,6 +482,136 @@ export const productsApi = medicaApi.injectEndpoints({
         "Products",
       ],
     }),
+    deleteProductUnit: build.mutation<{ success: boolean }, string>({
+      query: (id) => ({ url: `${PRODUCT_SERVICE_URL}/api/product-units/${id}`, method: "DELETE" }),
+      transformResponse: (raw: ApiEnvelope<any>) => unwrapEnvelope(raw),
+      invalidatesTags: (_r, _e, id) => [
+        "ProductUnits",
+        { type: "ProductUnits", id },
+        { type: "ProductUnits", id: "LIST" },
+        "Products",
+      ],
+    }),
+    deleteProductGroup: build.mutation<{ success: boolean }, string>({
+      query: (id) => ({ url: `${PRODUCT_SERVICE_URL}/api/product-groups/${id}`, method: "DELETE" }),
+      transformResponse: (raw: ApiEnvelope<any>) => unwrapEnvelope(raw),
+      invalidatesTags: (_r, _e, id) => [
+        "ProductGroups",
+        { type: "ProductGroups", id },
+        { type: "ProductGroups", id: "LIST" },
+        "Products",
+      ],
+    }),
+    bulkCreateProductGroups: build.mutation<any[], any[]>({
+      query: (bodies) => ({ url: `${PRODUCT_SERVICE_URL}/api/product-groups/bulk`, method: "POST", body: bodies }),
+      transformResponse: (raw: ApiEnvelope<any[]>) => unwrapEnvelope(raw),
+      invalidatesTags: [{ type: "ProductGroups", id: "LIST" }, "Products"],
+    }),
+    bulkDeleteProductGroups: build.mutation<any[], string[]>({
+      query: (ids) => ({ url: `${PRODUCT_SERVICE_URL}/api/product-groups/bulk-delete`, method: "POST", body: { ids } }),
+      transformResponse: (raw: ApiEnvelope<any[]>) => unwrapEnvelope(raw),
+      invalidatesTags: [{ type: "ProductGroups", id: "LIST" }, "Products"],
+    }),
+    getProductGroupProducts: build.query<any[], string>({
+      query: (id) => `${PRODUCT_SERVICE_URL}/api/product-groups/${id}/products`,
+      transformResponse: (raw: ApiEnvelope<any[]>) => unwrapEnvelope(raw) ?? [],
+      providesTags: (_r, _e, id) => [{ type: "ProductGroups", id: `${id}-products` }, "Products"],
+    }),
+    associateProductGroupProducts: build.mutation<
+      { success: boolean; count: number },
+      { id: string; productIds: string[] }
+    >({
+      query: ({ id, productIds }) => ({
+        url: `${PRODUCT_SERVICE_URL}/api/product-groups/${id}/products`,
+        method: "POST",
+        body: { productIds },
+      }),
+      transformResponse: (raw: ApiEnvelope<any>) => unwrapEnvelope(raw),
+      invalidatesTags: (_r, _e, arg) => [
+        "Products",
+        { type: "ProductGroups", id: `${arg.id}-products` },
+      ],
+    }),
+    deleteProductBrand: build.mutation<{ success: boolean }, string>({
+      query: (id) => ({ url: `${PRODUCT_SERVICE_URL}/api/product-brands/${id}`, method: "DELETE" }),
+      transformResponse: (raw: ApiEnvelope<any>) => unwrapEnvelope(raw),
+      invalidatesTags: (_r, _e, id) => [
+        "ProductBrands",
+        { type: "ProductBrands", id },
+        { type: "ProductBrands", id: "LIST" },
+        "Products",
+      ],
+    }),
+    bulkCreateProductBrands: build.mutation<any[], any[]>({
+      query: (bodies) => ({ url: `${PRODUCT_SERVICE_URL}/api/product-brands/bulk`, method: "POST", body: bodies }),
+      transformResponse: (raw: ApiEnvelope<any[]>) => unwrapEnvelope(raw),
+      invalidatesTags: [{ type: "ProductBrands", id: "LIST" }, "Products"],
+    }),
+    bulkDeleteProductBrands: build.mutation<any[], string[]>({
+      query: (ids) => ({ url: `${PRODUCT_SERVICE_URL}/api/product-brands/bulk-delete`, method: "POST", body: { ids } }),
+      transformResponse: (raw: ApiEnvelope<any[]>) => unwrapEnvelope(raw),
+      invalidatesTags: [{ type: "ProductBrands", id: "LIST" }, "Products"],
+    }),
+    getProductBrandProducts: build.query<any[], string>({
+      query: (id) => `${PRODUCT_SERVICE_URL}/api/product-brands/${id}/products`,
+      transformResponse: (raw: ApiEnvelope<any[]>) => unwrapEnvelope(raw) ?? [],
+      providesTags: (_r, _e, id) => [{ type: "ProductBrands", id: `${id}-products` }, "Products"],
+    }),
+    associateProductBrandProducts: build.mutation<
+      { success: boolean; count: number },
+      { id: string; productIds: string[] }
+    >({
+      query: ({ id, productIds }) => ({
+        url: `${PRODUCT_SERVICE_URL}/api/product-brands/${id}/products`,
+        method: "POST",
+        body: { productIds },
+      }),
+      transformResponse: (raw: ApiEnvelope<any>) => unwrapEnvelope(raw),
+      invalidatesTags: (_r, _e, arg) => [
+        "Products",
+        { type: "ProductBrands", id: `${arg.id}-products` },
+      ],
+    }),
+    deleteProductManufacturer: build.mutation<{ success: boolean }, string>({
+      query: (id) => ({ url: `${PRODUCT_SERVICE_URL}/api/product-manufacturers/${id}`, method: "DELETE" }),
+      transformResponse: (raw: ApiEnvelope<any>) => unwrapEnvelope(raw),
+      invalidatesTags: (_r, _e, id) => [
+        "ProductManufacturers",
+        { type: "ProductManufacturers", id },
+        { type: "ProductManufacturers", id: "LIST" },
+        "Products",
+      ],
+    }),
+    bulkCreateProductManufacturers: build.mutation<any[], any[]>({
+      query: (bodies) => ({ url: `${PRODUCT_SERVICE_URL}/api/product-manufacturers/bulk`, method: "POST", body: bodies }),
+      transformResponse: (raw: ApiEnvelope<any[]>) => unwrapEnvelope(raw),
+      invalidatesTags: [{ type: "ProductManufacturers", id: "LIST" }, "Products"],
+    }),
+    bulkDeleteProductManufacturers: build.mutation<any[], string[]>({
+      query: (ids) => ({ url: `${PRODUCT_SERVICE_URL}/api/product-manufacturers/bulk-delete`, method: "POST", body: { ids } }),
+      transformResponse: (raw: ApiEnvelope<any[]>) => unwrapEnvelope(raw),
+      invalidatesTags: [{ type: "ProductManufacturers", id: "LIST" }, "Products"],
+    }),
+    getProductManufacturerProducts: build.query<any[], string>({
+      query: (id) => `${PRODUCT_SERVICE_URL}/api/product-manufacturers/${id}/products`,
+      transformResponse: (raw: ApiEnvelope<any[]>) => unwrapEnvelope(raw) ?? [],
+      providesTags: (_r, _e, id) => [{ type: "ProductManufacturers", id: `${id}-products` }, "Products"],
+    }),
+    associateProductManufacturerProducts: build.mutation<
+      { success: boolean; count: number },
+      { id: string; productIds: string[] }
+    >({
+      query: ({ id, productIds }) => ({
+        url: `${PRODUCT_SERVICE_URL}/api/product-manufacturers/${id}/products`,
+        method: "POST",
+        body: { productIds },
+      }),
+      transformResponse: (raw: ApiEnvelope<any>) => unwrapEnvelope(raw),
+      invalidatesTags: (_r, _e, arg) => [
+        "Products",
+        { type: "ProductManufacturers", id: `${arg.id}-products` },
+      ],
+    }),
   }),
 });
 
@@ -458,25 +631,58 @@ export const {
   useBulkCreateProductMutation,
   useBulkDeleteProductsMutation,
   useListProductGroupsQuery,
+  useLazyListProductGroupsQuery,
   useGetProductGroupQuery,
+  useLazyGetProductGroupQuery,
   useCreateProductGroupMutation,
   usePatchProductGroupMutation,
+  useDeleteProductGroupMutation,
+  useBulkCreateProductGroupsMutation,
+  useBulkDeleteProductGroupsMutation,
+  useGetProductGroupProductsQuery,
+  useLazyGetProductGroupProductsQuery,
+  useAssociateProductGroupProductsMutation,
   useListProductCategoriesQuery,
+  useLazyListProductCategoriesQuery,
   useGetProductCategoryQuery,
+  useLazyGetProductCategoryQuery,
   useCreateProductCategoryMutation,
   usePatchProductCategoryMutation,
+  useDeleteProductCategoryMutation,
+  useBulkCreateProductCategoriesMutation,
+  useBulkDeleteProductCategoriesMutation,
+  useGetProductCategoryProductsQuery,
+  useLazyGetProductCategoryProductsQuery,
+  useAssociateProductCategoryProductsMutation,
   useListProductBrandsQuery,
+  useLazyListProductBrandsQuery,
   useGetProductBrandQuery,
+  useLazyGetProductBrandQuery,
   useCreateProductBrandMutation,
   usePatchProductBrandMutation,
+  useDeleteProductBrandMutation,
+  useBulkCreateProductBrandsMutation,
+  useBulkDeleteProductBrandsMutation,
+  useGetProductBrandProductsQuery,
+  useLazyGetProductBrandProductsQuery,
+  useAssociateProductBrandProductsMutation,
   useListProductManufacturersQuery,
+  useLazyListProductManufacturersQuery,
   useGetProductManufacturerQuery,
+  useLazyGetProductManufacturerQuery,
   useCreateProductManufacturerMutation,
   usePatchProductManufacturerMutation,
+  useDeleteProductManufacturerMutation,
+  useBulkCreateProductManufacturersMutation,
+  useBulkDeleteProductManufacturersMutation,
+  useGetProductManufacturerProductsQuery,
+  useLazyGetProductManufacturerProductsQuery,
+  useAssociateProductManufacturerProductsMutation,
   useListProductUnitsQuery,
   useGetProductUnitQuery,
   useCreateProductUnitMutation,
   usePatchProductUnitMutation,
+  useDeleteProductUnitMutation,
 } = productsApi;
 
 export const useGetProductsQuery = useListProductsQuery;

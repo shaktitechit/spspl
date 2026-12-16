@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, Suspense } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import type { UserSession } from "@/types/leadManager";
@@ -121,13 +121,15 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   return (
     <div className="flex h-screen w-full overflow-hidden bg-background text-foreground">
-      <Sidebar
-        mobileNavOpen={mobileNavOpen}
-        setMobileNavOpen={setMobileNavOpen}
-        desktopCollapsed={desktopCollapsed}
-        setDesktopCollapsed={setDesktopCollapsed}
-        companyInfo={companyInfo}
-      />
+      <Suspense fallback={null}>
+        <Sidebar
+          mobileNavOpen={mobileNavOpen}
+          setMobileNavOpen={setMobileNavOpen}
+          desktopCollapsed={desktopCollapsed}
+          setDesktopCollapsed={setDesktopCollapsed}
+          companyInfo={companyInfo}
+        />
+      </Suspense>
 
       <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <Topbar

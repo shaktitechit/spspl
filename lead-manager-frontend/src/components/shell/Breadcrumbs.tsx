@@ -40,6 +40,8 @@ const SEGMENT_MAP: Record<
   new: { label: "New Lead", icon: PlusCircle },
   edit: { label: "Edit", icon: Pencil },
   quotations: { label: "Quotations", icon: FileText },
+  sales: { label: "Sales", icon: TrendingUp },
+  pending: { label: "Ready for Sales", icon: FileText },
   terms: { label: "Terms & Conditions", icon: BookOpen },
   "team-manager": { label: "Team Manager", icon: Network },
   profile: { label: "Profile", icon: User },
@@ -67,7 +69,14 @@ export function Breadcrumbs() {
 
       if (isId) {
         const prevSeg = segments[i - 1];
-        const label = prevSeg === "leads" ? "Lead Details" : prevSeg === "quotations" ? "Quotation Details" : `#${seg.slice(-6)}`;
+        const label =
+          prevSeg === "leads"
+            ? "Lead Details"
+            : prevSeg === "quotations"
+            ? "Quotation Details"
+            : prevSeg === "sales"
+            ? "Sale Details"
+            : `#${seg.slice(-6)}`;
         result.push({
           label,
           href: accumulatedPath,

@@ -16,14 +16,10 @@ import {
   type PartyGeoCity,
 } from "@/lib/partyGeo";
 
-function toArray<T>(raw: unknown): T[] {
-  if (Array.isArray(raw)) return raw as T[];
-  if (raw && typeof raw === "object" && Array.isArray((raw as { data?: unknown }).data)) {
-    return (raw as { data: T[] }).data;
-  }
-  return [];
-}
-
+/**
+ * Full geo catalog hook — use for bulk text resolution, spreadsheets, and read-only lookups.
+ * For interactive form dropdowns, prefer `usePartyGeoCascading` which queries server-filtered slices.
+ */
 export function usePartyGeoFullCatalog(enabled = true) {
   const { data: countriesData, isLoading: loadingCountries } = useListPartyCountriesQuery(
     { limit: 500, status: "active" },
@@ -43,10 +39,10 @@ export function usePartyGeoFullCatalog(enabled = true) {
   );
 
   const catalog: PartyGeoCatalog = useMemo(() => {
-    const countries = toArray<PartyGeoCountry>(countriesData);
-    const states = toArray<PartyGeoState>(statesData);
-    const districts = toArray<PartyGeoDistrict>(districtsData);
-    const cities = toArray<PartyGeoCity>(citiesData);
+    const countries = (Array.isArray(countriesData?.data) ? countriesData.data : []) as PartyGeoCountry[];
+    const states = (Array.isArray(statesData?.data) ? statesData.data : []) as PartyGeoState[];
+    const districts = (Array.isArray(districtsData?.data) ? districtsData.data : []) as PartyGeoDistrict[];
+    const cities = (Array.isArray(citiesData?.data) ? citiesData.data : []) as PartyGeoCity[];
     return { countries, states, districts, cities };
   }, [countriesData, statesData, districtsData, citiesData]);
 
@@ -59,6 +55,10 @@ export function usePartyGeoFullCatalog(enabled = true) {
   };
 }
 
+/**
+ * Scalable server-filtered cascading hook for interactive 4-tier forms:
+ * Country -> State -> District -> City / Town.
+ */
 export function usePartyGeoCascading(
   countryId: string,
   stateId: string,
@@ -79,17 +79,21 @@ export function usePartyGeoCascading(
       { skip: !enabled || !stateId }
     );
 
-  const countries = useMemo(() => toArray<PartyGeoCountry>(countriesData), [countriesData]);
+  const countries = useMemo(
+    () => (Array.isArray(countriesData?.data) ? countriesData.data : []) as PartyGeoCountry[],
+    [countriesData]
+  );
   const states = useMemo(
-    () => (countryId ? toArray<PartyGeoState>(statesData) : []),
+    () => (countryId && Array.isArray(statesData?.data) ? statesData.data : []) as PartyGeoState[],
     [countryId, statesData]
   );
   const districts = useMemo(
-    () => (stateId ? toArray<PartyGeoDistrict>(districtsData) : []),
+    () => (stateId && Array.isArray(districtsData?.data) ? districtsData.data : []) as PartyGeoDistrict[],
     [stateId, districtsData]
   );
 
   const hasDistrictsForState = Boolean(stateId && districts.length > 0);
+  // Query cities by district when selected; if state has no districts configured, fall back to state_id
   const shouldQueryCitiesByDistrict = Boolean(enabled && districtId);
   const shouldQueryCitiesByStateFallback = Boolean(
     enabled && stateId && !districtId && !loadingDistricts && !fetchingDistricts && districts.length === 0
@@ -104,7 +108,7 @@ export function usePartyGeoCascading(
 
   const cities = useMemo(() => {
     if (!shouldQueryCitiesByDistrict && !shouldQueryCitiesByStateFallback) return [] as PartyGeoCity[];
-    return toArray<PartyGeoCity>(citiesData);
+    return (Array.isArray(citiesData?.data) ? citiesData.data : []) as PartyGeoCity[];
   }, [citiesData, shouldQueryCitiesByDistrict, shouldQueryCitiesByStateFallback]);
 
   const resolver = useMemo(

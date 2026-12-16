@@ -156,7 +156,7 @@ export function PartyGeoFields({
             <button
               type="button"
               onClick={() => setCountryModalOpen(true)}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:text-primary-hover dark:text-primary dark:hover:text-primary-hover transition-colors cursor-pointer"
               title="Add new country"
             >
               <Plus className="size-3" />
@@ -197,7 +197,7 @@ export function PartyGeoFields({
             <button
               type="button"
               onClick={() => setStateModalOpen(true)}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:text-primary-hover dark:text-primary dark:hover:text-primary-hover transition-colors cursor-pointer"
               title="Add new state"
             >
               <Plus className="size-3" />
@@ -239,7 +239,7 @@ export function PartyGeoFields({
               <button
                 type="button"
                 onClick={() => setDistrictModalOpen(true)}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:text-primary-hover dark:text-primary dark:hover:text-primary-hover transition-colors cursor-pointer"
                 title="Add new district"
               >
                 <Plus className="size-3" />
@@ -292,7 +292,7 @@ export function PartyGeoFields({
             <button
               type="button"
               onClick={() => setCityModalOpen(true)}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:text-primary-hover dark:text-primary dark:hover:text-primary-hover transition-colors cursor-pointer"
               title="Add new city or town"
             >
               <Plus className="size-3" />

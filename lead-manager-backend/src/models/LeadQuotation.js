@@ -237,6 +237,7 @@ const leadQuotationSchema = new mongoose.Schema(
       converted_by: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
       party_id: { type: mongoose.Schema.Types.ObjectId, ref: "Party", default: null },
       order_id: { type: mongoose.Schema.Types.ObjectId, ref: "Order", default: null },
+      sale_id: { type: mongoose.Schema.Types.ObjectId, ref: "Sale", default: null },
       customer_po_number: { type: String, default: "" },
       customer_po_date: { type: Date, default: null },
       advance_amount: { type: Number, default: 0 },

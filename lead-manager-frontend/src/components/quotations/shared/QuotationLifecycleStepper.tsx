@@ -93,7 +93,7 @@ export function QuotationLifecycleStepper({ quotation }: Props) {
         <div className="flex items-center gap-2">
           {status === "converted" && (
             <span className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-3.5 py-1 text-xs font-bold text-white shadow-xs">
-              <ShoppingCart className="h-3.5 w-3.5" /> Converted to Order
+              <ShoppingCart className="h-3.5 w-3.5" /> {quotation.conversion?.sale_id ? "Converted to Sale" : "Converted"}
             </span>
           )}
           {status === "accepted" && (

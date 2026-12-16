@@ -12,6 +12,7 @@ import { OrganisationDashboard } from "@/components/dashboard/organisation";
 import { ManagerDashboard } from "@/components/dashboard/team/manager";
 import { CoordinatorDashboard } from "@/components/dashboard/team/coordinator";
 import { MyDashboard } from "@/components/dashboard/my";
+import { SalesDashboardSection } from "@/components/dashboard/SalesDashboardSection";
 
 export default function DashboardPage() {
   const { user, isAdmin, isManager, isCoordinator } = useLeadManagerRole();
@@ -30,6 +31,7 @@ export default function DashboardPage() {
           assigned_to={user?._id || (user as any)?.id}
         />
       )}
+      <SalesDashboardSection portalHome="/dashboard" />
     </div>
   );
 }

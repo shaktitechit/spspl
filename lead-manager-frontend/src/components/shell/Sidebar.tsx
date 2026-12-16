@@ -2,7 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useLeadManagerRole } from "@/hooks/useLeadManagerRole";
 import {
   BarChart3,
@@ -26,6 +26,13 @@ import {
   X,
   Sparkles,
   ShoppingBag,
+  Receipt,
+  Building2,
+  Package,
+  MapPin,
+  Layers,
+  Tag,
+  Ruler,
 } from "lucide-react";
 
 interface NavSubItem {
@@ -65,6 +72,8 @@ export function Sidebar({
   companyInfo?: any;
 }) {
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const activeView = searchParams?.get("view") || "";
   const { isAdmin, isManager, isCoordinator, isExecutive, roleLabel } = useLeadManagerRole();
 
   const companyLogoUrl = companyInfo?.logo_url || process.env.NEXT_PUBLIC_COMPANY_LOGO_URL || "";
@@ -108,11 +117,36 @@ export function Sidebar({
   const isQuotationReportsActive = pathname.startsWith("/dashboard/quotations/reports");
   const isTermsActive = pathname.startsWith("/dashboard/quotations/terms");
   const isCatalogsActive = pathname.startsWith("/dashboard/quotations/catalogs");
+  const isSalesActive =
+    pathname === "/dashboard/sales" ||
+    (pathname.startsWith("/dashboard/sales") &&
+      !pathname.includes("/pending") &&
+      !pathname.includes("/reports"));
+  const isSalesPendingActive = pathname.startsWith("/dashboard/sales/pending");
+  const isSalesReportsActive = pathname.startsWith("/dashboard/sales/reports");
   const isTeamManagerActive = pathname.startsWith("/dashboard/team-manager");
   const isApiKeysActive = pathname.startsWith("/dashboard/api-keys");
+  const isPartiesActive = pathname.startsWith("/dashboard/parties");
+  const isProductsActive = pathname.startsWith("/dashboard/products");
+  const partySub = pathname.startsWith("/dashboard/parties/")
+    ? pathname.slice("/dashboard/parties/".length).split("/")[0]
+    : "";
+  const partyView =
+    activeView ||
+    (["zones", "categories", "countries", "states", "districts", "cities"].includes(partySub)
+      ? partySub
+      : "");
+  const productSub = pathname.startsWith("/dashboard/products/")
+    ? pathname.slice("/dashboard/products/".length).split("/")[0]
+    : "";
+  const productView =
+    activeView ||
+    (["groups", "categories", "brands", "manufacturers", "units"].includes(productSub) ? productSub : "");
 
   const [openDropdowns, setOpenDropdowns] = useState<Record<string, boolean>>({
     "Quotation Management": isQuotationManagementActive,
+    "Party Master": isPartiesActive,
+    "Product Master": isProductsActive,
   });
 
   useEffect(() => {
@@ -122,6 +156,22 @@ export function Sidebar({
       );
     }
   }, [isQuotationManagementActive]);
+
+  useEffect(() => {
+    if (isPartiesActive) {
+      setOpenDropdowns((prev) =>
+        prev["Party Master"] ? prev : { ...prev, "Party Master": true }
+      );
+    }
+  }, [isPartiesActive]);
+
+  useEffect(() => {
+    if (isProductsActive) {
+      setOpenDropdowns((prev) =>
+        prev["Product Master"] ? prev : { ...prev, "Product Master": true }
+      );
+    }
+  }, [isProductsActive]);
 
   const toggleDropdown = (label: string) => {
     setOpenDropdowns((prev) => ({ ...prev, [label]: !prev[label] }));
@@ -135,6 +185,7 @@ export function Sidebar({
     : "My Reports";
   const canAccessQuotes = isAdmin || isManager || isCoordinator || isExecutive;
   const canAccessCommercialMasters = isAdmin || isManager || isCoordinator;
+  const canAccessMasters = isAdmin || isManager;
 
   // Grouped Navigation Structure
   const categories: NavCategory[] = [
@@ -243,6 +294,146 @@ export function Sidebar({
           icon: FolderArchive,
           isActive: isCatalogsActive,
           show: canAccessCommercialMasters || canAccessQuotes,
+        },
+      ],
+    },
+    {
+      title: "Sales",
+      items: [
+        {
+          label: "Sales Orders",
+          href: "/dashboard/sales",
+          icon: Receipt,
+          isActive: isSalesActive,
+          show: canAccessQuotes,
+        },
+        {
+          label: "Ready for Sales",
+          href: "/dashboard/sales/pending",
+          icon: CheckSquare,
+          isActive: isSalesPendingActive,
+          show: canAccessQuotes,
+        },
+        {
+          label: "Sales Reports",
+          href: "/dashboard/sales/reports",
+          icon: TrendingUp,
+          isActive: isSalesReportsActive,
+          show: canAccessQuotes,
+        },
+      ],
+    },
+    {
+      title: "Masters",
+      items: [
+        {
+          label: "Party Master",
+          href: "/dashboard/parties",
+          icon: Building2,
+          isActive: isPartiesActive,
+          show: canAccessMasters,
+          children: [
+            {
+              label: "All Parties",
+              href: "/dashboard/parties",
+              icon: Building2,
+              isActive: isPartiesActive && !partyView,
+              show: canAccessMasters,
+            },
+            {
+              label: "Zones",
+              href: "/dashboard/parties?view=zones",
+              icon: MapPin,
+              isActive: isPartiesActive && partyView === "zones",
+              show: canAccessMasters,
+            },
+            {
+              label: "Categories",
+              href: "/dashboard/parties?view=categories",
+              icon: Tag,
+              isActive: isPartiesActive && partyView === "categories",
+              show: canAccessMasters,
+            },
+            {
+              label: "Countries",
+              href: "/dashboard/parties?view=countries",
+              icon: MapPin,
+              isActive: isPartiesActive && partyView === "countries",
+              show: canAccessMasters,
+            },
+            {
+              label: "States",
+              href: "/dashboard/parties?view=states",
+              icon: MapPin,
+              isActive: isPartiesActive && partyView === "states",
+              show: canAccessMasters,
+            },
+            {
+              label: "Districts",
+              href: "/dashboard/parties?view=districts",
+              icon: MapPin,
+              isActive: isPartiesActive && partyView === "districts",
+              show: canAccessMasters,
+            },
+            {
+              label: "Cities",
+              href: "/dashboard/parties?view=cities",
+              icon: MapPin,
+              isActive: isPartiesActive && partyView === "cities",
+              show: canAccessMasters,
+            },
+          ],
+        },
+        {
+          label: "Product Master",
+          href: "/dashboard/products",
+          icon: Package,
+          isActive: isProductsActive,
+          show: canAccessMasters,
+          children: [
+            {
+              label: "All Products",
+              href: "/dashboard/products",
+              icon: Package,
+              isActive: isProductsActive && !productView,
+              show: canAccessMasters,
+            },
+            {
+              label: "Groups",
+              href: "/dashboard/products?view=groups",
+              icon: Layers,
+              isActive: isProductsActive && productView === "groups",
+              show: canAccessMasters,
+            },
+            {
+              label: "Categories",
+              href: "/dashboard/products?view=categories",
+              icon: Tag,
+              isActive: isProductsActive && productView === "categories",
+              show: canAccessMasters,
+            },
+            {
+              label: "Brands",
+              href: "/dashboard/products?view=brands",
+              icon: Tag,
+              isActive: isProductsActive && productView === "brands",
+              show: canAccessMasters,
+            },
+            {
+              label: "Manufacturers",
+              href: "/dashboard/products?view=manufacturers",
+              icon: Building2,
+              isActive: isProductsActive && productView === "manufacturers",
+              show: canAccessMasters,
+            },
+            {
+              label: "Units",
+              href: "/dashboard/products?view=units",
+              icon: Ruler,
+              isActive: isProductsActive && productView === "units",
+              show: canAccessMasters,
+            },
+          ],
         },
       ],
     },

@@ -269,6 +269,7 @@ export type LeadQuotationRecord = {
     converted_by?: string | { _id: string; name?: string; email?: string; department?: string };
     party_id?: string | { _id: string; party_name?: string };
     order_id?: string | { _id: string; order_no?: string; status?: string; grand_total?: number };
+    sale_id?: string | { _id: string; sale_no?: string; status?: string; payment_status?: string; grand_total?: number };
     customer_po_number?: string;
     customer_po_date?: string;
     advance_amount?: number;

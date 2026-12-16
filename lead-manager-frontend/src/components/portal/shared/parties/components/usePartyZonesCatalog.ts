@@ -9,11 +9,7 @@ export function usePartyZonesCatalog(enabled = true, status: "active" | "all" = 
     { limit: 1000, status },
     { skip: !enabled },
   );
-  const zones = useMemo(
-    () => (Array.isArray(data?.data) ? data.data : Array.isArray(data) ? data : []),
-    [data]
-  );
+  const zones = useMemo(() => (Array.isArray(data?.data) ? data.data : []), [data]);
   const resolver = useMemo(() => buildPartyZoneResolver(zones), [zones]);
   return { zones, resolver, isLoading };
 }
-

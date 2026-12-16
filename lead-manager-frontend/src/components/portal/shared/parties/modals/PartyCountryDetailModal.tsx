@@ -18,12 +18,12 @@ export type PartyCountryDetailModalProps = {
 };
 
 const inputClass =
-  "w-full rounded-lg border border-slate-200/95 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-500/25 dark:border-white/15 dark:bg-slate-950 dark:text-slate-50";
+  "w-full rounded-lg border border-slate-200/95 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20 dark:border-white/15 dark:bg-slate-950 dark:text-slate-50";
 const labelClass = "text-xs font-semibold text-slate-700 dark:text-slate-300";
 const btnSecondaryClass =
   "rounded-lg border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 dark:border-white/10 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700 cursor-pointer";
 const btnPrimaryClass =
-  "rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 dark:bg-blue-500 dark:hover:bg-blue-400 cursor-pointer";
+  "rounded-lg bg-primary px-4 py-2 text-xs font-semibold text-white hover:bg-primary-hover dark:bg-primary dark:hover:bg-primary-hover cursor-pointer";
 
 export default function PartyCountryDetailModal({
   countryId,

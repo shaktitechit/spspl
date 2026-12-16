@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   mutationRejectedMessage,
@@ -15,9 +15,22 @@ import {
   usePatchProductMutation,
   useGetProductMetaOptionsQuery,
   useUpsertProductKitItemByKitMutation,
-  type ProductKitItemRecord,
 } from "@/store/api";
-import { productRefLabel } from "@/lib/productRefLabel";
+import { pickKitList } from "@/components/portal/shared/lib/kitBucketExpand";
+import {
+  DEFAULT_HEAD_KIT,
+  KitBucketItemsEditor,
+  compositionToDraftItems,
+  compositionToHeadKit,
+  draftItemsKey,
+  draftItemsToWritePayload,
+  headKitKey,
+  validateDraftKitItems,
+  validateHeadKitConfig,
+  type DraftKitBucketItem,
+  type HeadKitConfig,
+} from "../components/KitBucketItemsEditor";
+import { productRefLabel } from "@/components/portal/shared/lib/productRefLabel";
 import { LargeModalPortal } from "@/components/portal/shared/LargeModalPortal";
 import { RichTextEditor } from "@/components/quotations/shared/RichTextEditor";
 import {
@@ -25,19 +38,6 @@ import {
   sanitizeRichHtml,
 } from "@/components/quotations/shared/richText";
 import { ArrowRight, Link2, Plus, X, Tags } from "lucide-react";
-import {
-  compositionToDraftItems,
-  compositionToHeadKit,
-  DEFAULT_HEAD_KIT,
-  draftItemsKey,
-  draftItemsToWritePayload,
-  headKitKey,
-  KitBucketItemsEditor,
-  validateDraftKitItems,
-  validateHeadKitConfig,
-  type DraftKitBucketItem,
-  type HeadKitConfig,
-} from "../components/KitBucketItemsEditor";
 import ProductGroupDetailModal from "./ProductGroupDetailModal";
 import ProductCategoryDetailModal from "./ProductCategoryDetailModal";
 import ProductBrandDetailModal from "./ProductBrandDetailModal";
@@ -49,12 +49,13 @@ export type ProductDetailModalProps = {
   create?: boolean;
   open?: boolean;
   initialName?: string;
+  /** Optional initial tab (e.g. `"kit_items"` when opening to configure a kit's buckets). */
   initialTab?: "basic" | "commercial" | "kit_items";
   /** When creating, load this product's fields into the form (new record on save). */
   duplicateFromId?: string | null;
+  overlayClassName?: string;
   onSuccess?: (product: Record<string, unknown>) => void;
   onClose: () => void;
-  overlayClassName?: string;
 };
 
 const inputClass =
@@ -64,16 +65,6 @@ const btnSecondaryClass =
   "rounded-lg border border-slate-200/95 px-3 py-2 text-sm font-medium text-slate-800 transition hover:bg-slate-50 disabled:opacity-50 dark:border-white/15 dark:text-slate-100 dark:hover:bg-white/5";
 
 const PRODUCT_TYPE_OPTIONS = ["individual", "kit"] as const;
-
-function pickKitList(raw: unknown): ProductKitItemRecord[] {
-  if (Array.isArray(raw)) return raw as ProductKitItemRecord[];
-  if (raw && typeof raw === "object") {
-    const o = raw as Record<string, unknown>;
-    if (Array.isArray(o.items)) return o.items as ProductKitItemRecord[];
-    if (Array.isArray(o.data)) return o.data as ProductKitItemRecord[];
-  }
-  return [];
-}
 
 function stringField(v: unknown): string {
   return typeof v === "string" ? v : "";
@@ -194,9 +185,9 @@ export function ProductDetailModal({
   initialName,
   initialTab,
   duplicateFromId = null,
+  overlayClassName,
   onSuccess,
   onClose,
-  overlayClassName,
 }: ProductDetailModalProps) {
   const isEditing = !create && productId != null && productId !== "";
   const isDuplicating = create && !!duplicateFromId;
@@ -240,6 +231,7 @@ export function ProductDetailModal({
   const [initialHeadKitKey, setInitialHeadKitKey] = useState<string>(() =>
     headKitKey(DEFAULT_HEAD_KIT),
   );
+  const hydratedKitSourceRef = useRef<string>("");
   const [pendingCreatedProduct, setPendingCreatedProduct] = useState<{
     id: string;
     record: Record<string, unknown>;
@@ -251,33 +243,6 @@ export function ProductDetailModal({
   const [quickManufacturerOpen, setQuickManufacturerOpen] = useState(false);
   const [quickUnitOpen, setQuickUnitOpen] = useState(false);
   const [editorOverlayOpen, setEditorOverlayOpen] = useState(false);
-
-  // Render-time hydration of kit composition & reset on close (avoids effect setState)
-  const kitHydrationKey = !show
-    ? "closed"
-    : sourceProductId
-      ? isFetchingKitItems
-        ? `loading:${sourceProductId}`
-        : `ready:${sourceProductId}:${isDuplicating ? "dup" : "edit"}`
-      : "create";
-  const [lastKitHydrationKey, setLastKitHydrationKey] = useState("closed");
-  if (kitHydrationKey !== lastKitHydrationKey) {
-    setLastKitHydrationKey(kitHydrationKey);
-    if (kitHydrationKey === "closed") {
-      setDraftKitItems([]);
-      setInitialKitKey("[]");
-      setHeadKit(DEFAULT_HEAD_KIT);
-      setInitialHeadKitKey(headKitKey(DEFAULT_HEAD_KIT));
-      setPendingCreatedProduct(null);
-    } else if (kitHydrationKey.startsWith("ready:")) {
-      const items = compositionToDraftItems(existingKitComposition);
-      const nextHead = compositionToHeadKit(existingKitComposition);
-      setDraftKitItems(items);
-      setInitialKitKey(draftItemsKey(items));
-      setHeadKit(nextHead);
-      setInitialHeadKitKey(headKitKey(nextHead));
-    }
-  }
 
   // Sync details to form state (edit or duplicate-create)
   useEffect(() => {
@@ -298,11 +263,31 @@ export function ProductDetailModal({
     }
   }, [show, rawProduct, create, isDuplicating, sourceProductId, initialName, initialTab]);
 
+  // Sync existing kit composition (edit or duplicate-create) once loaded
+  useEffect(() => {
+    if (!show || !sourceProductId || isFetchingKitItems) return;
+    const key = `${sourceProductId}:${isDuplicating ? "dup" : "edit"}`;
+    if (hydratedKitSourceRef.current === key) return;
+    const items = compositionToDraftItems(existingKitComposition);
+    const nextHead = compositionToHeadKit(existingKitComposition);
+    setDraftKitItems(items);
+    setInitialKitKey(draftItemsKey(items));
+    setHeadKit(nextHead);
+    setInitialHeadKitKey(headKitKey(nextHead));
+    hydratedKitSourceRef.current = key;
+  }, [show, sourceProductId, isDuplicating, isFetchingKitItems, existingKitComposition]);
+
   // Clean form when modal closes or prefill initialName on open
   useEffect(() => {
     if (!show) {
       setForm(defaultProductState());
       setActiveTab("basic");
+      setDraftKitItems([]);
+      setInitialKitKey("[]");
+      setHeadKit(DEFAULT_HEAD_KIT);
+      setInitialHeadKitKey(headKitKey(DEFAULT_HEAD_KIT));
+      hydratedKitSourceRef.current = "";
+      setPendingCreatedProduct(null);
     } else {
       if (create && !isDuplicating && initialName) {
         setForm((prev) => ({
@@ -386,6 +371,7 @@ export function ProductDetailModal({
           }).unwrap();
         }
         setPendingCreatedProduct(null);
+        toast.success(mutationSuccessCopy("createProduct"));
         onSuccess?.(createdRes);
         onClose();
       } catch (err) {
@@ -475,6 +461,7 @@ export function ProductDetailModal({
             return;
           }
         }
+        toast.success(mutationSuccessCopy("createProduct"));
         onSuccess?.(createdRes);
         onClose();
       } else if (productId) {
@@ -576,8 +563,7 @@ export function ProductDetailModal({
         }
 
         let updatedRes = rawProduct as Record<string, unknown>;
-        const patchedProduct = Object.keys(patch).length > 0;
-        if (patchedProduct) {
+        if (Object.keys(patch).length > 0) {
           updatedRes = (await patchProduct({ id: productId, patch }).unwrap()) as Record<string, unknown>;
         }
         if (kitItemsChanged) {
@@ -593,9 +579,7 @@ export function ProductDetailModal({
         } else if (downgradedFromKit && existingKitComposition?._id) {
           await deleteKitComposition(existingKitComposition._id).unwrap();
         }
-        if (!patchedProduct) {
-          toast.success(mutationSuccessCopy("patchProduct"));
-        }
+        toast.success(mutationSuccessCopy("patchProduct"));
         onSuccess?.(updatedRes);
         onClose();
       }
@@ -1308,7 +1292,10 @@ export function ProductDetailModal({
           <button
             type="button"
             onClick={() => void handleSave()}
-            disabled={isSaving || (isDuplicating && isFetching)}
+            disabled={
+              isSaving ||
+              ((isDuplicating || isEditing) && (isFetching || isFetchingKitItems))
+            }
             className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50 dark:bg-blue-500 dark:hover:bg-blue-400"
           >
             {isSaving
@@ -1397,4 +1384,3 @@ export function ProductDetailModal({
     </LargeModalPortal>
   );
 }
-

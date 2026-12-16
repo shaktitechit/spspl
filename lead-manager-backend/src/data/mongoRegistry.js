@@ -686,6 +686,7 @@ function registerModels() {
           converted_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
           party_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Party', default: null },
           order_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Order', default: null },
+          sale_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Sale', default: null },
           customer_po_number: { type: String, default: '' },
           customer_po_date: { type: Date, default: null },
           advance_amount: { type: Number, default: 0 },
@@ -905,6 +906,168 @@ function registerModels() {
     );
     orderSchema.plugin(softDeletePlugin);
     mongoose.model('Order', orderSchema);
+  }
+
+  // Sale schema (commercial sales booked from accepted quotations or directly)
+  if (!mongoose.models.Sale) {
+    const saleItemSchema = new mongoose.Schema(
+      {
+        product: { type: mongoose.Schema.Types.ObjectId, ref: 'Product', default: null },
+        product_name: { type: String, required: true, trim: true },
+        description: { type: String, default: '' },
+        hsn_code: { type: String, default: '' },
+        quantity: { type: Number, required: true, min: 0.0001, default: 1 },
+        unit: { type: String, default: 'Nos' },
+        mrp: { type: Number, default: 0 },
+        rate: { type: Number, required: true, min: 0, default: 0 },
+        discount_percent: { type: Number, default: 0 },
+        discount_amount: { type: Number, default: 0 },
+        taxable_amount: { type: Number, default: 0 },
+        gst_enabled: { type: Boolean, default: true },
+        gst_text: { type: String, trim: true, default: '' },
+        gst_rate: { type: Number, default: 0 },
+        cgst_rate: { type: Number, default: 0 },
+        cgst_amount: { type: Number, default: 0 },
+        sgst_rate: { type: Number, default: 0 },
+        sgst_amount: { type: Number, default: 0 },
+        igst_rate: { type: Number, default: 0 },
+        igst_amount: { type: Number, default: 0 },
+        total_gst_amount: { type: Number, default: 0 },
+        line_total: { type: Number, required: true, default: 0 },
+      },
+      { _id: true }
+    );
+
+    const salePaymentSchema = new mongoose.Schema(
+      {
+        amount: { type: Number, required: true, min: 0 },
+        payment_date: { type: Date, default: Date.now },
+        payment_mode: { type: String, trim: true, default: 'Bank Transfer' },
+        reference_no: { type: String, trim: true, default: '' },
+        remarks: { type: String, trim: true, default: '' },
+        recorded_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+        recorded_at: { type: Date, default: Date.now },
+      },
+      { _id: true }
+    );
+
+    const saleSchema = new mongoose.Schema(
+      {
+        company_id: { type: mongoose.Schema.Types.ObjectId, ref: 'CompanyInfo', index: true },
+        sale_no: { type: String, required: true, unique: true, index: true },
+        sale_date: { type: Date, default: Date.now, index: true },
+        quotation: { type: mongoose.Schema.Types.ObjectId, ref: 'LeadQuotation', default: null, index: true },
+        lead: { type: mongoose.Schema.Types.ObjectId, ref: 'Lead', default: null, index: true },
+        party_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Party', default: null, index: true },
+        order_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Order', default: null, index: true },
+        customer_name: { type: String, trim: true, default: '' },
+        kind_attn: { type: String, trim: true, default: '' },
+        phone: { type: String, trim: true, default: '' },
+        cell: { type: String, trim: true, default: '' },
+        email: { type: String, trim: true, default: '' },
+        gstin: { type: String, trim: true, uppercase: true, default: '' },
+        ref_no: { type: String, trim: true, default: '' },
+        customer_ref: { type: String, trim: true, default: '' },
+        subject: { type: String, trim: true, default: '' },
+        message: { type: String, default: '' },
+        quotation_message: { type: String, default: '' },
+        billing_address: {
+          address_line_1: { type: String, default: '' },
+          city: { type: String, default: '' },
+          district: { type: String, default: '' },
+          state: { type: String, default: '' },
+          pincode: { type: String, default: '' },
+          country: { type: String, default: 'India' },
+        },
+        shipping_address: {
+          address_line_1: { type: String, default: '' },
+          city: { type: String, default: '' },
+          district: { type: String, default: '' },
+          state: { type: String, default: '' },
+          pincode: { type: String, default: '' },
+          country: { type: String, default: 'India' },
+        },
+        items: { type: [saleItemSchema], default: [] },
+        quoted_total: { type: Number, default: 0 },
+        subtotal: { type: Number, default: 0 },
+        total_discount: { type: Number, default: 0 },
+        gst_enabled: { type: Boolean, default: true },
+        gst_text: { type: String, trim: true, default: '' },
+        total_gst: { type: Number, default: 0 },
+        round_off: { type: Number, default: 0 },
+        grand_total: { type: Number, default: 0, index: true },
+        amount_in_words: { type: String, default: '' },
+        terms_and_conditions: [{ type: String }],
+        catalogs: [{ type: mongoose.Schema.Types.ObjectId, ref: 'CatalogDocument', default: [] }],
+        branch_code: { type: String, default: '' },
+        company_branch_name: { type: String, default: '' },
+        company_name: { type: String, default: '' },
+        company_regd_address: { type: String, default: '' },
+        company_phone: { type: String, default: '' },
+        company_email: { type: String, default: '' },
+        company_gstin: { type: String, default: '' },
+        bank_name: { type: String, default: '' },
+        account_name: { type: String, default: '' },
+        account_number: { type: String, default: '' },
+        ifsc_code: { type: String, default: '' },
+        branch_name: { type: String, default: '' },
+        account_type: { type: String, default: '' },
+        signatory_name: { type: String, default: '' },
+        signatory_phone: { type: String, default: '' },
+        signatory_email: { type: String, default: '' },
+        signatory_designation: { type: String, default: '' },
+        signatory_user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+        customer_po_number: { type: String, trim: true, default: '' },
+        customer_po_date: { type: Date, default: null },
+        payment_terms: { type: String, trim: true, default: 'Advance' },
+        payment_status: {
+          type: String,
+          enum: ['unpaid', 'partial', 'paid'],
+          default: 'unpaid',
+          index: true,
+        },
+        paid_amount: { type: Number, default: 0 },
+        balance_amount: { type: Number, default: 0 },
+        payments: { type: [salePaymentSchema], default: [] },
+        sales_person_user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
+        sales_person_name: { type: String, trim: true, default: '' },
+        sales_person_phone: { type: String, trim: true, default: '' },
+        sales_person_email: { type: String, trim: true, default: '' },
+        sales_person_designation: { type: String, trim: true, default: '' },
+        secondary_sales_persons: [
+          {
+            user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+            name: { type: String, trim: true, default: '' },
+            phone: { type: String, trim: true, default: '' },
+            email: { type: String, trim: true, default: '' },
+            designation: { type: String, trim: true, default: '' },
+          },
+        ],
+        department: { type: String, trim: true, default: 'UPS/Batteries', index: true },
+        departments: [{ type: String, trim: true }],
+        branch_id: { type: mongoose.Schema.Types.ObjectId, ref: 'Branch', default: null, index: true },
+        status: {
+          type: String,
+          enum: ['active', 'cancelled'],
+          default: 'active',
+          index: true,
+        },
+        cancellation_reason: { type: String, default: '' },
+        cancelled_at: { type: Date, default: null },
+        cancelled_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+        notes: { type: String, default: '' },
+        created_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true, index: true },
+        updated_by: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+        deletedAt: { type: Date, default: null, index: true },
+      },
+      { timestamps: true }
+    );
+    saleSchema.plugin(softDeletePlugin);
+    saleSchema.index({ deletedAt: 1, sale_date: -1 });
+    saleSchema.index({ deletedAt: 1, sales_person_user: 1, sale_date: -1 });
+    saleSchema.index({ deletedAt: 1, status: 1, sale_date: -1 });
+    saleSchema.index({ deletedAt: 1, payment_status: 1, sale_date: -1 });
+    mongoose.model('Sale', saleSchema);
   }
 
   // OrderPerforma schema
@@ -1241,6 +1404,7 @@ function registerModels() {
     CatalogDocument: mongoose.model('CatalogDocument'),
     Product: mongoose.model('Product'),
     Order: mongoose.model('Order'),
+    Sale: mongoose.model('Sale'),
     OrderPerforma: mongoose.model('OrderPerforma'),
     OrderApproval: mongoose.model('OrderApproval'),
     LeadReportingEdge: mongoose.model('LeadReportingEdge'),

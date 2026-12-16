@@ -72,6 +72,7 @@ import { LEAD_MANAGER_SERVICE_URL } from "@/lib/env";
 import QuotationPdfTemplate from "./QuotationPdfTemplate";
 import { QuotationFormModal } from "./modals/QuotationFormModal";
 import { SendQuotationEmailModal } from "./modals/SendQuotationEmailModal";
+import { SendToSalesModal } from "@/components/sales/modals/SendToSalesModal";
 import { QuotationLifecycleStepper } from "./QuotationLifecycleStepper";
 import { DetailWorkspaceSkeleton } from "@/components/shared/Skeletons";
 import { CustomerRejectQuotationModal } from "./modals/CustomerRejectQuotationModal";
@@ -171,6 +172,7 @@ export default function QuotationDetailPage({ quotationId, portalHome = "/dashbo
   const [showApproveModal, setShowApproveModal] = useState(false);
   const [showCustomerRejectModal, setShowCustomerRejectModal] = useState(false);
   const [showExtendValidityModal, setShowExtendValidityModal] = useState(false);
+  const [sendToSalesOpen, setSendToSalesOpen] = useState(false);
   const [rejectionReason, setRejectionReason] = useState("");
   const [downloadingPdf, setDownloadingPdf] = useState(false);
 
@@ -1171,7 +1173,7 @@ export default function QuotationDetailPage({ quotationId, portalHome = "/dashbo
       <QuotationLifecycleStepper quotation={quotation} />
 
       {/* Accepted Status Banner */}
-      {quotation.status === "accepted" && (
+      {quotation.status === "accepted" && !quotation.conversion?.sale_id && (
         <div className="rounded-2xl border border-teal-200 bg-gradient-to-r from-teal-50 via-emerald-50 to-teal-50/80 p-5 text-teal-950 dark:border-teal-900/50 dark:bg-gradient-to-r dark:from-teal-950/40 dark:via-emerald-950/40 dark:to-teal-950/30 dark:text-teal-100 shadow-xs">
           <div className="flex flex-wrap items-center justify-between gap-4">
             <div className="flex items-center gap-3.5">
@@ -1186,10 +1188,57 @@ export default function QuotationDetailPage({ quotationId, portalHome = "/dashbo
                   </span>
                 </h4>
                 <p className="mt-0.5 text-xs text-teal-800 dark:text-teal-300">
-                  Client has accepted this commercial proposal.
+                  Client has accepted this commercial proposal. Send it to Sales to book revenue and track payments.
                 </p>
               </div>
             </div>
+            <button
+              type="button"
+              onClick={() => setSendToSalesOpen(true)}
+              className="inline-flex items-center gap-2 rounded-xl bg-teal-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-teal-700 transition-colors cursor-pointer"
+            >
+              <span>Send to Sales</span>
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Converted to Sale Banner */}
+      {(quotation.status === "converted" || Boolean(quotation.conversion?.sale_id)) && (
+        <div className="rounded-2xl border border-emerald-200 bg-gradient-to-r from-emerald-50 via-teal-50 to-emerald-50/80 p-5 text-emerald-950 dark:border-emerald-900/50 dark:bg-gradient-to-r dark:from-emerald-950/40 dark:via-teal-950/40 dark:to-emerald-950/30 dark:text-emerald-100 shadow-xs">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center gap-3.5">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-600 text-white shadow-md shadow-emerald-600/20">
+                <CheckCircle2 className="h-6 w-6" />
+              </div>
+              <div>
+                <h4 className="text-sm font-black flex items-center gap-2">
+                  Booked in Sales
+                  <span className="rounded-full bg-emerald-200 px-2.5 py-0.5 text-[11px] font-bold text-emerald-900 dark:bg-emerald-900 dark:text-emerald-200">
+                    {typeof quotation.conversion?.sale_id === "object"
+                      ? quotation.conversion?.sale_id?.sale_no || "Sale Created"
+                      : "Sale Created"}
+                  </span>
+                </h4>
+                <p className="mt-0.5 text-xs text-emerald-800 dark:text-emerald-300">
+                  This quotation has been converted into an active Sale record.
+                </p>
+              </div>
+            </div>
+            {quotation.conversion?.sale_id && (
+              <Link
+                href={`${portalHome}/sales/${
+                  typeof quotation.conversion.sale_id === "object"
+                    ? quotation.conversion.sale_id._id
+                    : quotation.conversion.sale_id
+                }`}
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-emerald-700 transition-colors"
+              >
+                <span>View Sale</span>
+                <ChevronRight className="h-4 w-4" />
+              </Link>
+            )}
           </div>
         </div>
       )}
@@ -2374,6 +2423,17 @@ export default function QuotationDetailPage({ quotationId, portalHome = "/dashbo
         open={showExtendValidityModal}
         onClose={() => setShowExtendValidityModal(false)}
         onSuccess={() => refetch()}
+      />
+
+      {/* Send to Sales Modal */}
+      <SendToSalesModal
+        quotation={quotation}
+        open={sendToSalesOpen}
+        onClose={() => setSendToSalesOpen(false)}
+        portalHome={portalHome}
+        onSuccess={() => {
+          refetch();
+        }}
       />
 
       {/* Modal: Edit Line Item Rich Specifications */}

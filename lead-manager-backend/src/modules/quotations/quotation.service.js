@@ -1569,6 +1569,7 @@ async function getById(id, user) {
     .populate('conversion.converted_by', 'name email department')
     .populate('conversion.party_id')
     .populate('conversion.order_id', 'order_no status grand_total total_amount')
+    .populate('conversion.sale_id', 'sale_no status payment_status grand_total paid_amount balance_amount')
     .populate('revision_history.saved_by', 'name email department')
     .populate('revision_history.approved_by', 'name email department')
     .populate('revision_history.signatory_user', 'name email department phone designation')
@@ -3227,6 +3228,7 @@ async function convert(id, body = {}, user) {
     .populate('conversion.converted_by', 'name email department')
     .populate('conversion.party_id')
     .populate('conversion.order_id', 'order_no status grand_total total_amount')
+    .populate('conversion.sale_id', 'sale_no status payment_status grand_total paid_amount balance_amount')
     .lean();
 
   await cacheService.invalidateQuotation(id, quotation.lead);

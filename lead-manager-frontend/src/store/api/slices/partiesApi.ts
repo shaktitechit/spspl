@@ -1,6 +1,48 @@
 import { medicaApi } from "../baseApi";
 import { unwrapEnvelope, type ApiEnvelope } from "../unwrap";
 import { PARTY_SERVICE_URL } from "@/lib/env";
+import type { GeoBulkCreateResult, GeoBulkDeleteResult } from "./partyGeoBulkTypes";
+
+export type PartyCountryBulkInput = {
+  name: string;
+  iso_code?: string;
+  phone_code?: string;
+  currency?: string;
+  description?: string;
+  is_active?: boolean;
+};
+
+export type PartyStateBulkInput = {
+  name: string;
+  country?: string;
+  country_name?: string;
+  state_code?: string;
+  description?: string;
+  is_active?: boolean;
+};
+
+export type PartyDistrictBulkInput = {
+  name: string;
+  state?: string;
+  state_name?: string;
+  country_name?: string;
+  code?: string;
+  description?: string;
+  is_active?: boolean;
+};
+
+export type PartyCityBulkInput = {
+  name: string;
+  state?: string;
+  state_name?: string;
+  district?: string | null;
+  district_name?: string;
+  country?: string;
+  country_name?: string;
+  locality_type?: "city" | "town" | "other";
+  description?: string;
+  is_active?: boolean;
+};
 
 export type PartyCountryRecord = {
   _id: string;
@@ -250,6 +292,18 @@ export const partiesApi = medicaApi.injectEndpoints({
         url: `${PARTY_SERVICE_URL}/api/parties/bulk-delete`,
         method: "POST",
         body: { ids },
+      }),
+      transformResponse: (raw: ApiEnvelope<unknown>) => unwrapEnvelope(raw),
+      invalidatesTags: ["Parties"],
+    }),
+    bulkAssignPartyUsers: build.mutation<
+      unknown,
+      { partyIds: string[]; assigned_users: string[]; mode?: "replace" | "add" | "remove" }
+    >({
+      query: (body) => ({
+        url: `${PARTY_SERVICE_URL}/api/parties/bulk-assign`,
+        method: "POST",
+        body,
       }),
       transformResponse: (raw: ApiEnvelope<unknown>) => unwrapEnvelope(raw),
       invalidatesTags: ["Parties"],
@@ -626,6 +680,89 @@ export const partiesApi = medicaApi.injectEndpoints({
       transformResponse: (raw: ApiEnvelope<any>) => unwrapEnvelope(raw),
       providesTags: [{ type: "Zones", id: "LIST" }],
     }),
+    getZone: build.query<ZoneRecord, string>({
+      query: (id) => `${PARTY_SERVICE_URL}/api/zones/${id}`,
+      transformResponse: (raw: ApiEnvelope<ZoneRecord>) =>
+        unwrapEnvelope(raw) as ZoneRecord,
+      providesTags: (_r, _e, id) => [{ type: "Zones", id }],
+    }),
+    createZone: build.mutation<ZoneRecord, Partial<ZoneRecord>>({
+      query: (body) => ({ url: `${PARTY_SERVICE_URL}/api/zones`, method: "POST", body }),
+      transformResponse: (raw: ApiEnvelope<ZoneRecord>) =>
+        unwrapEnvelope(raw) as ZoneRecord,
+      invalidatesTags: [{ type: "Zones", id: "LIST" }],
+    }),
+    patchZone: build.mutation<
+      ZoneRecord,
+      { id: string; patch: Partial<ZoneRecord> }
+    >({
+      query: ({ id, patch }) => ({
+        url: `${PARTY_SERVICE_URL}/api/zones/${id}`,
+        method: "PATCH",
+        body: patch,
+      }),
+      transformResponse: (raw: ApiEnvelope<ZoneRecord>) =>
+        unwrapEnvelope(raw) as ZoneRecord,
+      invalidatesTags: (_r, _e, arg) => [
+        "Zones",
+        { type: "Zones", id: arg.id },
+        { type: "Zones", id: "LIST" },
+      ],
+    }),
+    deleteZone: build.mutation<{ success: boolean }, string>({
+      query: (id) => ({ url: `${PARTY_SERVICE_URL}/api/zones/${id}`, method: "DELETE" }),
+      transformResponse: (raw: ApiEnvelope<any>) => unwrapEnvelope(raw),
+      invalidatesTags: (_r, _e, id) => [
+        "Zones",
+        { type: "Zones", id },
+        { type: "Zones", id: "LIST" },
+      ],
+    }),
+    getZoneParties: build.query<any[], string>({
+      query: (id) => `${PARTY_SERVICE_URL}/api/zones/${id}/parties`,
+      transformResponse: (raw: ApiEnvelope<any[]>) => unwrapEnvelope(raw) ?? [],
+      providesTags: (_r, _e, id) => [{ type: "Zones", id: `${id}-parties` }, "Parties"],
+    }),
+    associateZoneParties: build.mutation<
+      { success: boolean; count: number },
+      { id: string; partyIds: string[] }
+    >({
+      query: ({ id, partyIds }) => ({
+        url: `${PARTY_SERVICE_URL}/api/zones/${id}/parties`,
+        method: "POST",
+        body: { partyIds },
+      }),
+      transformResponse: (raw: ApiEnvelope<any>) => unwrapEnvelope(raw),
+      invalidatesTags: (_r, _e, arg) => [
+        "Parties",
+        { type: "Parties", id: "LIST" },
+        { type: "Zones", id: `${arg.id}-parties` },
+        { type: "Zones", id: arg.id },
+        { type: "Zones", id: "LIST" },
+      ],
+    }),
+    getZoneSalesPersons: build.query<any[], string>({
+      query: (id) => `${PARTY_SERVICE_URL}/api/zones/${id}/sales-persons`,
+      transformResponse: (raw: ApiEnvelope<any[]>) => unwrapEnvelope(raw) ?? [],
+      providesTags: (_r, _e, id) => [{ type: "Zones", id: `${id}-sales-persons` }, "Users"],
+    }),
+    associateZoneSalesPersons: build.mutation<
+      { success: boolean; count: number },
+      { id: string; salesPersonIds: string[] }
+    >({
+      query: ({ id, salesPersonIds }) => ({
+        url: `${PARTY_SERVICE_URL}/api/zones/${id}/sales-persons`,
+        method: "POST",
+        body: { salesPersonIds },
+      }),
+      transformResponse: (raw: ApiEnvelope<any>) => unwrapEnvelope(raw),
+      invalidatesTags: (_r, _e, arg) => [
+        "Users",
+        { type: "Zones", id: `${arg.id}-sales-persons` },
+        { type: "Zones", id: arg.id },
+        { type: "Zones", id: "LIST" },
+      ],
+    }),
     listPartyCategories: build.query<
       { data: PartyCategoryRecord[]; total: number; page: number; limit: number; pages: number },
       Record<string, string | number | undefined> | void
@@ -636,6 +773,177 @@ export const partiesApi = medicaApi.injectEndpoints({
       }),
       transformResponse: (raw: ApiEnvelope<any>) => unwrapEnvelope(raw),
       providesTags: [{ type: "PartyCategories", id: "LIST" }],
+    }),
+    getPartyCategory: build.query<PartyCategoryRecord, string>({
+      query: (id) => `${PARTY_SERVICE_URL}/api/party-categories/${id}`,
+      transformResponse: (raw: ApiEnvelope<PartyCategoryRecord>) =>
+        unwrapEnvelope(raw) as PartyCategoryRecord,
+      providesTags: (_r, _e, id) => [{ type: "PartyCategories", id }],
+    }),
+    createPartyCategory: build.mutation<
+      PartyCategoryRecord,
+      Partial<PartyCategoryRecord>
+    >({
+      query: (body) => ({ url: `${PARTY_SERVICE_URL}/api/party-categories`, method: "POST", body }),
+      transformResponse: (raw: ApiEnvelope<PartyCategoryRecord>) =>
+        unwrapEnvelope(raw) as PartyCategoryRecord,
+      invalidatesTags: [{ type: "PartyCategories", id: "LIST" }],
+    }),
+    patchPartyCategory: build.mutation<
+      PartyCategoryRecord,
+      { id: string; patch: Partial<PartyCategoryRecord> }
+    >({
+      query: ({ id, patch }) => ({
+        url: `${PARTY_SERVICE_URL}/api/party-categories/${id}`,
+        method: "PATCH",
+        body: patch,
+      }),
+      transformResponse: (raw: ApiEnvelope<PartyCategoryRecord>) =>
+        unwrapEnvelope(raw) as PartyCategoryRecord,
+      invalidatesTags: (_r, _e, arg) => [
+        "PartyCategories",
+        "Parties",
+        { type: "PartyCategories", id: arg.id },
+        { type: "PartyCategories", id: "LIST" },
+      ],
+    }),
+    deletePartyCategory: build.mutation<{ success: boolean }, string>({
+      query: (id) => ({ url: `${PARTY_SERVICE_URL}/api/party-categories/${id}`, method: "DELETE" }),
+      transformResponse: (raw: ApiEnvelope<any>) => unwrapEnvelope(raw),
+      invalidatesTags: (_r, _e, id) => [
+        "PartyCategories",
+        "Parties",
+        { type: "PartyCategories", id },
+        { type: "PartyCategories", id: "LIST" },
+      ],
+    }),
+    getPartyCategoryParties: build.query<any[], string>({
+      query: (id) => `${PARTY_SERVICE_URL}/api/party-categories/${id}/parties`,
+      transformResponse: (raw: ApiEnvelope<any[]>) => unwrapEnvelope(raw) ?? [],
+      providesTags: (_r, _e, id) => [
+        { type: "PartyCategories", id: `${id}-parties` },
+        "Parties",
+      ],
+    }),
+    associatePartyCategoryParties: build.mutation<
+      { success: boolean; count: number },
+      { id: string; partyIds: string[] }
+    >({
+      query: ({ id, partyIds }) => ({
+        url: `${PARTY_SERVICE_URL}/api/party-categories/${id}/parties`,
+        method: "POST",
+        body: { partyIds },
+      }),
+      transformResponse: (raw: ApiEnvelope<any>) => unwrapEnvelope(raw),
+      invalidatesTags: (_r, _e, arg) => [
+        "Parties",
+        { type: "Parties", id: "LIST" },
+        { type: "PartyCategories", id: `${arg.id}-parties` },
+        { type: "PartyCategories", id: arg.id },
+        { type: "PartyCategories", id: "LIST" },
+      ],
+    }),
+    bulkCreatePartyCountries: build.mutation<
+      GeoBulkCreateResult<PartyCountryRecord>,
+      PartyCountryBulkInput[]
+    >({
+      query: (body) => ({ url: `${PARTY_SERVICE_URL}/api/party-countries/bulk`, method: "POST", body }),
+      transformResponse: (raw: ApiEnvelope<GeoBulkCreateResult<PartyCountryRecord>>) =>
+        unwrapEnvelope(raw) as GeoBulkCreateResult<PartyCountryRecord>,
+      invalidatesTags: ["PartyCountries", { type: "PartyCountries", id: "LIST" }, { type: "Parties", id: "COUNTRIES" }],
+    }),
+    bulkDeletePartyCountries: build.mutation<GeoBulkDeleteResult, string[]>({
+      query: (ids) => ({
+        url: `${PARTY_SERVICE_URL}/api/party-countries/bulk-delete`,
+        method: "POST",
+        body: { ids },
+      }),
+      transformResponse: (raw: ApiEnvelope<GeoBulkDeleteResult>) =>
+        unwrapEnvelope(raw) as GeoBulkDeleteResult,
+      invalidatesTags: [
+        "PartyCountries",
+        { type: "PartyCountries", id: "LIST" },
+        { type: "Parties", id: "COUNTRIES" },
+        "PartyStates",
+        "PartyDistricts",
+        "PartyCities",
+        "Parties",
+      ],
+    }),
+    bulkCreatePartyStates: build.mutation<
+      GeoBulkCreateResult<PartyStateRecord>,
+      PartyStateBulkInput[]
+    >({
+      query: (body) => ({ url: `${PARTY_SERVICE_URL}/api/party-states/bulk`, method: "POST", body }),
+      transformResponse: (raw: ApiEnvelope<GeoBulkCreateResult<PartyStateRecord>>) =>
+        unwrapEnvelope(raw) as GeoBulkCreateResult<PartyStateRecord>,
+      invalidatesTags: ["PartyStates", { type: "PartyStates", id: "LIST" }, { type: "Parties", id: "STATES" }],
+    }),
+    bulkDeletePartyStates: build.mutation<GeoBulkDeleteResult, string[]>({
+      query: (ids) => ({
+        url: `${PARTY_SERVICE_URL}/api/party-states/bulk-delete`,
+        method: "POST",
+        body: { ids },
+      }),
+      transformResponse: (raw: ApiEnvelope<GeoBulkDeleteResult>) =>
+        unwrapEnvelope(raw) as GeoBulkDeleteResult,
+      invalidatesTags: [
+        "PartyStates",
+        { type: "PartyStates", id: "LIST" },
+        { type: "Parties", id: "STATES" },
+        "PartyDistricts",
+        "PartyCities",
+        "Parties",
+      ],
+    }),
+    bulkCreatePartyDistricts: build.mutation<
+      GeoBulkCreateResult<PartyDistrictRecord>,
+      PartyDistrictBulkInput[]
+    >({
+      query: (body) => ({ url: `${PARTY_SERVICE_URL}/api/party-districts/bulk`, method: "POST", body }),
+      transformResponse: (raw: ApiEnvelope<GeoBulkCreateResult<PartyDistrictRecord>>) =>
+        unwrapEnvelope(raw) as GeoBulkCreateResult<PartyDistrictRecord>,
+      invalidatesTags: ["PartyDistricts", { type: "PartyDistricts", id: "LIST" }, { type: "Parties", id: "DISTRICTS" }],
+    }),
+    bulkDeletePartyDistricts: build.mutation<GeoBulkDeleteResult, string[]>({
+      query: (ids) => ({
+        url: `${PARTY_SERVICE_URL}/api/party-districts/bulk-delete`,
+        method: "POST",
+        body: { ids },
+      }),
+      transformResponse: (raw: ApiEnvelope<GeoBulkDeleteResult>) =>
+        unwrapEnvelope(raw) as GeoBulkDeleteResult,
+      invalidatesTags: [
+        "PartyDistricts",
+        { type: "PartyDistricts", id: "LIST" },
+        { type: "Parties", id: "DISTRICTS" },
+        "PartyCities",
+        "Parties",
+      ],
+    }),
+    bulkCreatePartyCities: build.mutation<
+      GeoBulkCreateResult<PartyCityRecord>,
+      PartyCityBulkInput[]
+    >({
+      query: (body) => ({ url: `${PARTY_SERVICE_URL}/api/party-cities/bulk`, method: "POST", body }),
+      transformResponse: (raw: ApiEnvelope<GeoBulkCreateResult<PartyCityRecord>>) =>
+        unwrapEnvelope(raw) as GeoBulkCreateResult<PartyCityRecord>,
+      invalidatesTags: ["PartyCities", { type: "PartyCities", id: "LIST" }, { type: "Parties", id: "CITIES" }],
+    }),
+    bulkDeletePartyCities: build.mutation<GeoBulkDeleteResult, string[]>({
+      query: (ids) => ({
+        url: `${PARTY_SERVICE_URL}/api/party-cities/bulk-delete`,
+        method: "POST",
+        body: { ids },
+      }),
+      transformResponse: (raw: ApiEnvelope<GeoBulkDeleteResult>) =>
+        unwrapEnvelope(raw) as GeoBulkDeleteResult,
+      invalidatesTags: [
+        "PartyCities",
+        { type: "PartyCities", id: "LIST" },
+        { type: "Parties", id: "CITIES" },
+        "Parties",
+      ],
     }),
   }),
 });
@@ -654,6 +962,7 @@ export const {
   useCheckPartyDuplicateMutation,
   useBulkCreatePartyMutation,
   useBulkDeletePartiesMutation,
+  useBulkAssignPartyUsersMutation,
   useGetPartyCountriesQuery,
   useLazyGetPartyCountriesQuery,
   useGetPartyStatesQuery,
@@ -668,28 +977,53 @@ export const {
   useCreatePartyCountryMutation,
   usePatchPartyCountryMutation,
   useDeletePartyCountryMutation,
+  useBulkCreatePartyCountriesMutation,
+  useBulkDeletePartyCountriesMutation,
   useListPartyStatesQuery,
   useLazyListPartyStatesQuery,
   useGetPartyStateQuery,
   useCreatePartyStateMutation,
   usePatchPartyStateMutation,
   useDeletePartyStateMutation,
+  useBulkCreatePartyStatesMutation,
+  useBulkDeletePartyStatesMutation,
   useListPartyDistrictsQuery,
   useLazyListPartyDistrictsQuery,
   useGetPartyDistrictQuery,
   useCreatePartyDistrictMutation,
   usePatchPartyDistrictMutation,
   useDeletePartyDistrictMutation,
+  useBulkCreatePartyDistrictsMutation,
+  useBulkDeletePartyDistrictsMutation,
   useListPartyCitiesQuery,
   useLazyListPartyCitiesQuery,
   useGetPartyCityQuery,
   useCreatePartyCityMutation,
   usePatchPartyCityMutation,
   useDeletePartyCityMutation,
+  useBulkCreatePartyCitiesMutation,
+  useBulkDeletePartyCitiesMutation,
   useListZonesQuery,
   useLazyListZonesQuery,
+  useGetZoneQuery,
+  useLazyGetZoneQuery,
+  useCreateZoneMutation,
+  usePatchZoneMutation,
+  useDeleteZoneMutation,
+  useGetZonePartiesQuery,
+  useLazyGetZonePartiesQuery,
+  useAssociateZonePartiesMutation,
+  useGetZoneSalesPersonsQuery,
+  useLazyGetZoneSalesPersonsQuery,
+  useAssociateZoneSalesPersonsMutation,
   useListPartyCategoriesQuery,
   useLazyListPartyCategoriesQuery,
+  useGetPartyCategoryQuery,
+  useCreatePartyCategoryMutation,
+  usePatchPartyCategoryMutation,
+  useDeletePartyCategoryMutation,
+  useGetPartyCategoryPartiesQuery,
+  useAssociatePartyCategoryPartiesMutation,
 } = partiesApi;
 
 export const useGetPartiesQuery = useListPartiesQuery;

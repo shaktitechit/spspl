@@ -50,7 +50,7 @@ export type PartyDetailModalProps = {
 };
 
 const inputClass =
-  "w-full rounded-lg border border-slate-200/95 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-500/25 dark:border-white/15 dark:bg-slate-950 dark:text-slate-50";
+  "w-full rounded-lg border border-slate-200/95 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20 dark:border-white/15 dark:bg-slate-950 dark:text-slate-50";
 const labelClass = "text-xs font-medium text-slate-700 dark:text-slate-300";
 const btnSecondaryClass =
   "rounded-lg border border-slate-200/95 px-3 py-2 text-sm font-medium text-slate-800 transition hover:bg-slate-50 disabled:opacity-50 dark:border-white/15 dark:text-slate-100 dark:hover:bg-white/5";
@@ -744,7 +744,7 @@ export function PartyDetailModal({
               type="button"
               onClick={() => setActiveTab("details")}
               className={`border-b-2 px-4 py-2.5 text-sm font-semibold transition ${activeTab === "details"
-                ? "border-blue-600 text-blue-600 dark:border-blue-500 dark:text-blue-500"
+                ? "border-primary text-primary dark:border-primary dark:text-primary"
                 : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
                 }`}
             >
@@ -754,7 +754,7 @@ export function PartyDetailModal({
               type="button"
               onClick={() => setActiveTab("contacts")}
               className={`border-b-2 px-4 py-2.5 text-sm font-semibold transition ${activeTab === "contacts"
-                ? "border-blue-600 text-blue-600 dark:border-blue-500 dark:text-blue-500"
+                ? "border-primary text-primary dark:border-primary dark:text-primary"
                 : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
                 }`}
             >
@@ -769,7 +769,7 @@ export function PartyDetailModal({
               type="button"
               onClick={() => setActiveTab("address")}
               className={`border-b-2 px-4 py-2.5 text-sm font-semibold transition ${activeTab === "address"
-                ? "border-blue-600 text-blue-600 dark:border-blue-500 dark:text-blue-500"
+                ? "border-primary text-primary dark:border-primary dark:text-primary"
                 : "border-transparent text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
                 }`}
             >
@@ -906,7 +906,7 @@ export function PartyDetailModal({
                     <input
                       type="checkbox"
                       id="party-active"
-                      className="h-4 w-4 rounded border-slate-300 bg-white text-blue-600 focus:ring-blue-500 dark:border-white/10 dark:bg-slate-950 cursor-pointer"
+                      className="h-4 w-4 rounded border-slate-300 bg-white text-primary focus:ring-blue-500 dark:border-white/10 dark:bg-slate-950 cursor-pointer"
                       checked={form.is_active}
                       onChange={(e) => setForm((f) => ({ ...f, is_active: e.target.checked }))}
                       disabled={isSaving}
@@ -920,7 +920,7 @@ export function PartyDetailModal({
                     <input
                       type="checkbox"
                       id="party-featured"
-                      className="h-4 w-4 rounded border-slate-300 bg-white text-blue-600 focus:ring-blue-500 dark:border-white/10 dark:bg-slate-950 cursor-pointer"
+                      className="h-4 w-4 rounded border-slate-300 bg-white text-primary focus:ring-blue-500 dark:border-white/10 dark:bg-slate-950 cursor-pointer"
                       checked={form.is_featured}
                       onChange={(e) => setForm((f) => ({ ...f, is_featured: e.target.checked }))}
                       disabled={isSaving}
@@ -934,7 +934,7 @@ export function PartyDetailModal({
                     <input
                       type="checkbox"
                       id="party-sra"
-                      className="h-4 w-4 rounded border-slate-300 bg-white text-blue-600 focus:ring-blue-500 dark:border-white/10 dark:bg-slate-950 cursor-pointer"
+                      className="h-4 w-4 rounded border-slate-300 bg-white text-primary focus:ring-blue-500 dark:border-white/10 dark:bg-slate-950 cursor-pointer"
                       checked={form.sra}
                       onChange={(e) => setForm((f) => ({ ...f, sra: e.target.checked }))}
                       disabled={isSaving}
@@ -1105,7 +1105,7 @@ export function PartyDetailModal({
                   <button
                     type="button"
                     onClick={copyBillingToShipping}
-                    className="rounded bg-blue-50/50 border border-blue-200 text-blue-700 px-3 py-1.5 text-xs font-semibold hover:bg-blue-50 dark:bg-blue-950/20 dark:border-blue-900/30 dark:text-blue-400"
+                    className="rounded bg-blue-50/50 border border-blue-200 text-blue-700 px-3 py-1.5 text-xs font-semibold hover:bg-blue-50 dark:bg-blue-950/20 dark:border-blue-900/30 dark:text-primary"
                   >
                     Copy to Shipping Address ↓
                   </button>
@@ -1530,7 +1530,7 @@ export function PartyDetailModal({
               type="button"
               onClick={() => void handleSave()}
               disabled={isSaving || (isDuplicating && isFetching) || Boolean(dupState && dupState.matches.length > 0)}
-              className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50 dark:bg-blue-500 dark:hover:bg-blue-400"
+              className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-primary-hover disabled:opacity-50 dark:bg-primary dark:hover:bg-primary-hover"
             >
               {isSaving
                 ? "Saving..."

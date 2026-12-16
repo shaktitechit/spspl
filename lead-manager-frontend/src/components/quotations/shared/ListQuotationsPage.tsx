@@ -151,7 +151,8 @@ const STATUS_OPTIONS: Array<{ value: string; label: string; badgeClass: string }
     label: "In Negotiation",
     badgeClass: "bg-blue-100 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300",
   },
-  { value: "accepted", label: "Accepted / Converted", badgeClass: "bg-teal-100 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300" },
+  { value: "accepted", label: "Accepted", badgeClass: "bg-teal-100 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300" },
+  { value: "converted", label: "Converted", badgeClass: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300" },
   { value: "on_hold", label: "On Hold", badgeClass: "bg-amber-100 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300" },
   { value: "rejected", label: "Rejected", badgeClass: "bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300" },
   { value: "expired", label: "Expired", badgeClass: "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300" },
@@ -792,7 +793,7 @@ export function ListQuotationsPage({
                     const isSelected = selectedIds.has(q._id);
                     const expiryInfo = getQuotationExpiryInfo(q);
 
-                    const normalizedStatus = q.status === "converted" ? "accepted" : q.status;
+                    const normalizedStatus = q.status;
                     const statusOpt = STATUS_OPTIONS.find((s) => s.value === normalizedStatus) || {
                       badgeClass: "bg-slate-100 text-slate-700",
                       label: q.status,

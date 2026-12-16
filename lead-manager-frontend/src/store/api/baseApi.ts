@@ -86,6 +86,8 @@ export const baseApi = createApi({
     "LeadFollowUp",
     "LeadQuotation",
     "Quotation",
+    "Sale",
+    "Sales",
     "TermsAndConditions",
     "Catalogs",
     "Notifications",
