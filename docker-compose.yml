@@ -57,10 +57,10 @@ services:
     env_file: *env_file
     extra_hosts: *extra_hosts
     networks:
-      - default
-    environment:
-      NODE_ENV: ${NODE_ENV:-production}
-      PORT: ${AUTH_SERVICE_PORT:-7003}
+      default:
+        aliases:
+          - ${COMPOSE_PROJECT_NAME:-opms}-auth-service
+      office-internal:
     healthcheck:
       test: [ "CMD-SHELL", "node -e \"require('http').get('http://127.0.0.1:'+(process.env.PORT||7003)+'/health',(r)=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))\"" ]
       interval: 30s
@@ -79,7 +79,10 @@ services:
     env_file: *env_file
     extra_hosts: *extra_hosts
     networks:
-      - default
+      default:
+        aliases:
+          - ${COMPOSE_PROJECT_NAME:-opms}-product-service
+      office-internal:
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${PRODUCT_SERVICE_PORT:-7005}
@@ -101,7 +104,10 @@ services:
     env_file: *env_file
     extra_hosts: *extra_hosts
     networks:
-      - default
+      default:
+        aliases:
+          - ${COMPOSE_PROJECT_NAME:-opms}-party-service
+      office-internal:
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${PARTY_SERVICE_PORT:-7006}
@@ -123,13 +129,16 @@ services:
     env_file: *env_file
     extra_hosts: *extra_hosts
     networks:
-      - default
+      default:
+        aliases:
+          - ${COMPOSE_PROJECT_NAME:-opms}-work-planner-backend
+      office-internal:
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${WORK_PLANNER_BACKEND_PORT:-7007}
-      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:7003}
-      MESSAGE_SERVICE_URL: ${MESSAGE_SERVICE_URL:-http://message-service:7011}
-      NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://notification-service:7012}
+      AUTH_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-auth-service:${AUTH_SERVICE_PORT:-7003}
+      MESSAGE_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-message-service:${MESSAGE_SERVICE_PORT:-7011}
+      NOTIFICATION_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-notification-service:${NOTIFICATION_SERVICE_PORT:-7012}
       POWER_APP_BASE_URL: ${POWER_APP_BASE_URL:-http://host.docker.internal:5001}
       POWER_APP_API_KEY: ${POWER_APP_API_KEY:-}
     depends_on:
@@ -153,7 +162,10 @@ services:
     env_file: *env_file
     extra_hosts: *extra_hosts
     networks:
-      - default
+      default:
+        aliases:
+          - ${COMPOSE_PROJECT_NAME:-opms}-lead-manager-backend
+      office-internal:
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${LEAD_MANAGER_BACKEND_PORT:-7009}
@@ -161,10 +173,10 @@ services:
       REDIS_URL: redis://:${REDIS_PASSWORD:-changeme}@redis:6379
       COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-opms}
       CACHE_KEY_PREFIX: ${CACHE_KEY_PREFIX:-${COMPOSE_PROJECT_NAME:-opms}}
-      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:7003}
-      OPMS_BACKEND_URL: ${OPMS_BACKEND_URL:-http://opms-backend:7001}
-      MESSAGE_SERVICE_URL: ${MESSAGE_SERVICE_URL:-http://message-service:7011}
-      NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://notification-service:7012}
+      AUTH_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-auth-service:${AUTH_SERVICE_PORT:-7003}
+      OPMS_BACKEND_URL: http://${COMPOSE_PROJECT_NAME:-opms}-opms-backend:${OPMS_BACKEND_PORT:-7001}
+      MESSAGE_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-message-service:${MESSAGE_SERVICE_PORT:-7011}
+      NOTIFICATION_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-notification-service:${NOTIFICATION_SERVICE_PORT:-7012}
       INDIAMART_CRM_KEY: ${INDIAMART_CRM_KEY:-gIhfk7cDWoxdqBeFv+sb7kevHW7O1Axy}
       INDIAMART_PULL_ENABLED: ${INDIAMART_PULL_ENABLED:-true}
       INDIAMART_PULL_CRON: ${INDIAMART_PULL_CRON:-0 * * * *}
@@ -197,12 +209,15 @@ services:
     env_file: *env_file
     extra_hosts: *extra_hosts
     networks:
-      - default
+      default:
+        aliases:
+          - ${COMPOSE_PROJECT_NAME:-opms}-expense-backend
+      office-internal:
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${EXPENSE_BACKEND_PORT:-7015}
-      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:7003}
-      NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://notification-service:7012}
+      AUTH_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-auth-service:${AUTH_SERVICE_PORT:-7003}
+      NOTIFICATION_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-notification-service:${NOTIFICATION_SERVICE_PORT:-7012}
     depends_on:
       auth-service:
         condition: service_healthy
@@ -224,7 +239,10 @@ services:
     env_file: *env_file
     extra_hosts: *extra_hosts
     networks:
-      - default
+      default:
+        aliases:
+          - ${COMPOSE_PROJECT_NAME:-opms}-message-service
+      office-internal:
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${MESSAGE_SERVICE_PORT:-7011}
@@ -232,7 +250,7 @@ services:
       REDIS_URL: redis://:${REDIS_PASSWORD:-changeme}@redis:6379
       COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-opms}
       CACHE_KEY_PREFIX: ${CACHE_KEY_PREFIX:-${COMPOSE_PROJECT_NAME:-opms}}
-      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:7003}
+      AUTH_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-auth-service:${AUTH_SERVICE_PORT:-7003}
     depends_on:
       redis:
         condition: service_healthy
@@ -254,7 +272,10 @@ services:
     env_file: *env_file
     extra_hosts: *extra_hosts
     networks:
-      - default
+      default:
+        aliases:
+          - ${COMPOSE_PROJECT_NAME:-opms}-notification-service
+      office-internal:
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${NOTIFICATION_SERVICE_PORT:-7012}
@@ -282,7 +303,10 @@ services:
     env_file: *env_file
     extra_hosts: *extra_hosts
     networks:
-      - default
+      default:
+        aliases:
+          - ${COMPOSE_PROJECT_NAME:-opms}-chat-service
+      office-internal:
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${CHAT_SERVICE_PORT:-7017}
@@ -412,7 +436,10 @@ services:
     env_file: *env_file
     extra_hosts: *extra_hosts
     networks:
-      - default
+      default:
+        aliases:
+          - ${COMPOSE_PROJECT_NAME:-opms}-opms-backend
+      office-internal:
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${OPMS_BACKEND_PORT:-7001}
@@ -420,11 +447,11 @@ services:
       REDIS_URL: redis://:${REDIS_PASSWORD:-changeme}@redis:6379
       COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-opms}
       CACHE_KEY_PREFIX: ${CACHE_KEY_PREFIX:-${COMPOSE_PROJECT_NAME:-opms}}
-      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:7003}
-      PRODUCT_SERVICE_URL: ${PRODUCT_SERVICE_URL:-http://product-service:7005}
-      PARTY_SERVICE_URL: ${PARTY_SERVICE_URL:-http://party-service:7006}
-      MESSAGE_SERVICE_URL: ${MESSAGE_SERVICE_URL:-http://message-service:7011}
-      NOTIFICATION_SERVICE_URL: ${NOTIFICATION_SERVICE_URL:-http://notification-service:7012}
+      AUTH_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-auth-service:${AUTH_SERVICE_PORT:-7003}
+      PRODUCT_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-product-service:${PRODUCT_SERVICE_PORT:-7005}
+      PARTY_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-party-service:${PARTY_SERVICE_PORT:-7006}
+      MESSAGE_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-message-service:${MESSAGE_SERVICE_PORT:-7011}
+      NOTIFICATION_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-notification-service:${NOTIFICATION_SERVICE_PORT:-7012}
     depends_on:
       redis:
         condition: service_healthy
@@ -666,5 +693,8 @@ volumes:
 
 networks:
   default:
+  office-internal:
+    external: true
+    name: office-internal
 
 
