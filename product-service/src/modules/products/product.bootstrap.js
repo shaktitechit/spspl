@@ -14,7 +14,17 @@ async function bootstrapProductIndexes() {
   } catch (err) {
     // Collection does not exist yet (NamespaceNotFound = 26)
     if (err && (err.code === 26 || err.codeName === 'NamespaceNotFound')) {
-      await Product.createIndexes();
+      try {
+    await Product.createIndexes();
+  } catch (err) {
+    if (err && (err.code === 11000 || err.code === 85 || err.code === 86)) {
+      console.warn(
+        `[product-service] Warning: scoped unique index on (company_id, sku) deferred (${err.message}). Service-level validation remains active.`
+      );
+      return;
+    }
+    throw err;
+  }
       return;
     }
     throw err;
@@ -53,7 +63,17 @@ async function bootstrapProductIndexes() {
     }
   }
 
-  await Product.createIndexes();
+  try {
+    await Product.createIndexes();
+  } catch (err) {
+    if (err && (err.code === 11000 || err.code === 85 || err.code === 86)) {
+      console.warn(
+        `[product-service] Warning: scoped unique index on (company_id, sku) deferred (${err.message}). Service-level validation remains active.`
+      );
+      return;
+    }
+    throw err;
+  }
 }
 
 module.exports = {

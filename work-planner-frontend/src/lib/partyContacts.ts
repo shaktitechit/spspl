@@ -205,3 +205,59 @@ export function formatContactsSummary(contacts: PartyContact[]): string {
   if (contacts.length === 1) return label;
   return `${label} (+${contacts.length - 1} more)`;
 }
+
+function normalizeContactPhone(phone: string): string {
+  const digits = String(phone || "").replace(/\D/g, "");
+  if (!digits) return "";
+  return digits.length > 10 ? digits.slice(-10) : digits;
+}
+
+function normalizeContactName(name: string): string {
+  return String(name || "").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+export function findDuplicatePartyContacts(
+  contacts: PartyContact[],
+): Array<{ index: number; duplicateOfIndex: number; reason: string }> {
+  if (!Array.isArray(contacts) || contacts.length <= 1) return [];
+  const seen: Array<{ index: number; name: string; phone: string; email: string }> = [];
+  const duplicates: Array<{ index: number; duplicateOfIndex: number; reason: string }> = [];
+
+  for (let i = 0; i < contacts.length; i++) {
+    const c = contacts[i];
+    const name = normalizeContactName(c.name);
+    const phone = normalizeContactPhone(c.phone);
+    const email = String(c.email || "").trim().toLowerCase();
+    if (!name && !phone && !email) continue;
+
+    let dupOf = -1;
+    let reason = "";
+
+    for (const prev of seen) {
+      const namesCompatible = !name || !prev.name || name === prev.name;
+      if (phone && prev.phone && phone === prev.phone && namesCompatible) {
+        dupOf = prev.index;
+        reason = name && prev.name ? `contact "${c.name.trim()}" (${c.phone.trim()})` : `phone "${c.phone.trim()}"`;
+        break;
+      }
+      if (!phone && !prev.phone && email && prev.email && email === prev.email && namesCompatible) {
+        dupOf = prev.index;
+        reason = name && prev.name ? `contact "${c.name.trim()}" (${c.email.trim()})` : `email "${c.email.trim()}"`;
+        break;
+      }
+      if (!phone && !prev.phone && !email && !prev.email && name && prev.name && name === prev.name) {
+        dupOf = prev.index;
+        reason = `contact "${c.name.trim()}"`;
+        break;
+      }
+    }
+
+    if (dupOf !== -1) {
+      duplicates.push({ index: i, duplicateOfIndex: dupOf, reason });
+    } else {
+      seen.push({ index: i, name, phone, email });
+    }
+  }
+
+  return duplicates;
+}

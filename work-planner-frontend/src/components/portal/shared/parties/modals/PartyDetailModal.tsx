@@ -12,6 +12,7 @@ import {
   contactsEqual,
   contactsFromParty,
   emptyPartyContact,
+  findDuplicatePartyContacts,
   sanitizePartyContacts,
   type PartyContact,
 } from "@/lib/partyContacts";
@@ -421,7 +422,14 @@ export function PartyDetailModal({
       return;
     }
 
-    if (dupState && dupState.matches.length > 0) {
+    const dupContacts = findDuplicatePartyContacts(contacts);
+    if (dupContacts.length > 0) {
+      toast.error(`Duplicate contact in party: ${dupContacts[0].reason} is already listed.`);
+      setActiveTab("contacts");
+      return;
+    }
+
+    if (dupState && (dupState.hasHardBlock || dupState.hasDeletedMatch)) {
       toast.error("Duplicate party found. Update the party details to make it unique before saving.");
       return;
     }
@@ -636,7 +644,9 @@ export function PartyDetailModal({
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                 <div className="min-w-0 flex-1 space-y-1.5">
                   <div className="font-semibold">
-                    Duplicate party detected — make details unique to continue
+                    {dupState.hasHardBlock || dupState.hasDeletedMatch
+                      ? "Duplicate party detected — make details unique to continue"
+                      : "Shared contact phone detected — verify this is a different party before saving"}
                   </div>
                   <ul className="space-y-1">
                     {dupState.matches.slice(0, 3).map((m) => {
@@ -1490,7 +1500,7 @@ export function PartyDetailModal({
             <button
               type="button"
               onClick={() => void handleSave()}
-              disabled={isSaving || (isDuplicating && isFetching) || Boolean(dupState && dupState.matches.length > 0)}
+              disabled={isSaving || (isDuplicating && isFetching) || Boolean(dupState && (dupState.hasHardBlock || dupState.hasDeletedMatch))}
               className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white shadow-sm transition hover:bg-blue-700 disabled:opacity-50 dark:bg-blue-500 dark:hover:bg-blue-400"
             >
               {isSaving

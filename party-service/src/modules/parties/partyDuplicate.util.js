@@ -188,13 +188,23 @@ async function findDuplicateParties(PartyModel, candidate = {}, options = {}) {
 
     if (reasons.length === 0) continue;
 
+    // Contact mobile is not globally unique: a phone-only match is a non-blocking warning.
+    const hasHardReason = reasons.some((r) => r !== 'phone_exact');
     const isDeleted = doc.deletedAt != null;
-    let severity = 'block';
-    if (isDeleted) {
-      severity = 'deleted';
-      hasDeletedMatch = true;
+    let severity = 'warn';
+    if (hasHardReason) {
+      if (isDeleted) {
+        severity = 'deleted';
+        hasDeletedMatch = true;
+      } else {
+        severity = 'block';
+        hasHardBlock = true;
+      }
+    } else if (!isDeleted) {
+      hasWarning = true;
     } else {
-      hasHardBlock = true;
+      // Deleted party with only a shared phone number should not warn or block
+      continue;
     }
 
     matches.push({
@@ -264,6 +274,90 @@ async function assertNoDuplicateParty(PartyModel, candidate, options = {}) {
   return result;
 }
 
+/**
+ * Normalize a contact person's name for intra-party uniqueness checks.
+ * @param {string|null|undefined} name
+ * @returns {string}
+ */
+function normalizeContactName(name) {
+  if (name == null) return '';
+  return String(name).trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+/**
+ * Detect duplicate contacts within a single party (Party + Contact combination uniqueness).
+ * Two contacts in the same party conflict when they share:
+ * - the same normalized phone with the same name (or either name blank), or
+ * - the same normalized email with the same name (when phone is not provided).
+ * @param {Array<Record<string, any>>} contacts
+ * @returns {Array<{ index: number, duplicateOfIndex: number, reason: string }>}
+ */
+function findDuplicatePartyContacts(contacts = []) {
+  if (!Array.isArray(contacts) || contacts.length <= 1) return [];
+
+  const seen = [];
+  const duplicates = [];
+
+  for (let i = 0; i < contacts.length; i++) {
+    const c = contacts[i];
+    if (!c || typeof c !== 'object') continue;
+    const name = normalizeContactName(c.name);
+    const phone = normalizePhone(c.phone);
+    const email = c.email != null ? String(c.email).trim().toLowerCase() : '';
+
+    if (!name && !phone && !email) continue;
+
+    let dupOf = -1;
+    let reason = '';
+
+    for (const prev of seen) {
+      const namesCompatible = !name || !prev.name || name === prev.name;
+      if (phone && prev.phone && phone === prev.phone && namesCompatible) {
+        dupOf = prev.index;
+        reason = name && prev.name ? `contact "${c.name}" (${c.phone})` : `phone "${c.phone}"`;
+        break;
+      }
+      if (!phone && !prev.phone && email && prev.email && email === prev.email && namesCompatible) {
+        dupOf = prev.index;
+        reason = name && prev.name ? `contact "${c.name}" (${c.email})` : `email "${c.email}"`;
+        break;
+      }
+      if (!phone && !prev.phone && !email && !prev.email && name && prev.name && name === prev.name) {
+        dupOf = prev.index;
+        reason = `contact "${c.name}"`;
+        break;
+      }
+    }
+
+    if (dupOf !== -1) {
+      duplicates.push({ index: i, duplicateOfIndex: dupOf, reason });
+    } else {
+      seen.push({ index: i, name, phone, email });
+    }
+  }
+
+  return duplicates;
+}
+
+/**
+ * Enforce Party + Contact uniqueness within a single party's contacts array.
+ * @param {Array<Record<string, any>>} contacts
+ */
+function assertUniquePartyContacts(contacts = []) {
+  const dups = findDuplicatePartyContacts(contacts);
+  if (dups.length > 0) {
+    const first = dups[0];
+    throw new ApiError(
+      400,
+      `Duplicate contact in party: ${first.reason} is already listed on this party.`,
+      {
+        code: 'DUPLICATE_PARTY_CONTACT',
+        duplicates: dups,
+      }
+    );
+  }
+}
+
 module.exports = {
   normalizeGst,
   normalizePartyName,
@@ -272,4 +366,6 @@ module.exports = {
   buildDuplicateFields,
   findDuplicateParties,
   assertNoDuplicateParty,
+  findDuplicatePartyContacts,
+  assertUniquePartyContacts,
 };

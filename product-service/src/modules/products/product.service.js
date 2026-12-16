@@ -574,6 +574,35 @@ async function list(query = {}) {
   return rows.map(toPlain);
 }
 
+async function assertUniqueScopedSku(sku, companyId = null, excludeId = null) {
+  const normalized = sku != null ? String(sku).trim().toUpperCase() : '';
+  if (!normalized) return;
+
+  const filter = {
+    sku: normalized,
+    deletedAt: null,
+  };
+  if (companyId) {
+    filter.company_id = companyId;
+  } else {
+    filter.$or = [{ company_id: null }, { company_id: { $exists: false } }];
+  }
+  if (excludeId) {
+    filter._id = { $ne: excludeId };
+  }
+
+  const existing = await getModels().Product.findOne(filter)
+    .select('_id product_name sku')
+    .lean();
+  if (existing) {
+    throw new ApiError(
+      409,
+      `Product code (SKU) "${normalized}" already exists in this scope (${existing.product_name}).`,
+      { code: 'DUPLICATE_PRODUCT_CODE', existingId: String(existing._id) }
+    );
+  }
+}
+
 async function get(id) {
   const rows = await findProductsLean({ _id: id, deletedAt: null });
   const row = rows[0];
@@ -606,6 +635,7 @@ async function create(body, user) {
   if (!PRODUCT_TYPES.has(typeRaw)) throw new ApiError(400, 'Invalid product_type');
 
   const payload = {
+    ...(body.company_id ? { company_id: body.company_id } : {}),
     product_name: String(body.product_name).trim(),
     product_type: typeRaw,
     generic_name: body.generic_name != null ? String(body.generic_name).trim() : '',
@@ -655,6 +685,7 @@ async function create(body, user) {
   }
 
   await resolveProductRefs(payload, user);
+  await assertUniqueScopedSku(payload.sku, payload.company_id || null);
 
   const doc = await getModels().Product.create(payload);
   const [populatedDoc] = await findProductsLean({ _id: doc._id });
@@ -682,6 +713,11 @@ async function update(id, patch, user) {
   }
 
   await resolveProductRefs(sanitized, user, doc);
+  if (sanitized.sku !== undefined && sanitized.sku) {
+    const targetCompanyId =
+      sanitized.company_id !== undefined ? sanitized.company_id : doc.company_id;
+    await assertUniqueScopedSku(sanitized.sku, targetCompanyId || null, id);
+  }
 
   if (user) {
     sanitized.updated_by = user._id;
@@ -722,6 +758,15 @@ async function softDelete(id, user) {
 }
 
 async function restore(id, user) {
+  const existingDeleted = await getModels()
+    .Product.findOne({ _id: id, deletedAt: { $ne: null } })
+    .setOptions({ includeDeleted: true })
+    .select('_id sku company_id')
+    .lean();
+  if (!existingDeleted) throw new ApiError(404, nf);
+  if (existingDeleted.sku) {
+    await assertUniqueScopedSku(existingDeleted.sku, existingDeleted.company_id || null, id);
+  }
   const doc = await restoreSoftDeletedById(getModels().Product, id, { notFoundMessage: nf });
   const plain = toPlain(doc.toObject());
   await activityService.create({
@@ -768,6 +813,7 @@ async function bulkCreate(items, user) {
     const mfrName = item.manufacturer != null ? String(item.manufacturer).trim() : '';
 
     const payload = {
+      ...(item.company_id ? { company_id: item.company_id } : {}),
       product_name: name,
       product_type: PRODUCT_TYPES.has(typeRaw) ? typeRaw : 'individual',
       generic_name: item.generic_name != null ? String(item.generic_name).trim() : '',
@@ -805,6 +851,7 @@ async function bulkCreate(items, user) {
     }
 
     await resolveProductRefs(payload, user);
+    await assertUniqueScopedSku(payload.sku, payload.company_id || null);
 
     const doc = await Product.create(payload);
     const [populatedDoc] = await findProductsLean({ _id: doc._id });

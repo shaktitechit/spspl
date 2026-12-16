@@ -274,6 +274,17 @@ productSchema.index({
   product_categories: 1,
 });
 
+productSchema.index(
+  { company_id: 1, sku: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      deletedAt: null,
+      sku: { $type: "string", $gt: "" },
+    },
+  }
+);
+
 /* -------------------------------------------------------
  * EXPORT
  * ----------------------------------------------------- */

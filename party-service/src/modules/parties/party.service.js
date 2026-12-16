@@ -21,6 +21,7 @@ const {
   buildDuplicateFields,
   findDuplicateParties,
   assertNoDuplicateParty,
+  assertUniquePartyContacts,
   normalizeGst,
   normalizePartyName,
   extractNormalizedPhones,
@@ -514,6 +515,7 @@ async function create(body, user) {
   await applyPartyCategoryField(body);
   const gst = normalizeGst(body.gst_no);
   const contacts = sanitizeContacts(body.contacts);
+  assertUniquePartyContacts(contacts);
   const primary = primaryContactFields(contacts);
   const assignedUsers =
     body.assigned_users !== undefined ? await resolveAssignedUsers(body.assigned_users) : [];
@@ -646,6 +648,9 @@ async function update(id, patch, user) {
   const dupKeys = ['party_name', 'gst_no', 'mobile', 'contacts', 'state_id', 'city_id', 'state', 'billing_address'];
   const touchesIdentity = dupKeys.some((k) => Object.prototype.hasOwnProperty.call(sanitized, k));
   if (touchesIdentity) {
+    if (sanitized.contacts !== undefined) {
+      assertUniquePartyContacts(sanitized.contacts);
+    }
     const candidate = {
       party_name: sanitized.party_name !== undefined ? sanitized.party_name : doc.party_name,
       gst_no: sanitized.gst_no !== undefined ? sanitized.gst_no : doc.gst_no,
@@ -1075,6 +1080,10 @@ async function syncFromGoogleSheet(row) {
     payload.contacts = [mainContact];
   }
 
+  if (Array.isArray(payload.contacts) && payload.contacts.length > 0) {
+    assertUniquePartyContacts(payload.contacts);
+  }
+
   await resolvePartyGeoFields(payload);
   await applyPartyZoneField(payload);
   delete payload.zone_name;
@@ -1084,10 +1093,10 @@ async function syncFromGoogleSheet(row) {
   const persistPayload = { ...payload };
   delete persistPayload.city;
 
-  if (!doc && (persistPayload.party_name || persistPayload.mobile)) {
+  if (!doc && (persistPayload.party_name || persistPayload.gst_no)) {
     const dupCheck = await findDuplicateParties(Party, persistPayload, { includeDeleted: false });
     const match = dupCheck.matches.find((m) =>
-      m.matchReasons.some((r) => r === 'name_geo' || r === 'phone_exact' || r === 'name_exact')
+      m.matchReasons.some((r) => r === 'gst_exact' || r === 'name_geo' || r === 'name_exact')
     );
     if (match) {
       doc = await Party.findOne({ _id: match._id, deletedAt: null });
