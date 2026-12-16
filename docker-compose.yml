@@ -58,7 +58,6 @@ services:
     extra_hosts: *extra_hosts
     networks:
       - default
-      - office-internal
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${AUTH_SERVICE_PORT:-7003}
@@ -81,7 +80,6 @@ services:
     extra_hosts: *extra_hosts
     networks:
       - default
-      - office-internal
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${PRODUCT_SERVICE_PORT:-7005}
@@ -104,7 +102,6 @@ services:
     extra_hosts: *extra_hosts
     networks:
       - default
-      - office-internal
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${PARTY_SERVICE_PORT:-7006}
@@ -127,7 +124,6 @@ services:
     extra_hosts: *extra_hosts
     networks:
       - default
-      - office-internal
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${WORK_PLANNER_BACKEND_PORT:-7007}
@@ -158,7 +154,6 @@ services:
     extra_hosts: *extra_hosts
     networks:
       - default
-      - office-internal
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${LEAD_MANAGER_BACKEND_PORT:-7009}
@@ -203,7 +198,6 @@ services:
     extra_hosts: *extra_hosts
     networks:
       - default
-      - office-internal
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${EXPENSE_BACKEND_PORT:-7015}
@@ -231,7 +225,6 @@ services:
     extra_hosts: *extra_hosts
     networks:
       - default
-      - office-internal
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${MESSAGE_SERVICE_PORT:-7011}
@@ -262,7 +255,6 @@ services:
     extra_hosts: *extra_hosts
     networks:
       - default
-      - office-internal
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${NOTIFICATION_SERVICE_PORT:-7012}
@@ -291,7 +283,6 @@ services:
     extra_hosts: *extra_hosts
     networks:
       - default
-      - office-internal
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${CHAT_SERVICE_PORT:-7017}
@@ -322,7 +313,6 @@ services:
     extra_hosts: *extra_hosts
     networks:
       - default
-      - office-internal
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${SOCKET_SERVICE_PORT:-7018}
@@ -356,7 +346,6 @@ services:
       LIVEKIT_KEYS: "${LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET}"
     networks:
       - default
-      - office-internal
 
   audio-service:
     build:
@@ -370,7 +359,6 @@ services:
     extra_hosts: *extra_hosts
     networks:
       - default
-      - office-internal
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${AUDIO_SERVICE_PORT:-7019}
@@ -398,7 +386,6 @@ services:
     extra_hosts: *extra_hosts
     networks:
       - default
-      - office-internal
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${VIDEO_SERVICE_PORT:-7020}
@@ -426,7 +413,6 @@ services:
     extra_hosts: *extra_hosts
     networks:
       - default
-      - office-internal
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${OPMS_BACKEND_PORT:-7001}
@@ -481,7 +467,6 @@ services:
       - "${OPMS_FRONTEND_PORT:-7002}:3000"
     networks:
       - default
-      - office-internal
     environment:
       NEXT_PUBLIC_API_ORIGIN: ${NEXT_PUBLIC_API_ORIGIN:-http://localhost:7001}
       NEXT_PUBLIC_AUTH_SERVICE_URL: ${NEXT_PUBLIC_AUTH_SERVICE_URL:-http://localhost:7003}
@@ -515,7 +500,6 @@ services:
       - "${USER_MANAGER_FRONTEND_PORT:-7004}:3000"
     networks:
       - default
-      - office-internal
     environment:
       NEXT_PUBLIC_AUTH_SERVICE_URL: ${NEXT_PUBLIC_AUTH_SERVICE_URL:-http://localhost:7003}
       NEXT_PUBLIC_COMPANY_NAME: ${NEXT_PUBLIC_COMPANY_NAME:-}
@@ -549,7 +533,6 @@ services:
       - "${WORK_PLANNER_FRONTEND_PORT:-7008}:3000"
     networks:
       - default
-      - office-internal
     environment:
       NEXT_PUBLIC_AUTH_SERVICE_URL: ${NEXT_PUBLIC_AUTH_SERVICE_URL:-http://localhost:7003}
       NEXT_PUBLIC_WORK_PLANNER_SERVICE_URL: ${NEXT_PUBLIC_WORK_PLANNER_SERVICE_URL:-http://localhost:7007}
@@ -586,7 +569,6 @@ services:
       - "${LEAD_MANAGER_FRONTEND_PORT:-7010}:3000"
     networks:
       - default
-      - office-internal
     environment:
       NEXT_PUBLIC_AUTH_SERVICE_URL: ${NEXT_PUBLIC_AUTH_SERVICE_URL:-http://localhost:7003}
       NEXT_PUBLIC_LEAD_MANAGER_SERVICE_URL: ${NEXT_PUBLIC_LEAD_MANAGER_SERVICE_URL:-http://localhost:7009}
@@ -624,7 +606,6 @@ services:
       - "${EXPENSE_FRONTEND_PORT:-7016}:3000"
     networks:
       - default
-      - office-internal
     environment:
       NEXT_PUBLIC_AUTH_SERVICE_URL: ${NEXT_PUBLIC_AUTH_SERVICE_URL:-http://localhost:7003}
       NEXT_PUBLIC_EXPENSE_SERVICE_URL: ${NEXT_PUBLIC_EXPENSE_SERVICE_URL:-http://localhost:7015}
@@ -664,7 +645,6 @@ services:
       - "${APP_FRONTEND_PORT:-7013}:3000"
     networks:
       - default
-      - office-internal
     environment:
       NEXT_PUBLIC_AUTH_SERVICE_URL: ${NEXT_PUBLIC_AUTH_SERVICE_URL:-http://localhost:7003}
       NEXT_PUBLIC_OPMS_URL: ${NEXT_PUBLIC_OPMS_URL:-http://localhost:7002}
@@ -686,8 +666,5 @@ volumes:
 
 networks:
   default:
-  office-internal:
-    external: true
-    name: office-internal
 
 
