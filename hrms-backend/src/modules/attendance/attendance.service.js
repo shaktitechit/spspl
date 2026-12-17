@@ -1,0 +1,875 @@
+const Attendance = require('../../models/Attendance.model');
+const Employee = require('../../models/Employee.model');
+const Shift = require('../../models/Shift.model');
+const Holiday = require('../../models/Holiday.model');
+const Roster = require('../../models/Roster.model');
+const RegularisationRequest = require('../../models/RegularisationRequest.model');
+const { getOrCreateSettings } = require('./attendanceSettings.service');
+const { ApiError } = require('../../utils/ApiError');
+
+function isValidIsoDate(d) {
+  return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
+}
+
+function parseTimeToMinutes(hhmm) {
+  if (!hhmm) return null;
+  const [h, m] = String(hhmm).split(':').map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return null;
+  return h * 60 + m;
+}
+
+function computeMinutes(checkIn, checkOut) {
+  const start = parseTimeToMinutes(checkIn);
+  const end = parseTimeToMinutes(checkOut);
+  if (start === null || end === null) return 0;
+  if (end >= start) return end - start;
+  return 24 * 60 - start + end;
+}
+
+function enumerateDates(startDate, endDate, maxDays = 62) {
+  const dates = [];
+  const cur = new Date(`${startDate}T00:00:00Z`);
+  const end = new Date(`${endDate}T00:00:00Z`);
+  if (Number.isNaN(cur.getTime()) || Number.isNaN(end.getTime()) || cur > end) return dates;
+  while (cur <= end && dates.length < maxDays) {
+    dates.push(cur.toISOString().slice(0, 10));
+    cur.setUTCDate(cur.getUTCDate() + 1);
+  }
+  return dates;
+}
+
+async function resolveEffectiveShift(workspaceId, employee, date) {
+  const roster = await Roster.findOne({ workspaceId, employeeId: employee._id, date })
+    .populate('shiftId')
+    .lean();
+  if (roster) {
+    return {
+      roster,
+      shift: roster.shiftId || null,
+      dayType: roster.dayType,
+    };
+  }
+  if (employee.shiftId) {
+    const empShift =
+      typeof employee.shiftId === 'object' && employee.shiftId.startTime
+        ? employee.shiftId
+        : await Shift.findById(employee.shiftId).lean();
+    if (empShift) {
+      return { roster: null, shift: empShift, dayType: 'working' };
+    }
+  }
+  const defaultShift = await Shift.findOne({ workspaceId, isDefault: true }).lean();
+  return { roster: null, shift: defaultShift || null, dayType: 'working' };
+}
+
+function evaluateStatusAndMinutes({
+  checkIn,
+  checkOut,
+  punches,
+  breaks,
+  shift,
+  settings,
+  explicitStatus,
+  autoEvaluate,
+}) {
+  const validPunches = Array.isArray(punches)
+    ? punches.filter((p) => p && p.checkIn)
+    : checkIn
+    ? [{ checkIn, checkOut: checkOut || null }]
+    : [];
+
+  const validBreaks = Array.isArray(breaks)
+    ? breaks.filter((b) => b && b.startTime)
+    : [];
+
+  let grossMinutes = 0;
+  for (const p of validPunches) {
+    if (p.checkIn && p.checkOut) {
+      grossMinutes += computeMinutes(p.checkIn, p.checkOut);
+    }
+  }
+
+  let breakMinutes = 0;
+  for (const b of validBreaks) {
+    if (b.startTime && b.endTime) {
+      breakMinutes += computeMinutes(b.startTime, b.endTime);
+    }
+  }
+
+  const firstCheckIn = validPunches.length > 0 ? validPunches[0].checkIn : checkIn || null;
+  const lastPunchWithOut = [...validPunches].reverse().find((p) => p.checkOut);
+  const lastCheckOut = lastPunchWithOut ? lastPunchWithOut.checkOut : checkOut || null;
+
+  const deductBreaks = settings?.automationRules?.trackBreaks !== false;
+  const workMinutes = Math.max(0, grossMinutes - (deductBreaks ? breakMinutes : 0));
+
+  const fullDay = shift?.fullDayMinutes ?? 480;
+  const halfDay = shift?.halfDayMinutes ?? 240;
+  const otThreshold = settings?.automationRules?.overtimeThresholdMinutes ?? 0;
+  const rawOvertime = workMinutes > fullDay ? workMinutes - fullDay : 0;
+  const overtimeMinutes =
+    settings?.automationRules?.trackOvertime !== false && rawOvertime >= otThreshold
+      ? rawOvertime
+      : 0;
+
+  let status = explicitStatus || 'present';
+  if (autoEvaluate && firstCheckIn && shift) {
+    const inMins = parseTimeToMinutes(firstCheckIn);
+    const startMins = parseTimeToMinutes(shift.startTime);
+    const grace =
+      shift.graceMinutes ?? settings?.automationRules?.lateGraceMinutes ?? 0;
+
+    if (workMinutes > 0 && workMinutes < halfDay) {
+      status = 'absent';
+    } else if (workMinutes > 0 && workMinutes < fullDay) {
+      status = 'half_day';
+    } else if (
+      settings?.automationRules?.trackLateEntry !== false &&
+      inMins !== null &&
+      startMins !== null &&
+      inMins > startMins + grace
+    ) {
+      status = 'late';
+    } else {
+      status = 'present';
+    }
+  }
+
+  return {
+    status,
+    firstCheckIn,
+    lastCheckOut,
+    punches: validPunches,
+    breaks: validBreaks,
+    breakMinutes,
+    workMinutes,
+    overtimeMinutes,
+  };
+}
+
+// --- Shifts ---
+async function listShifts(workspaceId) {
+  return Shift.find({ workspaceId }).sort({ isDefault: -1, name: 1 }).lean();
+}
+
+async function createShift(workspaceId, payload) {
+  const name = String(payload?.name || '').trim();
+  if (!name) throw new ApiError(400, 'Shift name is required');
+  if (payload?.isDefault) {
+    await Shift.updateMany({ workspaceId }, { $set: { isDefault: false } });
+  }
+  return Shift.create({
+    workspaceId,
+    name,
+    startTime: payload?.startTime || '09:30',
+    endTime: payload?.endTime || '18:30',
+    graceMinutes: Number(payload?.graceMinutes ?? 15),
+    halfDayMinutes: Number(payload?.halfDayMinutes ?? 240),
+    fullDayMinutes: Number(payload?.fullDayMinutes ?? 480),
+    weeklyOffDays: Array.isArray(payload?.weeklyOffDays) ? payload.weeklyOffDays : [0],
+    isDefault: Boolean(payload?.isDefault),
+  });
+}
+
+async function deleteShift(workspaceId, shiftId) {
+  const deleted = await Shift.findOneAndDelete({ _id: shiftId, workspaceId });
+  if (!deleted) throw new ApiError(404, 'Shift not found');
+  return deleted;
+}
+
+// --- Holidays ---
+async function listHolidays(workspaceId, year) {
+  const filter = { workspaceId };
+  if (year) {
+    filter.date = { $regex: `^${String(year)}-` };
+  }
+  return Holiday.find(filter).sort({ date: 1 }).lean();
+}
+
+async function createHoliday(workspaceId, payload) {
+  if (!isValidIsoDate(payload?.date)) {
+    throw new ApiError(400, 'Valid date (YYYY-MM-DD) is required');
+  }
+  const name = String(payload?.name || '').trim();
+  if (!name) throw new ApiError(400, 'Holiday name is required');
+
+  return Holiday.findOneAndUpdate(
+    { workspaceId, date: payload.date },
+    { $set: { name, type: payload?.type || 'public' } },
+    { upsert: true, new: true, setDefaultsOnInsert: true }
+  );
+}
+
+async function deleteHoliday(workspaceId, holidayId) {
+  const deleted = await Holiday.findOneAndDelete({ _id: holidayId, workspaceId });
+  if (!deleted) throw new ApiError(404, 'Holiday not found');
+  return deleted;
+}
+
+// --- Roster Management ---
+async function getRosterGrid(workspaceId, { startDate, endDate, department } = {}) {
+  if (!isValidIsoDate(startDate) || !isValidIsoDate(endDate)) {
+    throw new ApiError(400, 'Valid startDate and endDate (YYYY-MM-DD) are required');
+  }
+  const dates = enumerateDates(startDate, endDate, 31);
+  if (dates.length === 0) throw new ApiError(400, 'Invalid date range');
+
+  const empFilter = { workspaceId, status: { $in: ['active', 'on_leave'] } };
+  if (department && department !== 'all') {
+    empFilter.department = new RegExp(`^${String(department).trim()}$`, 'i');
+  }
+
+  const [employees, rosterEntries, holidays] = await Promise.all([
+    Employee.find(empFilter)
+      .populate('shiftId', 'name startTime endTime')
+      .sort({ employeeCode: 1 })
+      .lean(),
+    Roster.find({ workspaceId, date: { $gte: startDate, $lte: endDate } })
+      .populate('shiftId', 'name startTime endTime')
+      .lean(),
+    Holiday.find({ workspaceId, date: { $gte: startDate, $lte: endDate } }).lean(),
+  ]);
+
+  const rosterByEmp = new Map();
+  for (const entry of rosterEntries) {
+    const key = String(entry.employeeId);
+    if (!rosterByEmp.has(key)) rosterByEmp.set(key, {});
+    rosterByEmp.get(key)[entry.date] = entry;
+  }
+
+  const rows = employees.map((emp) => ({
+    employee: emp,
+    days: rosterByEmp.get(String(emp._id)) || {},
+  }));
+
+  return { startDate, endDate, dates, holidays, rows };
+}
+
+async function assignRosterCell(workspaceId, payload, user) {
+  const { employeeId, date, shiftId, dayType, notes } = payload || {};
+  if (!employeeId) throw new ApiError(400, 'employeeId is required');
+  if (!isValidIsoDate(date)) throw new ApiError(400, 'Valid date (YYYY-MM-DD) is required');
+
+  const resolvedDayType = dayType || (shiftId ? 'working' : 'week_off');
+  return Roster.findOneAndUpdate(
+    { workspaceId, employeeId, date },
+    {
+      $set: {
+        shiftId: resolvedDayType === 'working' ? shiftId || null : null,
+        dayType: resolvedDayType,
+        notes: String(notes || '').trim(),
+        assignedBy: {
+          userId: String(user?._id || user?.id || ''),
+          name: user?.name || '',
+        },
+      },
+    },
+    { upsert: true, new: true, setDefaultsOnInsert: true }
+  )
+    .populate('shiftId', 'name startTime endTime')
+    .lean();
+}
+
+async function bulkAssignRoster(workspaceId, payload, user) {
+  const {
+    employeeIds,
+    department,
+    startDate,
+    endDate,
+    shiftId,
+    weeklyOffDays = [0],
+  } = payload || {};
+
+  if (!isValidIsoDate(startDate) || !isValidIsoDate(endDate)) {
+    throw new ApiError(400, 'Valid startDate and endDate (YYYY-MM-DD) are required');
+  }
+  const dates = enumerateDates(startDate, endDate, 62);
+  if (dates.length === 0) throw new ApiError(400, 'Invalid date range');
+
+  let targetEmpIds = Array.isArray(employeeIds) ? employeeIds.filter(Boolean) : [];
+  if (targetEmpIds.length === 0) {
+    const empFilter = { workspaceId, status: { $in: ['active', 'on_leave'] } };
+    if (department && department !== 'all') {
+      empFilter.department = new RegExp(`^${String(department).trim()}$`, 'i');
+    }
+    const emps = await Employee.find(empFilter).select('_id').lean();
+    targetEmpIds = emps.map((e) => e._id);
+  }
+
+  if (targetEmpIds.length === 0) {
+    throw new ApiError(400, 'No matching employees found for roster assignment');
+  }
+
+  const offSet = new Set(
+    (Array.isArray(weeklyOffDays) ? weeklyOffDays : [0]).map((d) => Number(d))
+  );
+  const holidays = await Holiday.find({
+    workspaceId,
+    date: { $gte: startDate, $lte: endDate },
+  })
+    .select('date')
+    .lean();
+  const holidaySet = new Set(holidays.map((h) => h.date));
+
+  const assignedBy = {
+    userId: String(user?._id || user?.id || ''),
+    name: user?.name || '',
+  };
+
+  const ops = [];
+  for (const empId of targetEmpIds) {
+    for (const d of dates) {
+      const dow = new Date(`${d}T00:00:00Z`).getUTCDay();
+      let dayType = 'working';
+      if (holidaySet.has(d)) dayType = 'holiday';
+      else if (offSet.has(dow)) dayType = 'week_off';
+
+      ops.push({
+        updateOne: {
+          filter: { workspaceId, employeeId: empId, date: d },
+          update: {
+            $set: {
+              shiftId: dayType === 'working' ? shiftId || null : null,
+              dayType,
+              assignedBy,
+            },
+          },
+          upsert: true,
+        },
+      });
+    }
+  }
+
+  const result = ops.length > 0 ? await Roster.bulkWrite(ops) : { upsertedCount: 0, modifiedCount: 0 };
+  return {
+    employeesCount: targetEmpIds.length,
+    daysCount: dates.length,
+    upsertedCount: result.upsertedCount || 0,
+    modifiedCount: result.modifiedCount || 0,
+  };
+}
+
+async function copyRosterWeek(workspaceId, payload, user) {
+  const { sourceStartDate, targetStartDate } = payload || {};
+  if (!isValidIsoDate(sourceStartDate) || !isValidIsoDate(targetStartDate)) {
+    throw new ApiError(400, 'Valid sourceStartDate and targetStartDate (YYYY-MM-DD) are required');
+  }
+
+  const srcStart = new Date(`${sourceStartDate}T00:00:00Z`);
+  const srcEndObj = new Date(srcStart);
+  srcEndObj.setUTCDate(srcEndObj.getUTCDate() + 6);
+  const srcEnd = srcEndObj.toISOString().slice(0, 10);
+
+  const sourceEntries = await Roster.find({
+    workspaceId,
+    date: { $gte: sourceStartDate, $lte: srcEnd },
+  }).lean();
+
+  if (sourceEntries.length === 0) {
+    throw new ApiError(404, 'No roster entries found in the source week');
+  }
+
+  const tgtStart = new Date(`${targetStartDate}T00:00:00Z`);
+  const assignedBy = {
+    userId: String(user?._id || user?.id || ''),
+    name: user?.name || '',
+  };
+
+  const ops = sourceEntries.map((entry) => {
+    const entryDate = new Date(`${entry.date}T00:00:00Z`);
+    const offsetDays = Math.round((entryDate - srcStart) / 86400000);
+    const targetDateObj = new Date(tgtStart);
+    targetDateObj.setUTCDate(targetDateObj.getUTCDate() + offsetDays);
+    const targetDate = targetDateObj.toISOString().slice(0, 10);
+
+    return {
+      updateOne: {
+        filter: { workspaceId, employeeId: entry.employeeId, date: targetDate },
+        update: {
+          $set: {
+            shiftId: entry.shiftId || null,
+            dayType: entry.dayType,
+            notes: entry.notes || '',
+            assignedBy,
+          },
+        },
+        upsert: true,
+      },
+    };
+  });
+
+  await Roster.bulkWrite(ops);
+  return { copiedEntries: ops.length, targetStartDate };
+}
+
+// --- Daily Register & 9-Metric Summary ---
+async function getDailyAttendance(workspaceId, date, { department } = {}) {
+  const targetDate = isValidIsoDate(date) ? date : new Date().toISOString().slice(0, 10);
+
+  const empFilter = { workspaceId, status: { $in: ['active', 'on_leave'] } };
+  if (department && department !== 'all') {
+    empFilter.department = new RegExp(`^${String(department).trim()}$`, 'i');
+  }
+
+  const [
+    employees,
+    records,
+    holiday,
+    rosters,
+    defaultShift,
+    otherPendingAtt,
+    otherPendingReg,
+  ] = await Promise.all([
+    Employee.find(empFilter)
+      .populate('departmentId', 'name code')
+      .populate('shiftId', 'name startTime endTime graceMinutes halfDayMinutes fullDayMinutes')
+      .sort({ employeeCode: 1 })
+      .lean(),
+    Attendance.find({ workspaceId, date: targetDate }).lean(),
+    Holiday.findOne({ workspaceId, date: targetDate }).lean(),
+    Roster.find({ workspaceId, date: targetDate })
+      .populate('shiftId', 'name startTime endTime graceMinutes halfDayMinutes fullDayMinutes')
+      .lean(),
+    Shift.findOne({ workspaceId, isDefault: true }).lean(),
+    Attendance.countDocuments({ workspaceId, date: { $ne: targetDate }, approvalStatus: 'pending' }),
+    RegularisationRequest.countDocuments({ workspaceId, status: 'pending' }),
+  ]);
+
+  const recordMap = new Map(records.map((r) => [String(r.employeeId), r]));
+  const rosterMap = new Map(rosters.map((r) => [String(r.employeeId), r]));
+
+  const summary = {
+    totalStaff: employees.length,
+    present: 0,
+    absent: 0,
+    halfDay: 0,
+    overtimeMinutes: 0,
+    fineMinutes: 0,
+    leave: 0,
+    punchedIn: 0,
+    punchedOut: 0,
+    pendingApprovals: 0,
+    otherDatesPendingCount: otherPendingAtt + otherPendingReg,
+  };
+
+  const rows = employees.map((emp) => {
+    const rec = recordMap.get(String(emp._id)) || null;
+    const roster = rosterMap.get(String(emp._id)) || null;
+    const effectiveShift =
+      roster?.dayType === 'week_off' || roster?.dayType === 'holiday'
+        ? null
+        : roster?.shiftId || emp.shiftId || defaultShift || null;
+
+    if (rec) {
+      if (rec.status === 'present' || rec.status === 'late') summary.present += 1;
+      else if (rec.status === 'absent') summary.absent += 1;
+      else if (rec.status === 'half_day') summary.halfDay += 1;
+      else if (rec.status === 'on_leave') summary.leave += 1;
+
+      summary.overtimeMinutes += rec.overtimeMinutes || 0;
+      summary.fineMinutes += rec.fineMinutes || 0;
+      if (rec.checkIn) summary.punchedIn += 1;
+      if (rec.checkOut) summary.punchedOut += 1;
+      if (rec.approvalStatus === 'pending') summary.pendingApprovals += 1;
+    }
+
+    return {
+      employee: emp,
+      attendance: rec,
+      roster: roster
+        ? { dayType: roster.dayType, shift: roster.shiftId || null }
+        : { dayType: holiday ? 'holiday' : 'working', shift: effectiveShift },
+      effectiveShift,
+    };
+  });
+
+  return {
+    date: targetDate,
+    holiday,
+    summary,
+    rows,
+  };
+}
+
+async function markAttendance(workspaceId, payload, user) {
+  const {
+    employeeId,
+    date,
+    status,
+    checkIn,
+    checkOut,
+    punches,
+    breaks,
+    remarks,
+    source,
+    autoEvaluate,
+    fineMinutes,
+    fineAmount,
+    fineReason,
+    overtimeMinutes,
+    overtimeAmount,
+    onDuty,
+    dailyWorkEntry,
+    approvalStatus,
+    actionLabel,
+  } = payload || {};
+
+  if (!employeeId) throw new ApiError(400, 'employeeId is required');
+  if (!isValidIsoDate(date)) throw new ApiError(400, 'Valid date (YYYY-MM-DD) is required');
+
+  const [emp, settings, existing] = await Promise.all([
+    Employee.findOne({ _id: employeeId, workspaceId }).populate('shiftId').lean(),
+    getOrCreateSettings(workspaceId),
+    Attendance.findOne({ workspaceId, employeeId, date }).lean(),
+  ]);
+  if (!emp) throw new ApiError(404, 'Employee not found in this workspace');
+
+  const { shift } = await resolveEffectiveShift(workspaceId, emp, date);
+  const resolvedCheckIn = checkIn !== undefined ? checkIn : existing?.checkIn || null;
+  const resolvedCheckOut = checkOut !== undefined ? checkOut : existing?.checkOut || null;
+  const resolvedPunches =
+    punches !== undefined
+      ? punches
+      : checkIn !== undefined || checkOut !== undefined
+      ? resolvedCheckIn
+        ? [{ checkIn: resolvedCheckIn, checkOut: resolvedCheckOut }]
+        : []
+      : existing?.punches || [];
+  const resolvedBreaks = breaks !== undefined ? breaks : existing?.breaks || [];
+
+  const evaluated = evaluateStatusAndMinutes({
+    checkIn: resolvedCheckIn,
+    checkOut: resolvedCheckOut,
+    punches: resolvedPunches,
+    breaks: resolvedBreaks,
+    shift,
+    settings,
+    explicitStatus: status || existing?.status,
+    autoEvaluate: Boolean(autoEvaluate),
+  });
+
+  const updateFields = {
+    status: evaluated.status,
+    checkIn: evaluated.firstCheckIn,
+    checkOut: evaluated.lastCheckOut,
+    punches: evaluated.punches,
+    breaks: evaluated.breaks,
+    breakMinutes: evaluated.breakMinutes,
+    workMinutes:
+      payload.workMinutes !== undefined ? Number(payload.workMinutes) : evaluated.workMinutes,
+    overtimeMinutes:
+      overtimeMinutes !== undefined
+        ? Number(overtimeMinutes)
+        : existing?.overtimeMinutes ?? evaluated.overtimeMinutes,
+    source: source || existing?.source || 'manual',
+    markedBy: {
+      userId: String(user?._id || user?.id || ''),
+      name: user?.name || '',
+    },
+  };
+
+  if (remarks !== undefined) updateFields.remarks = String(remarks).trim();
+  if (fineMinutes !== undefined) updateFields.fineMinutes = Number(fineMinutes);
+  if (fineAmount !== undefined) updateFields.fineAmount = Number(fineAmount);
+  if (fineReason !== undefined) updateFields.fineReason = String(fineReason).trim();
+  if (overtimeAmount !== undefined) updateFields.overtimeAmount = Number(overtimeAmount);
+  if (onDuty !== undefined) updateFields.onDuty = Boolean(onDuty);
+  if (dailyWorkEntry !== undefined) updateFields.dailyWorkEntry = String(dailyWorkEntry).trim();
+  if (approvalStatus !== undefined) updateFields.approvalStatus = approvalStatus;
+
+  const logEntry = {
+    action: actionLabel || `Marked ${updateFields.status}`,
+    byUserId: String(user?._id || user?.id || ''),
+    byName: user?.name || '',
+    at: new Date(),
+    note: remarks || fineReason || dailyWorkEntry || '',
+  };
+
+  return Attendance.findOneAndUpdate(
+    { workspaceId, employeeId, date },
+    {
+      $set: updateFields,
+      $push: { logs: logEntry },
+    },
+    { upsert: true, new: true, setDefaultsOnInsert: true }
+  );
+}
+
+async function bulkMarkAttendance(workspaceId, payload, user) {
+  const { date, entries } = payload || {};
+  if (!isValidIsoDate(date)) throw new ApiError(400, 'Valid date (YYYY-MM-DD) is required');
+  if (!Array.isArray(entries) || entries.length === 0) {
+    throw new ApiError(400, 'entries array is required');
+  }
+
+  const markedBy = {
+    userId: String(user?._id || user?.id || ''),
+    name: user?.name || '',
+  };
+
+  const ops = entries.map((entry) => {
+    const workMinutes =
+      entry.workMinutes !== undefined
+        ? Number(entry.workMinutes)
+        : computeMinutes(entry.checkIn, entry.checkOut);
+    return {
+      updateOne: {
+        filter: { workspaceId, employeeId: entry.employeeId, date },
+        update: {
+          $set: {
+            status: entry.status || 'present',
+            checkIn: entry.checkIn || null,
+            checkOut: entry.checkOut || null,
+            workMinutes,
+            remarks: String(entry.remarks || '').trim(),
+            source: entry.source || 'manual',
+            markedBy,
+          },
+          $push: {
+            logs: {
+              action: `Bulk marked ${entry.status || 'present'}`,
+              byUserId: markedBy.userId,
+              byName: markedBy.name,
+              at: new Date(),
+              note: entry.remarks || '',
+            },
+          },
+        },
+        upsert: true,
+      },
+    };
+  });
+
+  const result = await Attendance.bulkWrite(ops);
+  return {
+    date,
+    matchedCount: result.matchedCount,
+    modifiedCount: result.modifiedCount,
+    upsertedCount: result.upsertedCount,
+  };
+}
+
+// --- Approvals & Regularisation ---
+async function getPendingApprovals(workspaceId) {
+  const [attendancePending, regularisationPending] = await Promise.all([
+    Attendance.find({ workspaceId, approvalStatus: 'pending' })
+      .populate('employeeId', 'employeeCode firstName lastName department')
+      .sort({ date: -1 })
+      .lean(),
+    RegularisationRequest.find({ workspaceId, status: 'pending' })
+      .populate('employeeId', 'employeeCode firstName lastName department')
+      .sort({ date: -1 })
+      .lean(),
+  ]);
+
+  return { attendancePending, regularisationPending };
+}
+
+async function updateAttendanceApproval(workspaceId, attendanceId, approvalStatus, user) {
+  if (!['approved', 'rejected'].includes(approvalStatus)) {
+    throw new ApiError(400, 'approvalStatus must be approved or rejected');
+  }
+  const rec = await Attendance.findOneAndUpdate(
+    { _id: attendanceId, workspaceId },
+    {
+      $set: { approvalStatus },
+      $push: {
+        logs: {
+          action: `Approval ${approvalStatus}`,
+          byUserId: String(user?._id || user?.id || ''),
+          byName: user?.name || '',
+          at: new Date(),
+          note: '',
+        },
+      },
+    },
+    { new: true }
+  );
+  if (!rec) throw new ApiError(404, 'Attendance record not found');
+  return rec;
+}
+
+async function listRegularisationRequests(workspaceId, query = {}) {
+  const filter = { workspaceId };
+  if (query.status && query.status !== 'all') filter.status = query.status;
+  return RegularisationRequest.find(filter)
+    .populate('employeeId', 'employeeCode firstName lastName department')
+    .sort({ createdAt: -1 })
+    .lean();
+}
+
+async function createRegularisationRequest(workspaceId, payload) {
+  const { employeeId, date, requestedCheckIn, requestedCheckOut, requestedStatus, reason } =
+    payload || {};
+  if (!employeeId || !isValidIsoDate(date)) {
+    throw new ApiError(400, 'employeeId and valid date (YYYY-MM-DD) are required');
+  }
+  const created = await RegularisationRequest.create({
+    workspaceId,
+    employeeId,
+    date,
+    requestedCheckIn: requestedCheckIn || null,
+    requestedCheckOut: requestedCheckOut || null,
+    requestedStatus: requestedStatus || 'present',
+    reason: String(reason || '').trim(),
+  });
+  return RegularisationRequest.findById(created._id)
+    .populate('employeeId', 'employeeCode firstName lastName department')
+    .lean();
+}
+
+async function updateRegularisationStatus(workspaceId, requestId, payload, user) {
+  const { status, comment } = payload || {};
+  if (!['approved', 'rejected'].includes(status)) {
+    throw new ApiError(400, 'Status must be approved or rejected');
+  }
+  const doc = await RegularisationRequest.findOne({ _id: requestId, workspaceId });
+  if (!doc) throw new ApiError(404, 'Regularisation request not found');
+
+  doc.status = status;
+  doc.reviewedBy = {
+    userId: String(user?._id || user?.id || ''),
+    name: user?.name || '',
+    reviewedAt: new Date(),
+    comment: String(comment || '').trim(),
+  };
+  await doc.save();
+
+  if (status === 'approved') {
+    await markAttendance(
+      workspaceId,
+      {
+        employeeId: doc.employeeId,
+        date: doc.date,
+        status: doc.requestedStatus,
+        checkIn: doc.requestedCheckIn,
+        checkOut: doc.requestedCheckOut,
+        remarks: doc.reason || 'Regularised',
+        approvalStatus: 'approved',
+        actionLabel: 'Regularisation Approved',
+      },
+      user
+    );
+  }
+
+  return RegularisationRequest.findById(doc._id)
+    .populate('employeeId', 'employeeCode firstName lastName department')
+    .lean();
+}
+
+// --- CSV Daily Report ---
+async function exportDailyCsv(workspaceId, date, { department } = {}) {
+  const data = await getDailyAttendance(workspaceId, date, { department });
+  const header = [
+    'Employee Code',
+    'Name',
+    'Department',
+    'Date',
+    'Status',
+    'Check In',
+    'Check Out',
+    'Punches',
+    'Break Minutes',
+    'Work Minutes',
+    'Overtime Minutes',
+    'Fine Minutes',
+    'Fine Amount',
+    'Remarks',
+  ].join(',');
+
+  const lines = data.rows.map(({ employee, attendance }) => {
+    const name = `${employee.firstName || ''} ${employee.lastName || ''}`.trim().replace(/"/g, '""');
+    const dept = (employee.department || '').replace(/"/g, '""');
+    const remarks = (attendance?.remarks || '').replace(/"/g, '""');
+    return [
+      employee.employeeCode,
+      `"${name}"`,
+      `"${dept}"`,
+      data.date,
+      attendance?.status || 'not_marked',
+      attendance?.checkIn || '',
+      attendance?.checkOut || '',
+      attendance?.punches?.length || (attendance?.checkIn ? 1 : 0),
+      attendance?.breakMinutes || 0,
+      attendance?.workMinutes || 0,
+      attendance?.overtimeMinutes || 0,
+      attendance?.fineMinutes || 0,
+      attendance?.fineAmount || 0,
+      `"${remarks}"`,
+    ].join(',');
+  });
+
+  return {
+    filename: `attendance-${data.date}.csv`,
+    csv: [header, ...lines].join('\n'),
+  };
+}
+
+async function getMonthlySummary(workspaceId, month, year) {
+  const m = Number(month);
+  const y = Number(year);
+  if (!m || m < 1 || m > 12 || !y) {
+    throw new ApiError(400, 'Valid month (1-12) and year are required');
+  }
+  const prefix = `${y}-${String(m).padStart(2, '0')}-`;
+
+  const [employees, records, holidays] = await Promise.all([
+    Employee.find({ workspaceId, status: { $in: ['active', 'on_leave'] } })
+      .populate('departmentId', 'name code')
+      .sort({ employeeCode: 1 })
+      .lean(),
+    Attendance.find({ workspaceId, date: { $regex: `^${prefix}` } }).lean(),
+    Holiday.find({ workspaceId, date: { $regex: `^${prefix}` } }).lean(),
+  ]);
+
+  const byEmp = new Map();
+  for (const r of records) {
+    const key = String(r.employeeId);
+    if (!byEmp.has(key)) byEmp.set(key, []);
+    byEmp.get(key).push(r);
+  }
+
+  const summary = employees.map((emp) => {
+    const empRecords = byEmp.get(String(emp._id)) || [];
+    const counts = {
+      present: 0,
+      late: 0,
+      half_day: 0,
+      absent: 0,
+      on_leave: 0,
+      holiday: 0,
+      weekend: 0,
+    };
+    const days = {};
+    for (const rec of empRecords) {
+      if (counts[rec.status] !== undefined) counts[rec.status] += 1;
+      days[rec.date] = rec.status;
+    }
+    return { employee: emp, counts, days };
+  });
+
+  return { month: m, year: y, holidays, summary };
+}
+
+module.exports = {
+  listShifts,
+  createShift,
+  deleteShift,
+  listHolidays,
+  createHoliday,
+  deleteHoliday,
+  getRosterGrid,
+  assignRosterCell,
+  bulkAssignRoster,
+  copyRosterWeek,
+  getDailyAttendance,
+  markAttendance,
+  bulkMarkAttendance,
+  getPendingApprovals,
+  updateAttendanceApproval,
+  listRegularisationRequests,
+  createRegularisationRequest,
+  updateRegularisationStatus,
+  exportDailyCsv,
+  getMonthlySummary,
+};

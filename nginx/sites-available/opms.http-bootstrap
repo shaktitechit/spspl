@@ -80,6 +80,14 @@ upstream expense_frontend {
     server 127.0.0.1:7016;
     keepalive 16;
 }
+upstream hrms_backend {
+    server 127.0.0.1:7021;
+    keepalive 32;
+}
+upstream hrms_frontend {
+    server 127.0.0.1:7022;
+    keepalive 16;
+}
 
 server {
     listen 80;
@@ -138,6 +146,16 @@ server {
     location / {
         include /etc/nginx/snippets/proxy-upgrade.conf;
         proxy_pass http://expense_frontend;
+    }
+}
+
+server {
+    listen 80;
+    server_name hrms.spspl.com;
+    location ^~ /.well-known/acme-challenge/ { root /var/www/html; }
+    location / {
+        include /etc/nginx/snippets/proxy-upgrade.conf;
+        proxy_pass http://hrms_frontend;
     }
 }
 
@@ -249,5 +267,19 @@ server {
     location / {
         include /etc/nginx/snippets/proxy-params.conf;
         proxy_pass http://expense_backend;
+    }
+}
+
+server {
+    listen 80;
+    server_name api-hrms.spspl.com;
+    location ^~ /.well-known/acme-challenge/ { root /var/www/html; }
+    location ~ ^/api/notifications/stream {
+        include /etc/nginx/snippets/proxy-sse.conf;
+        proxy_pass http://hrms_backend;
+    }
+    location / {
+        include /etc/nginx/snippets/proxy-params.conf;
+        proxy_pass http://hrms_backend;
     }
 }

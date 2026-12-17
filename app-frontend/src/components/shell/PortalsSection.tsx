@@ -13,6 +13,7 @@ import {
   TrendingUp,
   Truck,
   UserCheck,
+  Users,
   Wallet,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -20,6 +21,7 @@ import { useAuthProfile } from "@/hooks/useAuthProfile";
 import {
   LEAD_MANAGER_FRONTEND_URL,
   EXPENSE_FRONTEND_URL,
+  HRMS_FRONTEND_URL,
   OPMS_FRONTEND_URL,
   USER_MANAGER_FRONTEND_URL,
   WORK_PLANNER_FRONTEND_URL,
@@ -169,6 +171,14 @@ function resolvePortalDetails(
     storageKey = "shakti.expense.session";
     icon = Receipt;
     iconBg = "bg-emerald-600 text-white";
+  } else if (norm === "hrms" || norm === "hrms_portal") {
+    name = name || "HRMS Portal";
+    subtitle = "Micro-frontend";
+    description = "Human resources, employees, attendance, and payroll management.";
+    getUrl = () => HRMS_FRONTEND_URL;
+    storageKey = "shakti.hrms.session";
+    icon = Users;
+    iconBg = "bg-violet-600 text-white";
   } else {
     if (!name) {
       name = `${norm

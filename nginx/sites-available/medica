@@ -83,6 +83,14 @@ upstream medica_expense_frontend {
     server 127.0.0.1:5016;
     keepalive 16;
 }
+upstream medica_hrms_backend {
+    server 127.0.0.1:5021;
+    keepalive 32;
+}
+upstream medica_hrms_frontend {
+    server 127.0.0.1:5022;
+    keepalive 16;
+}
 
 # -----------------------------------------------------------------------------
 # HTTP → HTTPS (+ ACME challenge)
@@ -96,13 +104,15 @@ server {
         plans.medicaent.in
         leads.medicaent.in
         expense.medicaent.in
+        hrms.medicaent.in
         api.medicaent.in
         auth.medicaent.in
         api-products.medicaent.in
         api-parties.medicaent.in
         api-plans.medicaent.in
         api-leads.medicaent.in
-        api-expense.medicaent.in;
+        api-expense.medicaent.in
+        api-hrms.medicaent.in;
 
     location ^~ /.well-known/acme-challenge/ {
         root /var/www/html;
@@ -189,6 +199,18 @@ server {
     location / {
         include /etc/nginx/snippets/proxy-upgrade.conf;
         proxy_pass http://medica_expense_frontend;
+    }
+}
+
+server {
+    listen 443 ssl;
+    server_name hrms.medicaent.in;
+    include /etc/nginx/snippets/medica-ssl.conf;
+    client_max_body_size 50m;
+
+    location / {
+        include /etc/nginx/snippets/proxy-upgrade.conf;
+        proxy_pass http://medica_hrms_frontend;
     }
 }
 
@@ -305,6 +327,24 @@ server {
     location / {
         include /etc/nginx/snippets/proxy-params.conf;
         proxy_pass http://medica_expense_backend;
+        proxy_read_timeout 120s;
+    }
+}
+
+server {
+    listen 443 ssl;
+    server_name api-hrms.medicaent.in;
+    include /etc/nginx/snippets/medica-ssl.conf;
+    client_max_body_size 50m;
+
+    location ~ ^/api/notifications/stream {
+        include /etc/nginx/snippets/proxy-sse.conf;
+        proxy_pass http://medica_hrms_backend;
+    }
+
+    location / {
+        include /etc/nginx/snippets/proxy-params.conf;
+        proxy_pass http://medica_hrms_backend;
         proxy_read_timeout 120s;
     }
 }

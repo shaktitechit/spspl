@@ -29,6 +29,10 @@ export const EXPENSE_FRONTEND_URL = (
   process.env.NEXT_PUBLIC_EXPENSE_URL || "http://localhost:7016/dashboard"
 ).replace(/\/+$/, "");
 
+export const HRMS_FRONTEND_URL = (
+  process.env.NEXT_PUBLIC_HRMS_URL || "http://localhost:7022/dashboard"
+).replace(/\/+$/, "");
+
 export function resolvePublicAssetUrl(path: string): string {
   if (!path) return "";
   if (/^https?:\/\//i.test(path)) return path;

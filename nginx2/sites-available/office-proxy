@@ -17,6 +17,7 @@ server {
         plans.spspl.com
         leads.spspl.com
         expense.spspl.com
+        hrms.spspl.com
         api-opms.spspl.com
         auth.spspl.com
         api-products.spspl.com
@@ -24,6 +25,7 @@ server {
         api-plans.spspl.com
         api-leads.spspl.com
         api-expense.spspl.com
+        api-hrms.spspl.com
         api-message.spspl.com
         api-notification.spspl.com
         # Medica Hostnames
@@ -33,13 +35,15 @@ server {
         plans.medicaent.in
         leads.medicaent.in
         expense.medicaent.in
+        hrms.medicaent.in
         api.medicaent.in
         auth.medicaent.in
         api-products.medicaent.in
         api-parties.medicaent.in
         api-plans.medicaent.in
         api-leads.medicaent.in
-        api-expense.medicaent.in;
+        api-expense.medicaent.in
+        api-hrms.medicaent.in;
 
     client_max_body_size 100m;
 
@@ -94,6 +98,7 @@ server {
         plans.spspl.com
         leads.spspl.com
         expense.spspl.com
+        hrms.spspl.com
         api-opms.spspl.com
         auth.spspl.com
         api-products.spspl.com
@@ -101,6 +106,7 @@ server {
         api-plans.spspl.com
         api-leads.spspl.com
         api-expense.spspl.com
+        api-hrms.spspl.com
         api-message.spspl.com
         api-notification.spspl.com;
 
@@ -146,13 +152,15 @@ server {
         plans.medicaent.in
         leads.medicaent.in
         expense.medicaent.in
+        hrms.medicaent.in
         api.medicaent.in
         auth.medicaent.in
         api-products.medicaent.in
         api-parties.medicaent.in
         api-plans.medicaent.in
         api-leads.medicaent.in
-        api-expense.medicaent.in;
+        api-expense.medicaent.in
+        api-hrms.medicaent.in;
 
     ssl_certificate /etc/letsencrypt/live/opms.medicaent.in/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/opms.medicaent.in/privkey.pem;
