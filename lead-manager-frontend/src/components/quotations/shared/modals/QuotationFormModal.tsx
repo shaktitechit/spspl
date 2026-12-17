@@ -108,6 +108,7 @@ import {
   QUICK_ADD_GST_VALUE,
 } from "../../useGstRateOptions";
 import { QuickAddGstRateModal } from "./QuickAddGstRateModal";
+import { CreateLeadFormModal } from "@/components/leads/shared/modals/CreateLeadFormModal";
 import { isAdmin, isManager } from "@/utils/authStorage";
 
 type Props = {
@@ -855,6 +856,7 @@ export function QuotationFormModal({
   open,
   onClose,
   onSuccess,
+  portalHome = "/dashboard",
 }: Props) {
   const resolvedQuotationId = quotationId || quotation?._id || (quotation as any)?.id || "";
   const {
@@ -1028,17 +1030,23 @@ export function QuotationFormModal({
   const [previewingCatalogDoc, setPreviewingCatalogDoc] = useState<CatalogDocumentRecord | null>(null);
   const [showCatalogsSection, setShowCatalogsSection] = useState(true);
 
-  const { data: leadsData } = useListLeadsQuery({ limit: 200 }, { skip: !open });
+  const [createLeadModalOpen, setCreateLeadModalOpen] = useState(false);
+  const [createdLeadCache, setCreatedLeadCache] = useState<LeadRecord | null>(null);
+
+  const { data: leadsData, refetch: refetchLeadsList } = useListLeadsQuery({ limit: 200 }, { skip: !open });
   const leadsList = useMemo(() => {
-    if (Array.isArray(leadsData)) return leadsData;
-    if (leadsData && typeof leadsData === "object" && "items" in leadsData) {
-      return (leadsData as { items: LeadRecord[] }).items || [];
-    }
-    if (leadsData && typeof leadsData === "object" && "leads" in leadsData) {
-      return (leadsData as { leads: LeadRecord[] }).leads || [];
-    }
-    return [];
-  }, [leadsData]);
+    const raw = Array.isArray(leadsData)
+      ? leadsData
+      : leadsData && typeof leadsData === "object" && "items" in leadsData
+        ? (leadsData as { items: LeadRecord[] }).items || []
+        : leadsData && typeof leadsData === "object" && "leads" in leadsData
+          ? (leadsData as { leads: LeadRecord[] }).leads || []
+          : [];
+    const extras = [lead, createdLeadCache].filter((x): x is LeadRecord => Boolean(x?._id));
+    if (extras.length === 0) return raw;
+    const seen = new Set(raw.map((l) => String(l._id)));
+    return [...extras.filter((e) => !seen.has(String(e._id))), ...raw];
+  }, [leadsData, lead, createdLeadCache]);
 
   const { data: productsMasterData, refetch: refetchProductsMaster } = useListProductsQuery(
     { paginate: "false", sales_only: "true" },
@@ -1214,30 +1222,8 @@ export function QuotationFormModal({
   });
   const resolvedLead = freshParentLead || lead || null;
 
-  const handleLeadSelect = (lId: string) => {
-    setSelectedLeadId(lId);
-    if (!lId) {
-      setSelectedPartyId("");
-      setSelectedDepartments([]);
-      setCustomerName("");
-      setKindAttn("");
-      setPhone("");
-      setCell("");
-      setEmail("");
-      setAddressLine("");
-      setCountry("India");
-      setCountryId("");
-      setState("");
-      setStateId("");
-      setDistrict("");
-      setDistrictId("");
-      setCity("");
-      setCityId("");
-      setPincode("");
-      return;
-    }
-    const targetLead = leadsList.find((l) => l._id === lId);
-    if (!targetLead) return;
+  const applyLeadInfoToForm = (targetLead: LeadRecord, preserveCopiedContent = false) => {
+    setSelectedLeadId(String(targetLead._id));
 
     const leadPartyId =
       (targetLead.party_id && typeof targetLead.party_id === "object"
@@ -1261,15 +1247,23 @@ export function QuotationFormModal({
     setPhone(targetLead.phone || targetLead.contacts?.[0]?.phone || "");
     setCell(targetLead.alternate_phone || targetLead.phone || targetLead.contacts?.[0]?.phone || "");
     setEmail(targetLead.email || targetLead.contacts?.[0]?.email || "");
+    setGstin(
+      targetLead.gst_no ||
+        (targetLead as any).gstin ||
+        (targetLead.party_id && typeof targetLead.party_id === "object"
+          ? (targetLead.party_id as any).gst_no || ""
+          : "") ||
+        ""
+    );
     setAddressLine(
       targetLead.billing_address?.address_line_1 ||
-      targetLead.party_id?.billing_address?.address_line_1 ||
-      ""
+        targetLead.party_id?.billing_address?.address_line_1 ||
+        ""
     );
     setCountry(
       targetLead.billing_address?.country ||
-      targetLead.party_id?.billing_address?.country ||
-      "India"
+        targetLead.party_id?.billing_address?.country ||
+        "India"
     );
     setCountryId(
       String(targetLead.billing_address?.country_id || targetLead.party_id?.country_id || "")
@@ -1280,27 +1274,31 @@ export function QuotationFormModal({
     );
     setDistrict(
       targetLead.billing_address?.district ||
-      targetLead.party_id?.billing_address?.district ||
-      targetLead.party_id?.district ||
-      ""
+        targetLead.party_id?.billing_address?.district ||
+        targetLead.party_id?.district ||
+        ""
     );
     setDistrictId(
       String(targetLead.billing_address?.district_id || targetLead.party_id?.district_id || "")
     );
     setCity(
       targetLead.billing_address?.city ||
-      targetLead.party_id?.billing_address?.city ||
-      ""
+        targetLead.party_id?.billing_address?.city ||
+        ""
     );
     setCityId(
       String(targetLead.billing_address?.city_id || targetLead.party_id?.city_id || "")
     );
     setPincode(
       targetLead.billing_address?.pincode ||
-      targetLead.party_id?.billing_address?.pincode ||
-      ""
+        targetLead.party_id?.billing_address?.pincode ||
+        ""
     );
     applyLeadSalesPersons(targetLead);
+
+    if (preserveCopiedContent) {
+      return;
+    }
 
     if (targetLead.products && targetLead.products.length > 0) {
       setItems(
@@ -1344,6 +1342,38 @@ export function QuotationFormModal({
         setMessage(buildDefaultIntroductoryNote(nextSub));
       }
     }
+  };
+
+  const handleLeadSelect = (lId: string) => {
+    if (!lId) {
+      if (isCopyMode) {
+        toast.error("A Lead is required for copied quotations.");
+        return;
+      }
+      setSelectedLeadId("");
+      setSelectedPartyId("");
+      setSelectedDepartments([]);
+      setCustomerName("");
+      setKindAttn("");
+      setPhone("");
+      setCell("");
+      setEmail("");
+      setGstin("");
+      setAddressLine("");
+      setCountry("India");
+      setCountryId("");
+      setState("");
+      setStateId("");
+      setDistrict("");
+      setDistrictId("");
+      setCity("");
+      setCityId("");
+      setPincode("");
+      return;
+    }
+    const targetLead = leadsList.find((l) => String(l._id) === String(lId));
+    if (!targetLead) return;
+    applyLeadInfoToForm(targetLead, isCopyMode);
   };
 
   // Form State
@@ -1931,6 +1961,16 @@ export function QuotationFormModal({
           isMessageCustomizedRef.current = true;
           userClearedMessageRef.current = !existingMsg;
         }
+      }
+      if (isCopyMode && lead) {
+        const sourceLeadId =
+          typeof effectiveQuotation.lead === "object" && effectiveQuotation.lead !== null
+            ? String(effectiveQuotation.lead._id || "")
+            : String(effectiveQuotation.lead || "");
+        if (String(lead._id) !== sourceLeadId) {
+          setCustomerRef("");
+        }
+        applyLeadInfoToForm(lead, true);
       }
     } else if (lead) {
       // New quotation from Lead
@@ -2837,6 +2877,20 @@ export function QuotationFormModal({
       return;
     }
 
+    const resolvedTargetLeadId =
+      selectedLeadId ||
+      lead?._id ||
+      (typeof effectiveQuotation?.lead === "object" && effectiveQuotation.lead !== null
+        ? effectiveQuotation.lead._id
+        : (effectiveQuotation?.lead as string)) ||
+      "";
+
+    if (isCopyMode && !resolvedTargetLeadId) {
+      handleStepChange(1);
+      toast.error("Please select or create a Lead for this copied quotation (Step 1)");
+      return;
+    }
+
     if (!customerName.trim()) {
       handleStepChange(1);
       toast.error("Customer name is required (Step 1)");
@@ -3176,30 +3230,43 @@ export function QuotationFormModal({
             {currentStep === 1 && (
               <div className="space-y-4">
                 {/* Lead Link / Direct Selection Banner */}
-                {!isEditing && !lead && (
+                {!isEditing && (!lead || isCopyMode) && (
                   <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 sm:p-3.5">
                     <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
                       <label className={`text-sm font-bold uppercase tracking-wider flex items-center gap-2 shrink-0 ${getLabelClass(getFieldStatus(selectedLeadId, "selectedLeadId"))}`}>
                         <Building2 className="h-4 w-4" />
-                        Quotation Type &amp; Lead Link Source
+                        {isCopyMode ? "Target Lead (Required)" : "Quotation Type & Lead Link Source"}
                       </label>
-                      <div className="flex flex-1 sm:justify-end items-center gap-3">
+                      <div className="flex flex-1 sm:justify-end items-center gap-2.5 flex-wrap">
                         <select
                           value={selectedLeadId}
                           onChange={(e) => handleLeadSelect(e.target.value)}
                           onFocus={() => setActiveField("selectedLeadId")}
                           onBlur={() => setActiveField(null)}
-                          className={`flex-1 max-w-md ${getInputClass(getFieldStatus(selectedLeadId, "selectedLeadId"))} cursor-pointer font-semibold`}
+                          className={`flex-1 min-w-[220px] max-w-md ${getInputClass(getFieldStatus(selectedLeadId, "selectedLeadId"))} cursor-pointer font-semibold`}
                         >
-                          <option value="">-- Direct Quotation (Standalone Proposal) --</option>
+                          {!isCopyMode && (
+                            <option value="">-- Direct Quotation (Standalone Proposal) --</option>
+                          )}
+                          {isCopyMode && !selectedLeadId && (
+                            <option value="">-- Select Target Lead --</option>
+                          )}
                           {leadsList.map((l) => (
                             <option key={l._id} value={l._id}>
                               Link to Lead: {l.company_name || l.name || "Lead"} ({l.organization_name || l.lead_no || "Active"})
                             </option>
                           ))}
                         </select>
+                        <button
+                          type="button"
+                          onClick={() => setCreateLeadModalOpen(true)}
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 shrink-0 cursor-pointer"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Add Lead
+                        </button>
                         <span className="text-xs text-blue-600 dark:text-blue-400 font-medium shrink-0">
-                          {selectedLeadId ? "✓ Linked to Lead" : "• Standalone Proposal"}
+                          {selectedLeadId ? "✓ Linked to Lead" : isCopyMode ? "• Lead Required" : "• Standalone Proposal"}
                         </span>
                       </div>
                     </div>
@@ -5976,6 +6043,18 @@ export function QuotationFormModal({
               )
             );
           }
+        }}
+      />
+
+      <CreateLeadFormModal
+        open={createLeadModalOpen}
+        portalHome={portalHome}
+        onClose={() => setCreateLeadModalOpen(false)}
+        onSuccess={(createdLead) => {
+          setCreateLeadModalOpen(false);
+          setCreatedLeadCache(createdLead);
+          applyLeadInfoToForm(createdLead, isCopyMode);
+          refetchLeadsList();
         }}
       />
 

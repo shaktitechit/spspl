@@ -82,6 +82,7 @@ import {
 } from "../quotationUtils";
 import { QuotationViewModal } from "./modals/QuotationViewModal";
 import { QuotationFormModal } from "./modals/QuotationFormModal";
+import { CopyQuotationLeadModal } from "./modals/CopyQuotationLeadModal";
 import { SendQuotationEmailModal } from "./modals/SendQuotationEmailModal";
 import { ExtendQuotationValidityModal } from "./modals/ExtendQuotationValidityModal";
 import { DownloadQuotationsPreviewModal } from "./modals/DownloadQuotationsPreviewModal";
@@ -196,6 +197,9 @@ export function ListQuotationsPage({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [exportOnlySelected, setExportOnlySelected] = useState(false);
   const [editingQuotation, setEditingQuotation] = useState<QuotationRecord | null>(null);
+  const [copyLeadPromptQuotation, setCopyLeadPromptQuotation] = useState<QuotationRecord | null>(null);
+  const [copyFormQuotation, setCopyFormQuotation] = useState<QuotationRecord | null>(null);
+  const [copyTargetLead, setCopyTargetLead] = useState<LeadRecord | null>(null);
 
   const reduxUser = useAppSelector((state) => state.auth.user);
   const sessionUser = useMemo(() => readSessionFromStorage()?.user || null, []);
@@ -936,6 +940,18 @@ export function ListQuotationsPage({
                                 <Pencil className="h-3.5 w-3.5" />
                               </button>
                             )}
+
+                            {/* Copy Quote */}
+                            {canManageQuotations(authUser) && (
+                              <button
+                                type="button"
+                                onClick={() => setCopyLeadPromptQuotation(q)}
+                                title="Copy Quotation"
+                                className="rounded-lg p-1.5 text-muted hover:bg-indigo-50 hover:text-indigo-600 dark:hover:bg-indigo-950/40 dark:hover:text-indigo-400 transition cursor-pointer"
+                              >
+                                <Copy className="h-3.5 w-3.5" />
+                              </button>
+                            )}
                           </div>
                         </td>
 
@@ -1399,6 +1415,17 @@ export function ListQuotationsPage({
                         </button>
                       )}
 
+                      {canManageQuotations(authUser) && (
+                        <button
+                          type="button"
+                          onClick={() => setCopyLeadPromptQuotation(q)}
+                          className="rounded-lg border border-border p-1.5 text-muted hover:text-indigo-600 dark:hover:text-indigo-400 cursor-pointer"
+                          title="Copy Quotation"
+                        >
+                          <Copy className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+
                       <Link
                         href={`${portalHome}/quotations/${q._id}`}
                         className="rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-white hover:bg-primary-hover transition"
@@ -1551,6 +1578,11 @@ export function ListQuotationsPage({
         quotation={viewQuotation}
         onClose={() => setViewQuotation(null)}
         portalLabel={portalLabel}
+        portalHome={portalHome}
+        onCopy={(q) => {
+          setViewQuotation(null);
+          setCopyLeadPromptQuotation(q as unknown as QuotationRecord);
+        }}
       />
 
       {/* Modal: Edit Quotation */}
@@ -1567,6 +1599,40 @@ export function ListQuotationsPage({
           onClose={() => setEditingQuotation(null)}
           onSuccess={() => {
             setEditingQuotation(null);
+            refetch();
+          }}
+        />
+      )}
+
+      {/* Modal: Select Target Lead for Copy */}
+      <CopyQuotationLeadModal
+        open={Boolean(copyLeadPromptQuotation)}
+        quotation={copyLeadPromptQuotation}
+        portalHome={portalHome}
+        onClose={() => setCopyLeadPromptQuotation(null)}
+        onConfirm={(targetLead) => {
+          const source = copyLeadPromptQuotation;
+          setCopyLeadPromptQuotation(null);
+          setCopyTargetLead(targetLead);
+          setCopyFormQuotation(source);
+        }}
+      />
+
+      {/* Modal: Copy Quotation */}
+      {copyFormQuotation && copyTargetLead && (
+        <QuotationFormModal
+          open={Boolean(copyFormQuotation)}
+          quotation={copyFormQuotation as unknown as LeadQuotationRecord}
+          lead={copyTargetLead}
+          isCopy
+          portalHome={portalHome}
+          onClose={() => {
+            setCopyFormQuotation(null);
+            setCopyTargetLead(null);
+          }}
+          onSuccess={() => {
+            setCopyFormQuotation(null);
+            setCopyTargetLead(null);
             refetch();
           }}
         />

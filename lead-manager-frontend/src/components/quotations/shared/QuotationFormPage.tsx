@@ -102,6 +102,8 @@ import {
   QUICK_ADD_GST_VALUE,
 } from "../useGstRateOptions";
 import { QuickAddGstRateModal } from "./modals/QuickAddGstRateModal";
+import { CreateLeadFormModal } from "@/components/leads/shared/modals/CreateLeadFormModal";
+import { CopyQuotationLeadModal } from "./modals/CopyQuotationLeadModal";
 import { isAdmin, isManager, readSessionFromStorage } from "@/utils/authStorage";
 import { useLeadManagerTeamScope } from "@/hooks/useLeadManagerTeamScope";
 import { PartyDetailModal } from "@/components/portal/shared/parties/modals/PartyDetailModal";
@@ -724,17 +726,24 @@ export function QuotationFormPage({
   const [termsTypeFilter, setTermsTypeFilter] = useState<string>("all");
   const [expandedSetIds, setExpandedSetIds] = useState<string[]>([]);
 
-  const { data: leadsData } = useListLeadsQuery({ limit: 200 });
+  const [createLeadModalOpen, setCreateLeadModalOpen] = useState(false);
+  const [copyLeadModalOpen, setCopyLeadModalOpen] = useState(false);
+  const [createdLeadCache, setCreatedLeadCache] = useState<LeadRecord | null>(null);
+
+  const { data: leadsData, refetch: refetchLeadsList } = useListLeadsQuery({ limit: 200 });
   const leadsList = useMemo(() => {
-    if (Array.isArray(leadsData)) return leadsData;
-    if (leadsData && typeof leadsData === "object" && "items" in leadsData) {
-      return (leadsData as { items: LeadRecord[] }).items || [];
-    }
-    if (leadsData && typeof leadsData === "object" && "leads" in leadsData) {
-      return (leadsData as { leads: LeadRecord[] }).leads || [];
-    }
-    return [];
-  }, [leadsData]);
+    const raw = Array.isArray(leadsData)
+      ? leadsData
+      : leadsData && typeof leadsData === "object" && "items" in leadsData
+        ? (leadsData as { items: LeadRecord[] }).items || []
+        : leadsData && typeof leadsData === "object" && "leads" in leadsData
+          ? (leadsData as { leads: LeadRecord[] }).leads || []
+          : [];
+    const extras = [linkedLead, createdLeadCache].filter((x): x is LeadRecord => Boolean(x?._id));
+    if (extras.length === 0) return raw;
+    const seen = new Set(raw.map((l) => String(l._id)));
+    return [...extras.filter((e) => !seen.has(String(e._id))), ...raw];
+  }, [leadsData, linkedLead, createdLeadCache]);
 
   const { data: quotationsData, refetch: refetchQuotations } = useListQuotationsQuery({ limit: 500 });
   const existingQuotations = useMemo(() => {
@@ -1113,31 +1122,15 @@ export function QuotationFormPage({
     }
   };
 
-  const handleLeadSelect = (lId: string) => {
-    setSelectedLeadId(lId);
-    if (!lId) {
-      setSelectedPartyId("");
-      setCustomerName("");
-      setKindAttn("");
-      setPhone("");
-      setCell("");
-      setEmail("");
-      setAddressLine("");
-      setCountryId("");
-      setCountry("India");
-      setStateId("");
-      setState("");
-      setDistrictId("");
-      setDistrict("");
-      setCityId("");
-      setCity("");
-      setPincode("");
-      return;
-    }
-    const targetLead = leadsList.find((l) => l._id === lId);
-    if (!targetLead) return;
+  const applyLeadInfoToForm = (targetLead: LeadRecord, preserveCopiedContent = false) => {
+    setSelectedLeadId(String(targetLead._id));
 
-    const leadPartyId = targetLead.party_id?._id || (typeof targetLead.party_id === "string" ? targetLead.party_id : "") || "";
+    const leadPartyId =
+      (targetLead.party_id && typeof targetLead.party_id === "object"
+        ? (targetLead.party_id as any)._id
+        : typeof targetLead.party_id === "string"
+          ? targetLead.party_id
+          : "") || "";
     setSelectedPartyId(leadPartyId);
 
     const leadDepts = getLeadDepartments(targetLead as any);
@@ -1154,6 +1147,14 @@ export function QuotationFormPage({
     setPhone(targetLead.phone || targetLead.contacts?.[0]?.phone || "");
     setCell(targetLead.alternate_phone || targetLead.phone || targetLead.contacts?.[0]?.phone || "");
     setEmail(targetLead.email || targetLead.contacts?.[0]?.email || "");
+    setGstin(
+      targetLead.gst_no ||
+        (targetLead as any).gstin ||
+        (targetLead.party_id && typeof targetLead.party_id === "object"
+          ? (targetLead.party_id as any).gst_no || ""
+          : "") ||
+        ""
+    );
 
     const b = targetLead.billing_address as any;
     const pAddr = targetLead.party_id?.billing_address as any;
@@ -1162,7 +1163,7 @@ export function QuotationFormPage({
       pAddr?.address_line_1 ||
       ""
     );
-    const leadCountry = b?.country || pAddr?.country || targetLead.party_id?.country || "India";
+    const leadCountry = b?.country || pAddr?.country || (targetLead.party_id as any)?.country || "India";
     const leadCountryId = b?.country_id || pAddr?.country_id || targetLead.party_id?.country_id || "";
     setCountry(leadCountry);
     setCountryId(leadCountryId);
@@ -1183,6 +1184,10 @@ export function QuotationFormPage({
     setCityId(leadCityId);
 
     setPincode(b?.pincode || pAddr?.pincode || "");
+
+    if (preserveCopiedContent) {
+      return;
+    }
 
     if (targetLead.products && targetLead.products.length > 0) {
       setItems(
@@ -1215,6 +1220,37 @@ export function QuotationFormPage({
       ]);
       setSubject(targetLead.requirement ? `Offer For ${targetLead.requirement}` : "Quotation Proposal");
     }
+  };
+
+  const handleLeadSelect = (lId: string) => {
+    if (!lId) {
+      if (isCopyMode) {
+        toast.error("A Lead is required for copied quotations.");
+        return;
+      }
+      setSelectedLeadId("");
+      setSelectedPartyId("");
+      setCustomerName("");
+      setKindAttn("");
+      setPhone("");
+      setCell("");
+      setEmail("");
+      setGstin("");
+      setAddressLine("");
+      setCountryId("");
+      setCountry("India");
+      setStateId("");
+      setState("");
+      setDistrictId("");
+      setDistrict("");
+      setCityId("");
+      setCity("");
+      setPincode("");
+      return;
+    }
+    const targetLead = leadsList.find((l) => String(l._id) === String(lId));
+    if (!targetLead) return;
+    applyLeadInfoToForm(targetLead, isCopyMode);
   };
 
   const handlePartySelect = (p: PartyItem | null) => {
@@ -1386,7 +1422,7 @@ export function QuotationFormPage({
           : []
       );
       setMessage((existingQuotation as any).message || (existingQuotation as any).quotation_message || "");
-    } else if (isCopyMode && existingQuotation && !copyInitializedRef.current) {
+    } else if (isCopyMode && existingQuotation && !copyInitializedRef.current && (!leadId || linkedLead)) {
       copyInitializedRef.current = true;
       const qAny = existingQuotation as any;
       setSelectedPartyId(existingQuotation.party_id || "");
@@ -1501,6 +1537,16 @@ export function QuotationFormPage({
           : []
       );
       setMessage((existingQuotation as any).message || (existingQuotation as any).quotation_message || "");
+      if (linkedLead) {
+        const sourceLeadId =
+          typeof existingQuotation.lead === "object" && existingQuotation.lead !== null
+            ? String(existingQuotation.lead._id || "")
+            : String(existingQuotation.lead || "");
+        if (String(linkedLead._id) !== sourceLeadId) {
+          setCustomerRef("");
+        }
+        applyLeadInfoToForm(linkedLead, true);
+      }
       toast.info(`Pre-filled quotation copied from #${existingQuotation.quotation_no || existingQuotation.ref_no}`);
     } else if (linkedLead && !isCopyMode) {
       handleLeadSelect(linkedLead._id);
@@ -2228,6 +2274,11 @@ export function QuotationFormPage({
       return;
     }
 
+    if (isCopyMode && !selectedLeadId) {
+      toast.error("Please select or create a Lead for this copied quotation");
+      return;
+    }
+
     if (!customerName.trim()) {
       toast.error("Customer name is required");
       return;
@@ -2513,14 +2564,15 @@ export function QuotationFormPage({
             Live Preview
           </button>
           {isEditing && quotationId && (
-            <Link
-              href={`${portalHome}/quotations/new?copy_from=${quotationId}`}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 dark:border-white/10 dark:bg-slate-800 dark:text-slate-200 transition"
-              title="Create a copy of this quotation as a new quotation"
+            <button
+              type="button"
+              onClick={() => setCopyLeadModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 shadow-xs hover:bg-slate-50 dark:border-white/10 dark:bg-slate-800 dark:text-slate-200 transition cursor-pointer"
+              title="Create a copy of this quotation for a target lead"
             >
               <Copy className="h-4 w-4 text-indigo-500" />
               Copy Quotation
-            </Link>
+            </button>
           )}
           <Link
             href={`${portalHome}/quotations`}
@@ -2611,20 +2663,30 @@ export function QuotationFormPage({
         {/* Lead Link / Direct Selection Banner */}
         {!isEditing && (
           <div className="rounded-2xl border border-primary/20 bg-primary/5 p-4">
-            <div className="flex items-center justify-between mb-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
               <label className="block text-xs font-bold uppercase tracking-wider text-primary flex items-center gap-2">
                 <Building2 className="h-4 w-4" />
-                Quotation Type &amp; Link to Lead
+                {isCopyMode ? "Target Lead (Required)" : "Quotation Type & Link to Lead"}
               </label>
-              {selectedLeadId && (
+              <div className="flex items-center gap-3">
                 <button
                   type="button"
-                  onClick={() => handleLeadSelect("")}
-                  className="text-xs font-bold text-rose-600 hover:underline dark:text-rose-400 cursor-pointer"
+                  onClick={() => setCreateLeadModalOpen(true)}
+                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white shadow-xs hover:bg-emerald-700 cursor-pointer"
                 >
-                  Unlink Lead / Switch to Direct Quotation
+                  <Plus className="h-3.5 w-3.5" />
+                  Add Lead
                 </button>
-              )}
+                {selectedLeadId && !isCopyMode && (
+                  <button
+                    type="button"
+                    onClick={() => handleLeadSelect("")}
+                    className="text-xs font-bold text-rose-600 hover:underline dark:text-rose-400 cursor-pointer"
+                  >
+                    Unlink Lead / Switch to Direct Quotation
+                  </button>
+                )}
+              </div>
             </div>
 
             <LeadSearchAutocomplete
@@ -2635,7 +2697,7 @@ export function QuotationFormPage({
 
             <div className="mt-2 text-xs text-slate-500 flex items-center gap-2">
               <span className="font-semibold text-blue-600 dark:text-blue-400">
-                {selectedLeadId ? "✓ Linked to Lead" : "• Standalone Proposal (Direct Quotation)"}
+                {selectedLeadId ? "✓ Linked to Lead" : isCopyMode ? "• Lead Required" : "• Standalone Proposal (Direct Quotation)"}
               </span>
             </div>
           </div>
@@ -4877,6 +4939,30 @@ export function QuotationFormPage({
           }
         }}
       />
+      <CreateLeadFormModal
+        open={createLeadModalOpen}
+        portalHome={portalHome}
+        onClose={() => setCreateLeadModalOpen(false)}
+        onSuccess={(createdLead) => {
+          setCreateLeadModalOpen(false);
+          setCreatedLeadCache(createdLead);
+          applyLeadInfoToForm(createdLead, isCopyMode);
+          refetchLeadsList();
+        }}
+      />
+
+      {isEditing && existingQuotation && (
+        <CopyQuotationLeadModal
+          open={copyLeadModalOpen}
+          quotation={existingQuotation}
+          portalHome={portalHome}
+          onClose={() => setCopyLeadModalOpen(false)}
+          onConfirm={(targetLead) => {
+            setCopyLeadModalOpen(false);
+            router.push(`${portalHome}/quotations/new?copy_from=${quotationId}&leadId=${targetLead._id}`);
+          }}
+        />
+      )}
     </div>
   );
 }

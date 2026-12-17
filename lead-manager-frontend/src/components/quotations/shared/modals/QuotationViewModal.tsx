@@ -6,19 +6,22 @@
 "use client";
 
 import React, { useRef, useMemo, useState } from "react";
-import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { X, Printer, FileText, Lock, Copy, History } from "lucide-react";
 import { useGetCompanyInfoQuery, useGetQuotationQuery, type LeadQuotationRecord } from "@/store/api";
 import { useAppSelector } from "@/store/hooks";
 import { readSessionFromStorage } from "@/utils/authStorage";
 import QuotationPdfTemplate from "../QuotationPdfTemplate";
-import { canViewQuotationPdf } from "../../quotationUtils";
+import { canManageQuotations, canViewQuotationPdf } from "../../quotationUtils";
+import { CopyQuotationLeadModal } from "./CopyQuotationLeadModal";
 
 type Props = {
   quotation: LeadQuotationRecord | null;
   open: boolean;
   onClose: () => void;
   portalLabel?: string;
+  portalHome?: string;
+  onCopy?: (quotation: LeadQuotationRecord) => void;
 };
 
 export function QuotationViewModal({
@@ -26,8 +29,12 @@ export function QuotationViewModal({
   open,
   onClose,
   portalLabel = "Lead Manager",
+  portalHome = "/dashboard",
+  onCopy,
 }: Props) {
+  const router = useRouter();
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const [copyLeadModalOpen, setCopyLeadModalOpen] = useState(false);
   const { data: companyData } = useGetCompanyInfoQuery();
   const reduxUser = useAppSelector((s) => s.auth.user);
   const sessionUser = useMemo(() => (typeof window !== "undefined" ? readSessionFromStorage()?.user || null : null), []);
@@ -368,14 +375,23 @@ export function QuotationViewModal({
           </div>
 
           <div className="flex items-center gap-2">
-            <Link
-              href={`/dashboard/quotations/new?copy_from=${quotation._id}`}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 dark:border-white/10 dark:bg-slate-800 dark:text-slate-200 cursor-pointer"
-              title="Copy this quotation as a new quotation"
-            >
-              <Copy className="h-4 w-4 text-indigo-500" />
-              Copy
-            </Link>
+            {canManageQuotations(authUser) && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (onCopy) {
+                    onCopy(quotation);
+                  } else {
+                    setCopyLeadModalOpen(true);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-1.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 dark:border-white/10 dark:bg-slate-800 dark:text-slate-200 cursor-pointer"
+                title="Copy this quotation for a target lead"
+              >
+                <Copy className="h-4 w-4 text-indigo-500" />
+                Copy
+              </button>
+            )}
             {isPdfAllowed && (
               <>
                 <button
@@ -446,6 +462,17 @@ export function QuotationViewModal({
           )}
         </div>
       </div>
+      <CopyQuotationLeadModal
+        open={copyLeadModalOpen}
+        quotation={quotation}
+        portalHome={portalHome}
+        onClose={() => setCopyLeadModalOpen(false)}
+        onConfirm={(targetLead) => {
+          setCopyLeadModalOpen(false);
+          onClose();
+          router.push(`${portalHome}/quotations/new?copy_from=${quotation._id}&leadId=${targetLead._id}`);
+        }}
+      />
     </div>
   );
 }

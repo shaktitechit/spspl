@@ -71,6 +71,8 @@ import { toast } from "@/lib/toast";
 import { LEAD_MANAGER_SERVICE_URL } from "@/lib/env";
 import QuotationPdfTemplate from "./QuotationPdfTemplate";
 import { QuotationFormModal } from "./modals/QuotationFormModal";
+import { CopyQuotationLeadModal } from "./modals/CopyQuotationLeadModal";
+import { canManageQuotations } from "../quotationUtils";
 import { SendQuotationEmailModal } from "./modals/SendQuotationEmailModal";
 import { SendToSalesModal } from "@/components/sales/modals/SendToSalesModal";
 import { QuotationLifecycleStepper } from "./QuotationLifecycleStepper";
@@ -291,6 +293,9 @@ export default function QuotationDetailPage({ quotationId, portalHome = "/dashbo
   }, [quotation, isViewingArchive, selectedRevisionSnapshot]);
 
   const [showEditModal, setShowEditModal] = useState(false);
+  const [showCopyLeadModal, setShowCopyLeadModal] = useState(false);
+  const [showCopyFormModal, setShowCopyFormModal] = useState(false);
+  const [copyTargetLead, setCopyTargetLead] = useState<LeadRecord | null>(null);
 
   const handleDownloadPdf = async () => {
     if (!displayedQuotation || !canViewPdf) return;
@@ -919,6 +924,18 @@ export default function QuotationDetailPage({ quotationId, portalHome = "/dashbo
                   className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-3.5 py-2 text-xs font-bold text-indigo-700 shadow-xs hover:bg-indigo-100 dark:border-indigo-900/50 dark:bg-indigo-950/40 dark:text-indigo-300 cursor-pointer transition-all"
                 >
                   <Pencil className="h-4 w-4" /> Edit
+                </button>
+              )}
+
+              {/* Copy quotation button */}
+              {canManageQuotations(authUser) && isCurrentVersion && (
+                <button
+                  type="button"
+                  onClick={() => setShowCopyLeadModal(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-700 shadow-xs hover:bg-slate-50 dark:border-white/10 dark:bg-slate-800 dark:text-slate-200 cursor-pointer transition-all"
+                  title="Copy this quotation for a target lead"
+                >
+                  <Copy className="h-4 w-4 text-indigo-500" /> Copy
                 </button>
               )}
 
@@ -2553,6 +2570,43 @@ export default function QuotationDetailPage({ quotationId, portalHome = "/dashbo
           onSuccess={() => {
             setShowEditModal(false);
             refetch();
+          }}
+        />
+      )}
+
+      {/* Select Target Lead for Copy */}
+      <CopyQuotationLeadModal
+        open={showCopyLeadModal}
+        quotation={quotation}
+        portalHome={portalHome}
+        onClose={() => setShowCopyLeadModal(false)}
+        onConfirm={(targetLead) => {
+          setShowCopyLeadModal(false);
+          setCopyTargetLead(targetLead);
+          setShowCopyFormModal(true);
+        }}
+      />
+
+      {/* Copy Quotation Modal */}
+      {showCopyFormModal && copyTargetLead && (
+        <QuotationFormModal
+          open={showCopyFormModal}
+          quotation={quotation}
+          lead={copyTargetLead}
+          isCopy
+          portalHome={portalHome}
+          onClose={() => {
+            setShowCopyFormModal(false);
+            setCopyTargetLead(null);
+          }}
+          onSuccess={(created) => {
+            setShowCopyFormModal(false);
+            setCopyTargetLead(null);
+            if (created?._id) {
+              router.push(`${portalHome}/quotations/${created._id}`);
+            } else {
+              refetch();
+            }
           }}
         />
       )}

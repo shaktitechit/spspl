@@ -48,6 +48,7 @@ import {
   type LeadProductItem,
   type LeadContactItem,
   type LeadInputPayload,
+  type LeadRecord,
   type DuplicateCheckResult,
 } from "@/store/api";
 import { toast } from "@/lib/toast";
@@ -96,6 +97,9 @@ type Props = {
   leadId?: string;
   copyFromId?: string;
   portalHome?: string;
+  isModal?: boolean;
+  onSuccess?: (lead: LeadRecord) => void;
+  onCancel?: () => void;
 };
 
 export { getFieldText };
@@ -186,6 +190,9 @@ export function LeadFormPage({
   leadId,
   copyFromId: propCopyFromId,
   portalHome = "/dashboard",
+  isModal = false,
+  onSuccess,
+  onCancel,
 }: Props) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -1196,12 +1203,20 @@ export function LeadFormPage({
             : `Lead #${created.lead_no} created successfully`
         );
         setConfirmModalOpen(false);
-        router.push(`${portalHome}/leads/${created._id}`);
+        if (onSuccess) {
+          onSuccess(created);
+        } else {
+          router.push(`${portalHome}/leads/${created._id}`);
+        }
       } else if (leadId) {
         const updated = await updateLead({ id: leadId, body: pendingPayload }).unwrap();
         toast.success(`Lead #${updated.lead_no} updated successfully`);
         setConfirmModalOpen(false);
-        router.push(`${portalHome}/leads/${updated._id}`);
+        if (onSuccess) {
+          onSuccess(updated);
+        } else {
+          router.push(`${portalHome}/leads/${updated._id}`);
+        }
       }
     } catch (err) {
       toast.error(mutationRejectedMessage(err));
@@ -1282,12 +1297,25 @@ export function LeadFormPage({
       <div className="relative shrink-0 overflow-hidden rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2 shadow-xs">
         <div className="relative flex flex-wrap items-center justify-between gap-2.5">
           <div className="flex items-center gap-2.5">
-            <Link
-              href={`${portalHome}/leads`}
-              className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 shadow-xs transition hover:bg-slate-50 dark:border-white/10 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-white/5"
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </Link>
+            {isModal ? (
+              onCancel ? (
+                <button
+                  type="button"
+                  onClick={onCancel}
+                  className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 shadow-xs transition hover:bg-slate-50 dark:border-white/10 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-white/5 cursor-pointer"
+                  title="Close"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              ) : null
+            ) : (
+              <Link
+                href={`${portalHome}/leads`}
+                className="rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 shadow-xs transition hover:bg-slate-50 dark:border-white/10 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-white/5"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </Link>
+            )}
             <div className="flex flex-wrap items-baseline gap-x-2.5">
               <h1 className="text-base font-bold tracking-tight text-slate-900 dark:text-white sm:text-lg">
                 {isCopyMode
@@ -1307,7 +1335,7 @@ export function LeadFormPage({
           </div>
 
           <div className="flex items-center gap-2">
-            {mode === "edit" && leadId && (
+            {mode === "edit" && leadId && !isModal && (
               <Link
                 href={`${portalHome}/leads/new?copy_from=${leadId}`}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 shadow-xs transition hover:bg-slate-50 dark:border-white/10 dark:bg-slate-800 dark:text-slate-200"
