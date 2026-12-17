@@ -112,10 +112,9 @@ export function validateHeadKitConfig(head: HeadKitConfig): string | null {
   if (
     head.percentage.trim() === "" ||
     !Number.isFinite(hp) ||
-    hp <= 0 ||
-    hp > 1000
+    hp <= 0
   ) {
-    return "Head kit percentage must be greater than 0 and at most 1000";
+    return "Head kit percentage must be greater than 0";
   }
   return null;
 }
@@ -168,8 +167,8 @@ export function validateKitLineNumbers(
   quantityRaw: string,
 ): { percentage: number; quantity: number | null } | { error: string } {
   const pct = Number(percentageRaw);
-  if (percentageRaw.trim() === "" || !Number.isFinite(pct) || pct < 0 || pct > 1000) {
-    return { error: "Percentage must be between 0 and 1000" };
+  if (percentageRaw.trim() === "" || !Number.isFinite(pct) || pct < 0) {
+    return { error: "Percentage must be 0 or greater" };
   }
   const qty = parseOptionalKitQuantity(quantityRaw);
   if (qty === undefined) {
@@ -533,7 +532,6 @@ export function HeadKitTopBar({
           <input
             type="number"
             min={0.0001}
-            max={1000}
             step="any"
             className={`${inputClass} py-1.5 text-xs font-semibold tabular-nums`}
             value={headKit.percentage}
@@ -728,8 +726,6 @@ export function KitBucketItemsEditor({
     onChange(items.filter((item) => item.individualId !== individualId));
   };
 
-  const addPctExceeded = Number(percentage) > 1000;
-
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-slate-100 pb-3 dark:border-white/5">
@@ -739,7 +735,7 @@ export function KitBucketItemsEditor({
             Kit Bucket Items *
           </h3>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Set Head Kit Qty &amp; Percentage below, then compare and add bucket items. Percentage range: 0–1000.
+            Set Head Kit Qty &amp; Percentage below, then compare and add bucket items.
           </p>
         </div>
         <span className="rounded-lg bg-slate-50 px-2.5 py-1 text-xs font-semibold tabular-nums text-slate-600 ring-1 ring-inset ring-slate-200/80 dark:bg-white/5 dark:text-slate-300 dark:ring-white/10">
@@ -763,16 +759,8 @@ export function KitBucketItemsEditor({
           <span className="text-2xs font-semibold uppercase tracking-wide text-violet-700 dark:text-violet-300">
             Add bucket item
           </span>
-          <span
-            className={`text-2xs tabular-nums ${
-              addPctExceeded
-                ? "font-semibold text-rose-600 dark:text-rose-400"
-                : "text-slate-500 dark:text-slate-400"
-            }`}
-          >
-            {addPctExceeded
-              ? "Exceeds max 1000% — reduce Qty or adjust Head Kit"
-              : `Compare vs Head (${headKit.quantity || "—"} qty @ ${headKit.percentage || "—"}%): ${quantity || "0"} qty = ${percentage || "0"}%`}
+          <span className="text-2xs tabular-nums text-slate-500 dark:text-slate-400">
+            {`Compare vs Head (${headKit.quantity || "—"} qty @ ${headKit.percentage || "—"}%): ${quantity || "0"} qty = ${percentage || "0"}%`}
           </span>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-12 gap-3 items-start">
@@ -789,7 +777,6 @@ export function KitBucketItemsEditor({
             <input
               type="number"
               min={0}
-              max={1000}
               step="any"
               className={inputClass}
               value={percentage}
@@ -895,7 +882,6 @@ export function KitBucketItemsEditor({
                     <input
                       type="number"
                       min={0}
-                      max={1000}
                       step="any"
                       className={`${inputClass} py-1.5 text-xs`}
                       value={item.percentage}

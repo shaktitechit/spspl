@@ -393,8 +393,8 @@ export function ApprovalModal({
       if (!composition?._id || !itemId) return;
       const draft = bucketPctDrafts[itemId];
       const pct = Number(draft);
-      if (!Number.isFinite(pct) || pct < 0 || pct > 1000) {
-        toast.error("Percentage must be between 0 and 1000");
+      if (!Number.isFinite(pct) || pct < 0) {
+        toast.error("Percentage must be 0 or greater");
         return;
       }
       const current = composition.items.find((i) => String(i._id) === itemId);
@@ -422,8 +422,8 @@ export function ApprovalModal({
     async (kitProductId: string, individualId: string) => {
       if (!kitProductId || !individualId) return;
       const pct = Number(bucketAddPct);
-      if (!Number.isFinite(pct) || pct < 0 || pct > 1000) {
-        toast.error("Percentage must be between 0 and 1000");
+      if (!Number.isFinite(pct) || pct < 0) {
+        toast.error("Percentage must be 0 or greater");
         return;
       }
       const lineBody = { individual: individualId, percentage: pct };
@@ -1846,7 +1846,6 @@ export function ApprovalModal({
                                   <input
                                     type="number"
                                     min={0}
-                                    max={1000}
                                     step="0.1"
                                     value={pctDraft}
                                     disabled={busy || kitBusy || !itemId}
@@ -2006,7 +2005,6 @@ export function ApprovalModal({
                                     <input
                                       type="number"
                                       min={0}
-                                      max={1000}
                                       step="0.1"
                                       value={bucketAddPct}
                                       disabled={busy || kitBusy}

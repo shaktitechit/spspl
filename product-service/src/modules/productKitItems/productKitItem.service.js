@@ -31,7 +31,7 @@ function resolveHeadQuantity(raw, fallback = 1) {
 function resolveHeadPercentage(raw, fallback = 100) {
   if (raw === undefined || raw === null || raw === '') return fallback;
   const n = Number(raw);
-  return Number.isFinite(n) && n > 0 && n <= 1000 ? n : fallback;
+  return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
 function normalizeItems(items) {

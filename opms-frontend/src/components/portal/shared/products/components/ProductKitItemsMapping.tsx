@@ -385,7 +385,7 @@ export function ProductKitItemsMapping({
             <Link2 className="h-5 w-5 text-violet-500" /> Items Mapping
           </h3>
           <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-            Search and map individual catalog products into this kit. Percentage range: 0–1000.
+            Search and map individual catalog products into this kit.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -447,7 +447,6 @@ export function ProductKitItemsMapping({
             <input
               type="number"
               min={0}
-              max={1000}
               step="any"
               className={inputClass}
               value={percentage}
@@ -582,7 +581,6 @@ export function ProductKitItemsMapping({
                           <input
                             type="number"
                             min={0}
-                            max={1000}
                             step="any"
                             className={`${inputClass} max-w-[7rem]`}
                             value={draft.percentage}

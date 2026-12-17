@@ -359,7 +359,6 @@ function registerModels() {
         required: true,
         default: 0,
         min: 0,
-        max: 1000,
       },
       quantity: {
         type: Number,
@@ -400,7 +399,6 @@ function registerModels() {
         type: Number,
         default: 100,
         min: 0.0001,
-        max: 1000,
       },
       items: {
         type: [kitComponentSchema],

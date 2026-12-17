@@ -14,8 +14,8 @@ function assertPercentage(raw, label = 'percentage') {
     throw new ApiError(400, `${label} is required`);
   }
   const n = Number(raw);
-  if (!Number.isFinite(n) || n < 0 || n > 1000) {
-    throw new ApiError(400, `${label} must be a number between 0 and 1000`);
+  if (!Number.isFinite(n) || n < 0) {
+    throw new ApiError(400, `${label} must be a non-negative number`);
   }
   return n;
 }
@@ -79,8 +79,8 @@ function assertHeadFields(body) {
   }
   if (body.head_percentage !== undefined && body.head_percentage !== null && body.head_percentage !== '') {
     const hp = Number(body.head_percentage);
-    if (!Number.isFinite(hp) || hp <= 0 || hp > 1000) {
-      throw new ApiError(400, 'head_percentage must be a positive number up to 1000');
+    if (!Number.isFinite(hp) || hp <= 0) {
+      throw new ApiError(400, 'head_percentage must be a positive number');
     }
   }
 }
