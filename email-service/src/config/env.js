@@ -77,4 +77,5 @@ module.exports = {
   GRAPH_WEBHOOK_CLIENT_SECRET: process.env.GRAPH_WEBHOOK_CLIENT_SECRET || 'opms-graph-webhook-secret',
   DIRECTORY_SYNC_CRON: process.env.DIRECTORY_SYNC_CRON || '*/15 * * * *',
   MAILBOX_RATE_LIMIT_PER_MIN: num(process.env.MAILBOX_RATE_LIMIT_PER_MIN, 25),
+  MAILBOX_DAILY_LIMIT: num(process.env.MAILBOX_DAILY_LIMIT, 10000),
 };

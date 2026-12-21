@@ -1,10 +1,17 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 
+const EmailLog = require('../src/models/EmailLog');
 const TenantUser = require('../src/models/TenantUser');
+const { graphClient, getRedis } = require('../src/modules/emails/graphClient.service');
 const { parseProxyAddresses, normalizeGraphUser } = require('../src/modules/directory/directory.service');
 const { parseFromAddress, validateTenantSender } = require('../src/modules/emails/senderValidator.service');
-const { parseEmailList, injectOpenTrackingPixel } = require('../src/modules/emails/email.service');
+const {
+  parseEmailList,
+  injectOpenTrackingPixel,
+  normalizeInternetMessageHeaders,
+  executeGraphSend,
+} = require('../src/modules/emails/email.service');
 const { isNdrMessage, parseNdrDetails } = require('../src/modules/tracking/ndrParser.service');
 const {
   emailSingleQueue,
@@ -14,6 +21,7 @@ const {
 } = require('../src/queues/email.queue');
 
 test.after(async () => {
+  try { getRedis().disconnect(); } catch (_e) {}
   await Promise.allSettled([
     emailSingleQueue.close(),
     emailBulkQueue.close(),
@@ -165,4 +173,106 @@ test('authMiddleware and requireAuth enforce X-Internal-Service-Key only', () =>
   } finally {
     env.INTERNAL_SERVICE_KEY = origKey;
   }
+});
+
+test('normalizeInternetMessageHeaders supports List-Unsubscribe and enforces Graph 5-header limit', () => {
+  const merged = normalizeInternetMessageHeaders(
+    {
+      'List-Unsubscribe': '<https://example.com/unsub>',
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+      'X-OPMS-Email-Id': 'attempt-override',
+    },
+    'email-123'
+  );
+  assert.deepEqual(merged, [
+    { name: 'List-Unsubscribe', value: '<https://example.com/unsub>' },
+    { name: 'List-Unsubscribe-Post', value: 'List-Unsubscribe=One-Click' },
+    { name: 'X-OPMS-Email-Id', value: 'email-123' },
+  ]);
+
+  assert.throws(
+    () =>
+      normalizeInternetMessageHeaders(
+        { H1: '1', H2: '2', H3: '3', H4: '4', H5: '5' },
+        'email-123'
+      ),
+    (err) => err.statusCode === 400 && err.code === 'INVALID_HEADERS'
+  );
+});
+
+test('executeGraphSend re-throws EAI_AGAIN, 429, and 5xx for BullMQ retry, fails on 400', async () => {
+  const origFindOne = EmailLog.findOne;
+  const origUpdateOne = EmailLog.updateOne;
+  const origFindOneAndUpdate = EmailLog.findOneAndUpdate;
+  const origPost = graphClient.post;
+
+  EmailLog.findOne = async () => ({ emailId: 'e-1', trackingId: 't-1', batchId: null });
+  EmailLog.updateOne = async () => ({});
+  EmailLog.findOneAndUpdate = async () => ({ emailId: 'e-1', batchId: null });
+
+  const baseJob = {
+    emailId: 'e-1',
+    payload: {
+      from: 'alice@company.com',
+      senderGraphId: 'u-1',
+      to: 'bob@external.com',
+      subject: 'Hi',
+      text: 'Body',
+    },
+  };
+
+  try {
+    // 1. EAI_AGAIN network error -> must re-throw
+    graphClient.post = async () => {
+      const err = new Error('getaddrinfo EAI_AGAIN graph.microsoft.com');
+      err.isNetworkError = true;
+      err.networkCode = 'EAI_AGAIN';
+      throw err;
+    };
+    await assert.rejects(() => executeGraphSend(baseJob), (e) => e.networkCode === 'EAI_AGAIN');
+
+    // 2. 429 throttled -> must re-throw
+    graphClient.post = async () => {
+      const err = new Error('Too Many Requests');
+      err.graphStatusCode = 429;
+      throw err;
+    };
+    await assert.rejects(() => executeGraphSend(baseJob), (e) => e.graphStatusCode === 429);
+
+    // 3. 503 server error -> must re-throw
+    graphClient.post = async () => {
+      const err = new Error('Service Unavailable');
+      err.graphStatusCode = 503;
+      throw err;
+    };
+    await assert.rejects(() => executeGraphSend(baseJob), (e) => e.graphStatusCode === 503);
+
+    // 4. 400 permanent error -> marks failed and returns without throwing
+    graphClient.post = async () => {
+      const err = new Error('Invalid recipient');
+      err.graphStatusCode = 400;
+      throw err;
+    };
+    const res400 = await executeGraphSend(baseJob);
+    assert.equal(res400.status, 'failed');
+  } finally {
+    EmailLog.findOne = origFindOne;
+    EmailLog.updateOne = origUpdateOne;
+    EmailLog.findOneAndUpdate = origFindOneAndUpdate;
+    graphClient.post = origPost;
+  }
+});
+
+test('parseNdrDetails extracts Exchange Online HTML/plain bounce recipients', () => {
+  const ndr = {
+    from: { emailAddress: { address: 'MicrosoftExchange329e71ec88ae4615bbc36ab6ce41109e@company.com' } },
+    subject: 'Undeliverable: Monthly Newsletter',
+    body: {
+      content: '<p>Your message to <a href="mailto:nobody@invalid.test">nobody@invalid.test</a> couldn\'t be delivered.</p>',
+    },
+    bodyPreview: "Your message to nobody@invalid.test couldn't be delivered.",
+  };
+  assert.equal(isNdrMessage(ndr), true);
+  const parsed = parseNdrDetails(ndr);
+  assert.equal(parsed.failedRecipient, 'nobody@invalid.test');
 });

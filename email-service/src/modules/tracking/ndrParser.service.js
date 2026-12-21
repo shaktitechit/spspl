@@ -48,8 +48,19 @@ function parseNdrDetails(msg) {
   }
 
   if (!failedRecipient) {
-    const emailMatch = bodyText.match(/(?:failed|undeliverable|to)\s+([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})/i);
-    if (emailMatch) failedRecipient = emailMatch[1].toLowerCase();
+    const patterns = [
+      /(?:Original-Recipient|Final-Recipient):\s*rfc822;\s*([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})/i,
+      /Your message to\s+(?:<[^>]+>)?([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})(?:<\/[^>]+>)?\s+couldn't be delivered/i,
+      /mailto:([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})/i,
+      /(?:failed|undeliverable|to)\s+([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})/i,
+    ];
+    for (const re of patterns) {
+      const m = bodyText.match(re);
+      if (m && m[1]) {
+        failedRecipient = m[1].toLowerCase();
+        break;
+      }
+    }
   }
 
   return {

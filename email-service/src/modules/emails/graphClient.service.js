@@ -14,6 +14,24 @@ const { ApiError } = require('../../utils/ApiError');
 
 const GRAPH_BASE = 'https://graph.microsoft.com/v1.0';
 const TOKEN_CACHE_KEY = 'email_service:graph:access_token';
+const NETWORK_ERROR_CODES = new Set([
+  'EAI_AGAIN',
+  'ETIMEDOUT',
+  'ECONNRESET',
+  'ECONNREFUSED',
+  'ENOTFOUND',
+  'EPIPE',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'ERR_NETWORK',
+  'ECONNABORTED',
+]);
+
+function isTransientNetworkError(err) {
+  if (!err) return false;
+  if (!err.response) return true;
+  return NETWORK_ERROR_CODES.has(err.code);
+}
 
 let redisClient = null;
 function getRedis() {
@@ -21,6 +39,8 @@ function getRedis() {
     redisClient = new IORedis({
       ...redisConfig,
       lazyConnect: true,
+      maxRetriesPerRequest: 1,
+      enableOfflineQueue: false,
     });
     redisClient.on('error', (err) => {
       logger.warn(`[GraphClient] Redis error (non-fatal for token cache): ${err.message}`);
@@ -80,8 +100,17 @@ class GraphClientService {
       return token;
     } catch (err) {
       const msg = err.response?.data?.error_description || err.message;
+      const networkErr = isTransientNetworkError(err);
       logger.error(`[GraphClient] Token acquisition failed: ${msg}`);
-      throw new ApiError(502, `Microsoft Graph authentication failed: ${msg}`, undefined, 'GRAPH_AUTH_FAILED');
+      const apiErr = new ApiError(
+        502,
+        `Microsoft Graph authentication failed: ${msg}`,
+        { networkCode: err.code },
+        networkErr ? 'GRAPH_NETWORK_ERROR' : 'GRAPH_AUTH_FAILED'
+      );
+      apiErr.isNetworkError = networkErr;
+      apiErr.networkCode = err.code;
+      throw apiErr;
     }
   }
 
@@ -107,18 +136,26 @@ class GraphClientService {
       const status = err.response?.status;
       const retryAfter = err.response?.headers?.['retry-after'];
       const graphErr = err.response?.data?.error;
+      const networkErr = !status && isTransientNetworkError(err);
       const errObj = new ApiError(
         status || 502,
         graphErr?.message || err.message,
         {
           graphCode: graphErr?.code,
           graphStatusCode: status,
+          networkCode: err.code,
           retryAfterSeconds: retryAfter ? Number(retryAfter) : undefined,
         },
-        status === 429 ? 'GRAPH_THROTTLED' : 'GRAPH_REQUEST_FAILED'
+        status === 429
+          ? 'GRAPH_THROTTLED'
+          : networkErr
+            ? 'GRAPH_NETWORK_ERROR'
+            : 'GRAPH_REQUEST_FAILED'
       );
       errObj.retryAfterSeconds = retryAfter ? Number(retryAfter) : undefined;
       errObj.graphStatusCode = status;
+      errObj.isNetworkError = networkErr;
+      errObj.networkCode = err.code;
       throw errObj;
     }
   }

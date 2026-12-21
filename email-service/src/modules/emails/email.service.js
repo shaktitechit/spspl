@@ -9,6 +9,7 @@ const TenantGroup = require('../../models/TenantGroup');
 const { validateTenantSender } = require('./senderValidator.service');
 const { isInternalTenantEmail } = require('../directory/directory.service');
 const { graphClient } = require('./graphClient.service');
+const { checkDailyLimit, consumeSenderQuota } = require('./rateLimiter.service');
 const { emailSingleQueue, emailBulkQueue } = require('../../queues/email.queue');
 const { EMAIL_SERVICE_PUBLIC_URL } = require('../../config/env');
 const { ApiError } = require('../../utils/ApiError');
@@ -67,6 +68,55 @@ function injectOpenTrackingPixel(html, trackingId) {
     return html.replace(/<\/body>/i, `${imgTag}</body>`);
   }
   return `${html}${imgTag}`;
+}
+
+const MAX_CALLER_HEADERS = 4; // Graph allows max 5 internetMessageHeaders; 1 is reserved for X-OPMS-Email-Id
+
+/**
+ * Normalizes caller-provided headers (object or [{ name, value }]) and merges X-OPMS-Email-Id.
+ * @param {object|Array} headers
+ * @param {string} [emailId]
+ * @returns {Array<{ name: string, value: string }>}
+ */
+function normalizeInternetMessageHeaders(headers, emailId = '') {
+  const normalized = [];
+  const seen = new Set();
+
+  const pushHeader = (name, value) => {
+    const cleanName = String(name || '').trim();
+    const cleanValue = value === undefined || value === null ? '' : String(value).trim();
+    if (!cleanName || !cleanValue) return;
+    const lower = cleanName.toLowerCase();
+    if (lower === 'x-opms-email-id' || seen.has(lower)) return;
+    seen.add(lower);
+    normalized.push({ name: cleanName, value: cleanValue });
+  };
+
+  if (Array.isArray(headers)) {
+    for (const item of headers) {
+      if (item && typeof item === 'object') {
+        pushHeader(item.name, item.value);
+      }
+    }
+  } else if (headers && typeof headers === 'object') {
+    for (const [k, v] of Object.entries(headers)) {
+      pushHeader(k, v);
+    }
+  }
+
+  if (normalized.length > MAX_CALLER_HEADERS) {
+    throw new ApiError(
+      400,
+      `At most ${MAX_CALLER_HEADERS} custom headers are allowed (Microsoft Graph limits internetMessageHeaders to 5 including X-OPMS-Email-Id).`,
+      { count: normalized.length, max: MAX_CALLER_HEADERS },
+      'INVALID_HEADERS'
+    );
+  }
+
+  if (emailId) {
+    normalized.push({ name: 'X-OPMS-Email-Id', value: emailId });
+  }
+  return normalized;
 }
 
 async function updateBatchCounters(batchId) {
@@ -132,6 +182,7 @@ async function executeGraphSend({ emailId, payload }) {
     html,
     text,
     attachments = [],
+    headers = undefined,
     trackOpens = false,
   } = payload;
 
@@ -142,6 +193,7 @@ async function executeGraphSend({ emailId, payload }) {
   }
 
   const graphAttachments = buildGraphAttachments(attachments);
+  const internetMessageHeaders = normalizeInternetMessageHeaders(headers, emailId);
 
   const mailBody = {
     message: {
@@ -152,15 +204,14 @@ async function executeGraphSend({ emailId, payload }) {
       ...(bcc.length > 0 ? { bccRecipients: bcc.map((address) => ({ emailAddress: { address } })) } : {}),
       from: { emailAddress: { address: from, ...(fromName ? { name: fromName } : {}) } },
       replyTo: (replyTo.length > 0 ? replyTo : [from]).map((address) => ({ emailAddress: { address } })),
-      internetMessageHeaders: [
-        { name: 'X-OPMS-Email-Id', value: emailId },
-      ],
+      internetMessageHeaders,
       ...(graphAttachments.length > 0 ? { attachments: graphAttachments } : {}),
     },
     saveToSentItems: true,
   };
 
   try {
+    await consumeSenderQuota(senderGraphId);
     await graphClient.post(`/users/${encodeURIComponent(senderGraphId)}/sendMail`, mailBody);
 
     await EmailLog.updateOne(
@@ -171,34 +222,53 @@ async function executeGraphSend({ emailId, payload }) {
     logger.info(`[EmailService] Sent email ${emailId} from ${from} to ${to}`);
     return { emailId, status: 'sent' };
   } catch (err) {
-    // Re-throw 429 or 5xx so BullMQ worker can apply Retry-After / exponential backoff
-    if (err.graphStatusCode === 429 || (err.graphStatusCode >= 500 && err.graphStatusCode < 600)) {
+    if (err.code === 'DAILY_LIMIT_EXCEEDED') {
+      await markEmailFailed(emailId, err);
+      return { emailId, status: 'failed', error: err.message };
+    }
+
+    // Re-throw per-minute rate limit, 429, 5xx, or transient network/DNS errors (e.g. EAI_AGAIN) for BullMQ retry/delay
+    if (
+      err.code === 'RATE_LIMITED_MINUTE' ||
+      err.isNetworkError ||
+      err.graphStatusCode === 429 ||
+      (err.graphStatusCode >= 500 && err.graphStatusCode < 600)
+    ) {
       throw err;
     }
 
-    await EmailLog.updateOne(
-      { emailId },
-      {
-        $set: {
-          status: 'failed',
-          failedAt: new Date(),
-          error: {
-            code: err.code || 'GRAPH_SEND_FAILED',
-            message: err.message,
-            graphStatusCode: err.graphStatusCode || 500,
-            isBounce: false,
-          },
-        },
-      }
-    );
-    await updateBatchCounters(logDoc.batchId);
-    logger.error(`[EmailService] Failed email ${emailId}: ${err.message}`);
+    await markEmailFailed(emailId, err);
     return { emailId, status: 'failed', error: err.message };
   }
 }
 
+async function markEmailFailed(emailId, err) {
+  if (!emailId) return;
+  const logDoc = await EmailLog.findOneAndUpdate(
+    { emailId },
+    {
+      $set: {
+        status: 'failed',
+        failedAt: new Date(),
+        error: {
+          code: err?.networkCode || err?.code || 'GRAPH_SEND_FAILED',
+          message: err?.message || 'Email send failed',
+          graphStatusCode: err?.graphStatusCode || 500,
+          isBounce: false,
+        },
+      },
+    },
+    { new: true }
+  );
+  if (logDoc) {
+    await updateBatchCounters(logDoc.batchId);
+  }
+  logger.error(`[EmailService] Failed email ${emailId}: ${err?.message || 'unknown error'}`);
+}
+
 async function sendSingleEmail(body, user = null) {
   const sender = await validateTenantSender(body.from);
+  await checkDailyLimit(sender.graphId);
   const toList = parseEmailList(body.to);
   if (!toList.length) {
     throw new ApiError(400, 'At least one valid "to" recipient is required.', undefined, 'INVALID_RECIPIENT');
@@ -206,6 +276,7 @@ async function sendSingleEmail(body, user = null) {
   if (!body.subject || (!body.html && !body.text)) {
     throw new ApiError(400, '"subject" and either "html" or "text" body are required.', undefined, 'INVALID_PAYLOAD');
   }
+  normalizeInternetMessageHeaders(body.headers);
 
   const cc = parseEmailList(body.cc);
   const bcc = parseEmailList(body.bcc);
@@ -248,6 +319,7 @@ async function sendSingleEmail(body, user = null) {
       html: body.html,
       text: body.text,
       attachments: body.attachments || [],
+      headers: body.headers,
       trackOpens: Boolean(body.trackOpens),
     },
   };
@@ -276,6 +348,7 @@ async function sendSingleEmail(body, user = null) {
 
 async function sendBulkEmails(body, user = null) {
   const sender = await validateTenantSender(body.from);
+  await checkDailyLimit(sender.graphId);
   const rawRecipients = Array.isArray(body.recipients) ? body.recipients : [];
   const groupIds = Array.isArray(body.groupIds) ? body.groupIds : [];
 
@@ -302,6 +375,7 @@ async function sendBulkEmails(body, user = null) {
             html: item.html,
             text: item.text,
             attachments: item.attachments,
+            headers: item.headers,
           });
         }
       }
@@ -329,6 +403,8 @@ async function sendBulkEmails(body, user = null) {
   const defaultHtml = body.defaultHtml || body.html || '';
   const defaultText = body.defaultText || body.text || '';
   const defaultReplyTo = parseEmailList(body.replyTo);
+  const defaultHeaders = body.headers;
+  normalizeInternetMessageHeaders(defaultHeaders);
 
   for (const r of recipientItems) {
     const subj = r.subject || defaultSubject;
@@ -395,6 +471,7 @@ async function sendBulkEmails(body, user = null) {
           html: r.html || defaultHtml,
           text: r.text || defaultText,
           attachments: r.attachments || body.attachments || [],
+          headers: r.headers || defaultHeaders,
           trackOpens: Boolean(body.trackOpens),
         },
       },
@@ -483,7 +560,9 @@ async function getBatchStatus(batchId, { includeItems = false, page = 1, limit =
 module.exports = {
   parseEmailList,
   injectOpenTrackingPixel,
+  normalizeInternetMessageHeaders,
   executeGraphSend,
+  markEmailFailed,
   updateBatchCounters,
   sendSingleEmail,
   sendBulkEmails,
