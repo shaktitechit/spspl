@@ -255,3 +255,13 @@ server {
         proxy_pass http://medica_hrms_backend;
     }
 }
+
+server {
+    listen 80;
+    server_name api-email.medicaent.in;
+    location ^~ /.well-known/acme-challenge/ { root /var/www/html; }
+    location / {
+        include /etc/nginx/snippets/proxy-params.conf;
+        proxy_pass http://medica_email_service;
+    }
+}

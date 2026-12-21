@@ -1,0 +1,32 @@
+/**
+ * @fileoverview Redis connection options for BullMQ / ioredis.
+ * @module config/redis
+ */
+const { REDIS_URL } = require('./env');
+const { logger } = require('./logger');
+
+const url = REDIS_URL || 'redis://127.0.0.1:7014';
+
+function parseRedisUrl(raw) {
+  const u = new URL(raw);
+  const dbPath = (u.pathname || '').replace(/^\//, '');
+  const opts = {
+    host: u.hostname || '127.0.0.1',
+    port: Number(u.port || 6379),
+    maxRetriesPerRequest: null,
+  };
+  if (u.username) opts.username = decodeURIComponent(u.username);
+  if (u.password) opts.password = decodeURIComponent(u.password);
+  if (dbPath !== '' && !Number.isNaN(Number(dbPath))) opts.db = Number(dbPath);
+  if (u.protocol === 'rediss:') opts.tls = {};
+  return opts;
+}
+
+const connection = parseRedisUrl(url);
+const projectPrefix = (process.env.COMPOSE_PROJECT_NAME || process.env.CACHE_KEY_PREFIX || '').trim();
+const bullPrefix = projectPrefix ? `${projectPrefix.replace(/[^a-zA-Z0-9_-]/g, '_')}:bull` : 'bull';
+Object.defineProperty(connection, 'bullPrefix', { value: bullPrefix, enumerable: false });
+
+logger.info(`Using Redis at ${connection.host}:${connection.port} (prefix=${bullPrefix})`);
+
+module.exports = connection;

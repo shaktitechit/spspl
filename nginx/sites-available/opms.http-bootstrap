@@ -88,6 +88,10 @@ upstream hrms_frontend {
     server 127.0.0.1:7022;
     keepalive 16;
 }
+upstream email_service {
+    server 127.0.0.1:7023;
+    keepalive 32;
+}
 
 server {
     listen 80;
@@ -281,5 +285,15 @@ server {
     location / {
         include /etc/nginx/snippets/proxy-params.conf;
         proxy_pass http://hrms_backend;
+    }
+}
+
+server {
+    listen 80;
+    server_name api-email.spspl.com;
+    location ^~ /.well-known/acme-challenge/ { root /var/www/html; }
+    location / {
+        include /etc/nginx/snippets/proxy-params.conf;
+        proxy_pass http://email_service;
     }
 }

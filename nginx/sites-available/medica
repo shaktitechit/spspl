@@ -91,6 +91,10 @@ upstream medica_hrms_frontend {
     server 127.0.0.1:5022;
     keepalive 16;
 }
+upstream medica_email_service {
+    server 127.0.0.1:5023;
+    keepalive 32;
+}
 
 # -----------------------------------------------------------------------------
 # HTTP → HTTPS (+ ACME challenge)
@@ -112,7 +116,8 @@ server {
         api-plans.medicaent.in
         api-leads.medicaent.in
         api-expense.medicaent.in
-        api-hrms.medicaent.in;
+        api-hrms.medicaent.in
+        api-email.medicaent.in;
 
     location ^~ /.well-known/acme-challenge/ {
         root /var/www/html;
@@ -345,6 +350,19 @@ server {
     location / {
         include /etc/nginx/snippets/proxy-params.conf;
         proxy_pass http://medica_hrms_backend;
+        proxy_read_timeout 120s;
+    }
+}
+
+server {
+    listen 443 ssl;
+    server_name api-email.medicaent.in;
+    include /etc/nginx/snippets/medica-ssl.conf;
+    client_max_body_size 50m;
+
+    location / {
+        include /etc/nginx/snippets/proxy-params.conf;
+        proxy_pass http://medica_email_service;
         proxy_read_timeout 120s;
     }
 }

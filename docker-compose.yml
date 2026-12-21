@@ -264,6 +264,37 @@ services:
       retries: 5
       start_period: 30s
 
+  email-service:
+    build:
+      context: ./email-service
+      dockerfile: Dockerfile
+      pull: false
+    restart: unless-stopped
+    ports:
+      - "${EMAIL_SERVICE_PORT:-7023}:${EMAIL_SERVICE_PORT:-7023}"
+    env_file: *env_file
+    extra_hosts: *extra_hosts
+    networks:
+      default:
+        aliases:
+          - ${COMPOSE_PROJECT_NAME:-opms}-email-service
+      office-internal:
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      PORT: ${EMAIL_SERVICE_PORT:-7023}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-changeme}@redis:6379
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-opms}
+      CACHE_KEY_PREFIX: ${CACHE_KEY_PREFIX:-${COMPOSE_PROJECT_NAME:-opms}}
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: [ "CMD-SHELL", "node -e \"require('http').get('http://127.0.0.1:'+(process.env.PORT||7023)+'/health',(r)=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))\"" ]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
   notification-service:
     build:
       context: ./notification-service

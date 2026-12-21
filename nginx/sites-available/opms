@@ -94,6 +94,10 @@ upstream hrms_frontend {
     server 127.0.0.1:7022;
     keepalive 16;
 }
+upstream email_service {
+    server 127.0.0.1:7023;
+    keepalive 32;
+}
 
 # -----------------------------------------------------------------------------
 # HTTP → HTTPS (+ ACME challenge)
@@ -117,7 +121,8 @@ server {
         api-expense.spspl.com
         api-hrms.spspl.com
         api-message.spspl.com
-        api-notification.spspl.com;
+        api-notification.spspl.com
+        api-email.spspl.com;
 
     location ^~ /.well-known/acme-challenge/ {
         root /var/www/html;
@@ -380,6 +385,19 @@ server {
     location / {
         include /etc/nginx/snippets/proxy-params.conf;
         proxy_pass http://hrms_backend;
+        proxy_read_timeout 120s;
+    }
+}
+
+server {
+    listen 443 ssl;
+    server_name api-email.spspl.com;
+    include /etc/nginx/snippets/opms-ssl.conf;
+    client_max_body_size 50m;
+
+    location / {
+        include /etc/nginx/snippets/proxy-params.conf;
+        proxy_pass http://email_service;
         proxy_read_timeout 120s;
     }
 }
