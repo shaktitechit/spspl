@@ -186,19 +186,32 @@ export function useFilePreview(token: string | null | undefined) {
       }
 
       try {
-        let fetchUrl = doc.url;
-        if (token && !fetchUrl.includes("token=")) {
-          fetchUrl +=
-            (fetchUrl.includes("?") ? "&" : "?") +
-            `token=${encodeURIComponent(token)}`;
-        }
-
+        const isPresignedUrl = /X-Amz-|X-Amz-Signature|X-Amz-Credential/i.test(doc.url);
         const headers: Record<string, string> = {};
-        if (token && !doc.url.includes("token=")) {
+        if (token && !isPresignedUrl && !doc.url.includes("token=")) {
           headers.Authorization = `Bearer ${token}`;
         }
 
-        const response = await fetch(fetchUrl, { headers });
+        const isRedirectEndpoint =
+          !isPresignedUrl && (/\/catalogs\/[^/]+\/file/i.test(doc.url) || doc.url.includes("/api/files/"));
+
+        let response: Response;
+        if (isRedirectEndpoint) {
+          const sep = doc.url.includes("?") ? "&" : "?";
+          const metaRes = await fetch(`${doc.url}${sep}format=json`, { headers });
+          if (!metaRes.ok) throw new Error(`Failed to load file: ${metaRes.status}`);
+          const contentType = metaRes.headers.get("content-type") || "";
+          if (contentType.includes("application/json")) {
+            const data = (await metaRes.json()) as { url?: string };
+            if (!data?.url) throw new Error("Missing file URL in response");
+            response = await fetch(data.url);
+          } else {
+            response = metaRes;
+          }
+        } else {
+          response = await fetch(doc.url, { headers });
+        }
+
         if (!response.ok) throw new Error(`Failed to load file: ${response.status}`);
         const blob = await response.blob();
         if (previewBlobRef.current) URL.revokeObjectURL(previewBlobRef.current);

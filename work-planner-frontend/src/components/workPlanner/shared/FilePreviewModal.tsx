@@ -252,21 +252,30 @@ export function useFilePreview(token?: string | null) {
 
       try {
         let fetchUrl = resolvePublicAssetUrl(rawUrl, effectiveToken);
-        if (effectiveToken && !fetchUrl.includes("token=")) {
+        const isPresignedUrl = /X-Amz-|X-Amz-Signature|X-Amz-Credential/i.test(fetchUrl);
+        if (effectiveToken && !isPresignedUrl && !fetchUrl.includes("token=")) {
           fetchUrl +=
             (fetchUrl.includes("?") ? "&" : "?") +
             `token=${encodeURIComponent(effectiveToken)}`;
         }
 
         const headers: Record<string, string> = {};
-        // Only set Authorization header if token is not already in query parameters to prevent S3/MinIO redirect rejection
-        if (effectiveToken && !fetchUrl.includes("token=")) {
+        // Only set Authorization header if token is not already in query parameters and not a presigned S3 URL
+        if (effectiveToken && !isPresignedUrl && !fetchUrl.includes("token=")) {
           headers.Authorization = `Bearer ${effectiveToken}`;
         }
 
-        const response = await fetch(fetchUrl, { headers });
+        let response = await fetch(fetchUrl, { headers });
         if (!response.ok) throw new Error(`Failed to load file: ${response.status}`);
-        const contentType = response.headers.get("content-type") || "";
+        let contentType = response.headers.get("content-type") || "";
+        if (contentType.includes("application/json")) {
+          const data = (await response.json()) as { url?: string };
+          if (data?.url) {
+            response = await fetch(data.url);
+            if (!response.ok) throw new Error(`Failed to load file: ${response.status}`);
+            contentType = response.headers.get("content-type") || "";
+          }
+        }
         const blob = await response.blob();
         if (previewBlobRef.current) {
           URL.revokeObjectURL(previewBlobRef.current);

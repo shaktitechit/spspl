@@ -139,23 +139,39 @@ export function resolveFileUrl(url: string, fallbackId?: string): string {
 }
 
 /**
- * Fetches a file blob with auth handling. For `/api/files/` routes, passes `token` via query string
- * so 302 redirects to MinIO/S3 presigned URLs won't include an Authorization header (which S3 rejects).
+ * Fetches a file blob with auth handling. For `/api/files/` routes, requests JSON `{ url }` first
+ * (`?format=json`) and then fetches the presigned S3/MinIO URL directly so Chrome sends the real
+ * page Origin instead of `Origin: null` from a cross-origin 302 redirect.
  * Direct presigned URLs (containing X-Amz-Signature) are fetched without Authorization headers.
  */
 export async function fetchFileBlob(url: string, token?: string | null, fallbackId?: string): Promise<Response> {
-  let fetchUrl = resolveFileUrl(url, fallbackId);
+  const fetchUrl = resolveFileUrl(url, fallbackId);
   const headers: Record<string, string> = {};
 
   const isPresignedUrl = /X-Amz-|X-Amz-Signature|X-Amz-Credential/i.test(fetchUrl);
 
-  if (token && !isPresignedUrl) {
-    if (fetchUrl.includes("/api/files/")) {
-      const sep = fetchUrl.includes("?") ? "&" : "?";
-      fetchUrl = `${fetchUrl}${sep}token=${encodeURIComponent(token)}`;
-    } else if (fetchUrl.startsWith(publicApiOrigin()) || fetchUrl.startsWith("/")) {
+  if (!isPresignedUrl && fetchUrl.includes("/api/files/")) {
+    if (token) {
       headers.Authorization = `Bearer ${token}`;
     }
+    const sep = fetchUrl.includes("?") ? "&" : "?";
+    const metaUrl = `${fetchUrl}${sep}format=json`;
+    const metaRes = await fetch(metaUrl, { headers });
+    if (!metaRes.ok) {
+      return metaRes;
+    }
+    const contentType = metaRes.headers.get("content-type") || "";
+    if (contentType.includes("application/json")) {
+      const data = (await metaRes.json()) as { url?: string };
+      if (data?.url) {
+        return fetch(data.url);
+      }
+    }
+    return metaRes;
+  }
+
+  if (token && !isPresignedUrl && (fetchUrl.startsWith(publicApiOrigin()) || fetchUrl.startsWith("/"))) {
+    headers.Authorization = `Bearer ${token}`;
   }
 
   return fetch(fetchUrl, { headers });

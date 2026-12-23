@@ -76,7 +76,11 @@ exports.getFile = asyncHandler(async (req, res) => {
     return res.status(404).json({ success: false, message: 'File URL not available' });
   }
 
-  // 302 Redirect directly to the freshly generated signed MinIO URL
+  if (String(req.query.format || '').toLowerCase() === 'json') {
+    return res.json({ success: true, url: targetUrl });
+  }
+
+  // 302 Redirect directly to the freshly generated signed S3/MinIO URL
   res.redirect(302, targetUrl);
 });
 

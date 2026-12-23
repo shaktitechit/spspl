@@ -253,16 +253,19 @@ async function resolveFileIdFromResource(att, fileId) {
   return null;
 }
 
-exports.redirectToViewUrl = asyncHandler(async (req, res) => {
-  const fileId = req.params.fileId;
+/**
+ * Resolves a direct or presigned URL for a file record without sending a response.
+ * Returns null if no valid URL can be resolved.
+ */
+async function resolveFileTargetUrl(fileId, getPresignedUrlFn, selfPathSuffix) {
   const att = await findAttachmentRecord(fileId);
 
   if (att && att.url && /^https?:\/\//i.test(att.url) && !att.url.includes(`/api/files/${fileId}`)) {
     if (!isPresignedUrl(att.url) && !att.url.includes('minio')) {
-      return res.redirect(302, att.url);
+      return att.url;
     }
     if (!isPresignedUrlExpired(att.url)) {
-      return res.redirect(302, att.url);
+      return att.url;
     }
   }
 
@@ -270,9 +273,9 @@ exports.redirectToViewUrl = asyncHandler(async (req, res) => {
 
   for (const candidate of candidates) {
     try {
-      const presignedUrl = await getViewPresignedUrl(candidate);
+      const presignedUrl = await getPresignedUrlFn(candidate);
       if (presignedUrl) {
-        return res.redirect(302, presignedUrl);
+        return presignedUrl;
       }
     } catch (_err) {
       // try next candidate
@@ -283,19 +286,36 @@ exports.redirectToViewUrl = asyncHandler(async (req, res) => {
   const fallbackId = await resolveFileIdFromResource(att, fileId);
   if (fallbackId) {
     try {
-      const presignedUrl = await getViewPresignedUrl(fallbackId);
+      const presignedUrl = await getPresignedUrlFn(fallbackId);
       if (presignedUrl) {
-        return res.redirect(302, presignedUrl);
+        return presignedUrl;
       }
     } catch (_err) {
       // try next candidate
     }
   }
 
-  if (att && att.url && /^https?:\/\//i.test(att.url) && !att.url.includes(`/api/files/${fileId}/view`)) {
+  if (att && att.url && /^https?:\/\//i.test(att.url) && !att.url.includes(`/api/files/${fileId}${selfPathSuffix}`)) {
     if (!isPresignedUrlExpired(att.url)) {
-      return res.redirect(302, att.url);
+      return att.url;
     }
+  }
+
+  return null;
+}
+
+function wantsJsonResponse(req) {
+  return String(req.query.format || '').toLowerCase() === 'json' || req.path.endsWith('-url');
+}
+
+exports.redirectToViewUrl = asyncHandler(async (req, res) => {
+  const targetUrl = await resolveFileTargetUrl(req.params.fileId, getViewPresignedUrl, '/view');
+
+  if (targetUrl) {
+    if (wantsJsonResponse(req)) {
+      return res.json({ url: targetUrl });
+    }
+    return res.redirect(302, targetUrl);
   }
 
   // Always serve SVG placeholder with HTTP 200 for view requests when file payload is missing
@@ -305,48 +325,13 @@ exports.redirectToViewUrl = asyncHandler(async (req, res) => {
 });
 
 exports.redirectToDownloadUrl = asyncHandler(async (req, res) => {
-  const fileId = req.params.fileId;
-  const att = await findAttachmentRecord(fileId);
+  const targetUrl = await resolveFileTargetUrl(req.params.fileId, getDownloadPresignedUrl, '/download');
 
-  if (att && att.url && /^https?:\/\//i.test(att.url) && !att.url.includes(`/api/files/${fileId}`)) {
-    if (!isPresignedUrl(att.url) && !att.url.includes('minio')) {
-      return res.redirect(302, att.url);
+  if (targetUrl) {
+    if (wantsJsonResponse(req)) {
+      return res.json({ url: targetUrl });
     }
-    if (!isPresignedUrlExpired(att.url)) {
-      return res.redirect(302, att.url);
-    }
-  }
-
-  const candidates = getCandidates(fileId, att);
-
-  for (const candidate of candidates) {
-    try {
-      const presignedUrl = await getDownloadPresignedUrl(candidate);
-      if (presignedUrl) {
-        return res.redirect(302, presignedUrl);
-      }
-    } catch (_err) {
-      // try next candidate
-    }
-  }
-
-  // Fallback: lookup file ID from file-management service by resource type & ID
-  const fallbackId = await resolveFileIdFromResource(att, fileId);
-  if (fallbackId) {
-    try {
-      const presignedUrl = await getDownloadPresignedUrl(fallbackId);
-      if (presignedUrl) {
-        return res.redirect(302, presignedUrl);
-      }
-    } catch (_err) {
-      // try next candidate
-    }
-  }
-
-  if (att && att.url && /^https?:\/\//i.test(att.url) && !att.url.includes(`/api/files/${fileId}/download`)) {
-    if (!isPresignedUrlExpired(att.url)) {
-      return res.redirect(302, att.url);
-    }
+    return res.redirect(302, targetUrl);
   }
 
   throw new ApiError(404, 'File not found or file-management service unable to resolve download URL');
