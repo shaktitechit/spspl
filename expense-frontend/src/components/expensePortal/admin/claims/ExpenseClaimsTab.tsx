@@ -19,6 +19,7 @@ import {
   Layers,
   Table as TableIcon,
   ChevronsUpDown,
+  Filter,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -114,6 +115,10 @@ export function ExpenseClaimsTab({
 
   const [statusFilter, setStatusFilter] = useState<string>(isFinance ? "approved" : "all");
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [draftSearch, setDraftSearch] = useState<string>("");
+  const [draftExecutive, setDraftExecutive] = useState<string>(selectedExecutive);
+  const [draftDateFrom, setDraftDateFrom] = useState<string>(dateFrom);
+  const [draftDateTo, setDraftDateTo] = useState<string>(dateTo);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const [viewMode, setViewMode] = useState<"grouped" | "flat">("grouped");
   const [collapsedDates, setCollapsedDates] = useState<Record<string, boolean>>({});
@@ -144,6 +149,18 @@ export function ExpenseClaimsTab({
     }
   }, [isFinance, statusFilter]);
 
+  useEffect(() => {
+    setDraftExecutive(selectedExecutive);
+  }, [selectedExecutive]);
+
+  useEffect(() => {
+    setDraftDateFrom(dateFrom);
+  }, [dateFrom]);
+
+  useEffect(() => {
+    setDraftDateTo(dateTo);
+  }, [dateTo]);
+
   const currentMonthRange = useMemo(() => getCurrentMonthRange(), []);
   const isCurrentMonthActive = Boolean(
     dateFrom &&
@@ -155,16 +172,47 @@ export function ExpenseClaimsTab({
   const hasActiveFilters = Boolean(
     (!isFinance && statusFilter !== "all") ||
     (selectedExecutive && selectedExecutive !== "all") ||
+    (draftExecutive && draftExecutive !== "all") ||
     dateFrom ||
     dateTo ||
-    searchQuery
+    draftDateFrom ||
+    draftDateTo ||
+    searchQuery ||
+    draftSearch
   );
+
+  function applyFilters(overrides?: {
+    search?: string;
+    executive?: string;
+    from?: string;
+    to?: string;
+  }) {
+    const nextSearch = overrides?.search !== undefined ? overrides.search : draftSearch;
+    const nextExec = overrides?.executive !== undefined ? overrides.executive : draftExecutive;
+    const nextFrom = overrides?.from !== undefined ? overrides.from : draftDateFrom;
+    const nextTo = overrides?.to !== undefined ? overrides.to : draftDateTo;
+
+    if (nextFrom && nextTo && nextFrom > nextTo) {
+      toast.error("From Date cannot be later than To Date.");
+      return;
+    }
+
+    setSearchQuery(nextSearch);
+    setSelectedExecutive(nextExec);
+    setDateFrom(nextFrom);
+    setDateTo(nextTo);
+    setCurrentPage(1);
+  }
 
   function resetFilters() {
     setStatusFilter(isFinance ? "approved" : "all");
+    setDraftExecutive("all");
     setSelectedExecutive("all");
+    setDraftDateFrom("");
     setDateFrom("");
+    setDraftDateTo("");
     setDateTo("");
+    setDraftSearch("");
     setSearchQuery("");
     setCurrentPage(1);
   }
@@ -1246,13 +1294,19 @@ export function ExpenseClaimsTab({
       </div>
 
       {/* Controls Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 bg-card p-3 rounded-2xl border border-border shadow-2xs">
-        <div className="relative flex-1 min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 bg-card p-3 rounded-2xl border border-border shadow-2xs flex-wrap">
+        <div className="relative flex-1 min-w-[200px]">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted pointer-events-none" />
           <input
             type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            value={draftSearch}
+            onChange={(e) => setDraftSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                applyFilters();
+              }
+            }}
             placeholder="Search category, description, executive..."
             className="w-full rounded-lg border border-border bg-surface-muted pl-9 pr-3 py-1.5 text-xs text-foreground outline-none focus:border-primary"
           />
@@ -1263,34 +1317,37 @@ export function ExpenseClaimsTab({
             <Users className="h-3.5 w-3.5 text-muted shrink-0" />
             <SearchableUserSelect
               options={executiveOptions}
-              value={selectedExecutive}
-              onChange={(val) => {
-                setSelectedExecutive(val);
-                setCurrentPage(1);
-              }}
+              value={draftExecutive}
+              onChange={(val) => setDraftExecutive(val)}
               allLabel="All Users"
               buttonClassName="min-w-[155px] max-w-[210px]"
             />
           </div>
         )}
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 flex-wrap">
           <input
             type="date"
-            value={dateFrom}
-            onChange={(e) => {
-              setDateFrom(e.target.value);
-              setCurrentPage(1);
+            value={draftDateFrom}
+            onChange={(e) => setDraftDateFrom(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                applyFilters();
+              }
             }}
             className="rounded-lg border border-border bg-surface-muted px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
           />
           <span className="text-xs text-muted">to</span>
           <input
             type="date"
-            value={dateTo}
-            onChange={(e) => {
-              setDateTo(e.target.value);
-              setCurrentPage(1);
+            value={draftDateTo}
+            onChange={(e) => setDraftDateTo(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                applyFilters();
+              }
             }}
             className="rounded-lg border border-border bg-surface-muted px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
           />
@@ -1298,9 +1355,9 @@ export function ExpenseClaimsTab({
             type="button"
             onClick={() => {
               const range = getCurrentMonthRange();
-              setDateFrom(range.from);
-              setDateTo(range.to);
-              setCurrentPage(1);
+              setDraftDateFrom(range.from);
+              setDraftDateTo(range.to);
+              applyFilters({ from: range.from, to: range.to });
             }}
             className={`rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition cursor-pointer whitespace-nowrap ${isCurrentMonthActive
                 ? "border-primary/40 bg-primary/10 text-primary"
@@ -1309,6 +1366,16 @@ export function ExpenseClaimsTab({
             title="Filter to current month"
           >
             This Month
+          </button>
+          <button
+            type="button"
+            onClick={() => applyFilters()}
+            disabled={isLoading}
+            className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground hover:bg-primary-hover active:scale-95 transition cursor-pointer whitespace-nowrap shadow-2xs disabled:opacity-50"
+            title="Apply search, user, and date filters"
+          >
+            <Filter className="h-3.5 w-3.5" />
+            <span>Filter</span>
           </button>
         </div>
 

@@ -23,6 +23,7 @@ export function putToPresignedUrl(presignedUrl, headerMap, bodyBuffer) {
     port: u.port || (isHttps ? 443 : 80),
     path: `${u.pathname}${u.search}`,
     method: "PUT",
+    family: 4,
     headers,
     ...(isHttps
       ? { rejectUnauthorized: !FILE_MANAGEMENT_PRESIGNED_TLS_INSECURE }

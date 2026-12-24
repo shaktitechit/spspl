@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import {
   Search,
   RefreshCw,
@@ -14,6 +14,7 @@ import {
   CreditCard,
   Building2,
   Zap,
+  Filter,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -80,6 +81,10 @@ export function ExpenseAdvancesTab({
 }: ExpenseAdvancesTabProps) {
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [draftSearch, setDraftSearch] = useState<string>("");
+  const [draftExecutive, setDraftExecutive] = useState<string>(selectedExecutive);
+  const [draftDateFrom, setDraftDateFrom] = useState<string>(dateFrom);
+  const [draftDateTo, setDraftDateTo] = useState<string>(dateTo);
   const [currentPage, setCurrentPage] = useState<number>(1);
   const perms = useMemo(() => getExpensePermissions(currentUser), [currentUser]);
 
@@ -218,19 +223,51 @@ export function ExpenseAdvancesTab({
     );
   }
 
+  useEffect(() => {
+    setDraftExecutive(selectedExecutive);
+  }, [selectedExecutive]);
+
+  useEffect(() => {
+    setDraftDateFrom(dateFrom);
+  }, [dateFrom]);
+
+  useEffect(() => {
+    setDraftDateTo(dateTo);
+  }, [dateTo]);
+
   const hasActiveFilters = Boolean(
     statusFilter !== "all" ||
     (selectedExecutive && selectedExecutive !== "all") ||
+    (draftExecutive && draftExecutive !== "all") ||
     dateFrom ||
     dateTo ||
-    searchQuery
+    draftDateFrom ||
+    draftDateTo ||
+    searchQuery ||
+    draftSearch
   );
+
+  function applyFilters() {
+    if (draftDateFrom && draftDateTo && draftDateFrom > draftDateTo) {
+      toast.error("From Date cannot be later than To Date.");
+      return;
+    }
+    setSearchQuery(draftSearch);
+    setSelectedExecutive(draftExecutive);
+    setDateFrom(draftDateFrom);
+    setDateTo(draftDateTo);
+    setCurrentPage(1);
+  }
 
   function resetFilters() {
     setStatusFilter("all");
+    setDraftExecutive("all");
     setSelectedExecutive("all");
+    setDraftDateFrom("");
     setDateFrom("");
+    setDraftDateTo("");
     setDateTo("");
+    setDraftSearch("");
     setSearchQuery("");
     setCurrentPage(1);
   }
@@ -282,13 +319,19 @@ export function ExpenseAdvancesTab({
       </div>
 
       {/* Filter Toolbar */}
-      <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 bg-card p-3 rounded-2xl border border-border shadow-2xs">
-        <div className="relative flex-1 min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 bg-card p-3 rounded-2xl border border-border shadow-2xs flex-wrap">
+        <div className="relative flex-1 min-w-[200px]">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted pointer-events-none" />
           <input
             type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
+            value={draftSearch}
+            onChange={(e) => setDraftSearch(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                applyFilters();
+              }
+            }}
             placeholder="Search advance number, purpose, executive..."
             className="w-full rounded-lg border border-border bg-surface-muted pl-9 pr-3 py-1.5 text-xs text-foreground outline-none focus:border-primary"
           />
@@ -299,37 +342,50 @@ export function ExpenseAdvancesTab({
             <Users className="h-3.5 w-3.5 text-muted shrink-0" />
             <SearchableUserSelect
               options={executiveOptions}
-              value={selectedExecutive}
-              onChange={(val) => {
-                setSelectedExecutive(val);
-                setCurrentPage(1);
-              }}
+              value={draftExecutive}
+              onChange={(val) => setDraftExecutive(val)}
               allLabel="All Users"
               buttonClassName="min-w-[155px] max-w-[210px]"
             />
           </div>
         )}
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 flex-wrap">
           <input
             type="date"
-            value={dateFrom}
-            onChange={(e) => {
-              setDateFrom(e.target.value);
-              setCurrentPage(1);
+            value={draftDateFrom}
+            onChange={(e) => setDraftDateFrom(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                applyFilters();
+              }
             }}
             className="rounded-lg border border-border bg-surface-muted px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
           />
           <span className="text-xs text-muted">to</span>
           <input
             type="date"
-            value={dateTo}
-            onChange={(e) => {
-              setDateTo(e.target.value);
-              setCurrentPage(1);
+            value={draftDateTo}
+            onChange={(e) => setDraftDateTo(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                applyFilters();
+              }
             }}
             className="rounded-lg border border-border bg-surface-muted px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
           />
+          <button
+            type="button"
+            onClick={applyFilters}
+            disabled={isLoading}
+            className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground hover:bg-primary-hover active:scale-95 transition cursor-pointer whitespace-nowrap shadow-2xs disabled:opacity-50"
+            title="Apply search, user, and date filters"
+          >
+            <Filter className="h-3.5 w-3.5" />
+            <span>Filter</span>
+          </button>
         </div>
 
         {hasActiveFilters && (

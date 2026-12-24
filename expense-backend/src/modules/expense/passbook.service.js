@@ -5,7 +5,7 @@
 const { getModels } = require('../../data/mongoRegistry');
 const { startOfDay, endOfDay } = require('./expense.constants');
 const { ApiError, toPlain } = require('./expense.common');
-const { getVisibleSalesUserIds, canAccessSalesUser } = require('./teamVisibility.service');
+const { userId, getVisibleSalesUserIds, canAccessSalesUser } = require('./teamVisibility.service');
 const mongoose = require('mongoose');
 
 function asObjectId(id) {
@@ -105,22 +105,51 @@ function resolveEventDate(preferredDate, timestampFallback) {
 }
 
 /**
+ * Resolves sales_user filter condition for KPI, analytics, and balances based on `query.scope` ('global' | 'team' | 'my' | 'mine').
+ */
+async function resolveScopedSalesUserMatch(query = {}, actor) {
+  const scope = String(query.scope || query.ownership || '').toLowerCase();
+  const selfId = actor ? String(userId(actor) || '') : '';
+  const selfOid = asObjectId(selfId);
+  const visible = actor ? await getVisibleSalesUserIds(actor) : null;
+
+  if (scope === 'my' || scope === 'mine') {
+    if (!selfId) return { $in: [] };
+    if (visible !== null && !visible.includes(selfId)) return { $in: [] };
+    return selfOid || selfId;
+  }
+
+  if (scope === 'team') {
+    if (visible === null) {
+      const selfIds = [selfOid, selfId].filter(Boolean);
+      return selfIds.length > 0 ? { $nin: selfIds } : null;
+    }
+    const teamOnly = visible.filter((id) => String(id) !== selfId);
+    return { $in: teamOnly.map(asObjectId).filter(Boolean) };
+  }
+
+  if (visible !== null) {
+    return { $in: visible.map(asObjectId).filter(Boolean) };
+  }
+  return null;
+}
+
+/**
  * Computes high-level KPI metrics for the portal.
  */
 async function getExpenseKpiSummary(query = {}, actor) {
   const { WorkPlanExpense, WorkPlanTourAdvance, WorkPlanExpenseSettlement } = getModels();
 
-  const visible = actor ? await getVisibleSalesUserIds(actor) : null;
-  const visibleOids = visible ? visible.map(asObjectId).filter(Boolean) : null;
+  const scopedUserMatch = await resolveScopedSalesUserMatch(query, actor);
 
   const expenseMatch = { deletedAt: null, status: { $ne: 'draft' } };
   const advanceMatch = { deletedAt: null };
   const settlementMatch = { deletedAt: null };
 
-  if (visibleOids) {
-    expenseMatch.sales_user = { $in: visibleOids };
-    advanceMatch.sales_user = { $in: visibleOids };
-    settlementMatch.sales_user = { $in: visibleOids };
+  if (scopedUserMatch !== null) {
+    expenseMatch.sales_user = scopedUserMatch;
+    advanceMatch.sales_user = scopedUserMatch;
+    settlementMatch.sales_user = scopedUserMatch;
   }
 
   const periodFilter = parsePeriodFilter(query);
@@ -381,8 +410,25 @@ async function getExecutiveBalances(query = {}, actor) {
     userFilter.is_active = false;
   }
 
+  const scope = String(query.scope || query.ownership || '').toLowerCase();
+  const selfId = actor ? String(userId(actor) || '') : '';
+  const selfOid = asObjectId(selfId);
   const visible = actor ? await getVisibleSalesUserIds(actor) : null;
-  if (visible !== null) {
+
+  if (scope === 'my' || scope === 'mine') {
+    if (!selfId || (visible !== null && !visible.includes(selfId))) {
+      return { total: 0, page: 1, limit: 10, pages: 1, data: [] };
+    }
+    userFilter._id = selfOid || selfId;
+  } else if (scope === 'team') {
+    if (visible !== null) {
+      const teamOnly = visible.filter((id) => String(id) !== selfId);
+      userFilter._id = { $in: teamOnly.map(asObjectId).filter(Boolean) };
+    } else {
+      const selfIds = [selfOid, selfId].filter(Boolean);
+      if (selfIds.length > 0) userFilter._id = { $nin: selfIds };
+    }
+  } else if (visible !== null) {
     // When actor is manager or coordinator, they see ALL users mapped under them (and themselves)
     const visibleOids = visible.map(asObjectId).filter(Boolean);
     userFilter._id = { $in: visibleOids };
@@ -1355,8 +1401,7 @@ async function getMonthlyExpenseAnalytics(query = {}, actor) {
   const startOfYear = new Date(Date.UTC(year, 0, 1, 0, 0, 0));
   const endOfYear = new Date(Date.UTC(year, 11, 31, 23, 59, 59, 999));
 
-  const visible = actor ? await getVisibleSalesUserIds(actor) : null;
-  const visibleOids = visible ? visible.map(asObjectId).filter(Boolean) : null;
+  const scopedUserMatch = await resolveScopedSalesUserMatch(query, actor);
 
   const expenseMatch = {
     deletedAt: null,
@@ -1380,10 +1425,10 @@ async function getMonthlyExpenseAnalytics(query = {}, actor) {
     ],
   };
 
-  if (visibleOids) {
-    expenseMatch.sales_user = { $in: visibleOids };
-    advanceMatch.sales_user = { $in: visibleOids };
-    settlementMatch.sales_user = { $in: visibleOids };
+  if (scopedUserMatch !== null) {
+    expenseMatch.sales_user = scopedUserMatch;
+    advanceMatch.sales_user = scopedUserMatch;
+    settlementMatch.sales_user = scopedUserMatch;
   }
 
   const [monthlyExpenses, monthlyAdvances, monthlySettlements] = await Promise.all([

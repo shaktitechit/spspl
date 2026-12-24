@@ -13,10 +13,11 @@ import {
   BadgeAlert,
 } from "lucide-react";
 import type { ExpenseKpiSummaryData } from "@/types/expense";
+import type { DashboardScope } from "@/components/expensePortal/dashboard/DashboardHeader";
 
 export interface DashboardQuickAccessProps {
   kpis?: ExpenseKpiSummaryData;
-  activeScope: "global" | "team";
+  activeScope: DashboardScope;
   totalUsersCount?: number;
 }
 
@@ -57,7 +58,7 @@ export function DashboardQuickAccess({
     },
     {
       id: "team_ledgers",
-      title: isGlobal ? "All Staff Ledgers" : "Team Ledgers",
+      title: isGlobal ? "All Staff Ledgers" : activeScope === "my" ? "My Passbook" : "Team Ledgers",
       subtitle: "Passbooks & Running Ledgers",
       description: "Running debits, credits, unspent advances, and passbook statements.",
       href: "/dashboard/ledgers",

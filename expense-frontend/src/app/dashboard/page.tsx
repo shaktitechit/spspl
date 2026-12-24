@@ -14,7 +14,7 @@ import {
   useGetWorkPlannerUsersQuery,
 } from "@/store/api/expenseApiSlice";
 import { useExpenseRole } from "@/context/ExpenseRoleContext";
-import { DashboardHeader } from "@/components/expensePortal/dashboard/DashboardHeader";
+import { DashboardHeader, type DashboardScope } from "@/components/expensePortal/dashboard/DashboardHeader";
 import { DashboardKpiWidgets } from "@/components/expensePortal/dashboard/DashboardKpiWidgets";
 import { DashboardQuickAccess } from "@/components/expensePortal/dashboard/DashboardQuickAccess";
 import { DashboardMonthlyChart } from "@/components/expensePortal/dashboard/DashboardMonthlyChart";
@@ -29,21 +29,25 @@ export default function ExpenseDashboardPage() {
     user,
   } = useExpenseRole();
 
-  // Determine scope based on access roles:
-  // Admin & Finance -> "global" default
-  // Manager & Coordinator -> "team" default
-  const defaultScope: "global" | "team" = useMemo(() => {
-    if (isAdmin || isFinance) return "global";
-    return "team";
-  }, [isAdmin, isFinance]);
+  // Determine available scopes & default scope based on access roles:
+  // Admin -> global, team, my (default: global)
+  // Manager / Coordinator -> team, my (default: team)
+  // Finance -> global (default: global)
+  // Staff -> my (default: my)
+  const availableScopes = useMemo<DashboardScope[]>(() => {
+    if (isAdmin) return ["global", "team", "my"];
+    if (isManager || isCoordinator) return ["team", "my"];
+    if (isFinance) return ["global"];
+    return ["my"];
+  }, [isAdmin, isFinance, isManager, isCoordinator]);
 
-  const [activeScope, setActiveScope] = useState<"global" | "team">(defaultScope);
+  const defaultScope: DashboardScope = availableScopes[0];
+
+  const [activeScope, setActiveScope] = useState<DashboardScope>(defaultScope);
 
   useEffect(() => {
     setActiveScope(defaultScope);
   }, [defaultScope]);
-
-  const canToggleScope = isAdmin;
 
   // Monthly Chart State
   const currentYear = new Date().getFullYear();
@@ -99,7 +103,7 @@ export default function ExpenseDashboardPage() {
       <DashboardHeader
         user={user}
         activeScope={activeScope}
-        canToggleScope={canToggleScope}
+        availableScopes={availableScopes}
         onScopeChange={setActiveScope}
         isAdmin={isAdmin}
         isFinance={isFinance}

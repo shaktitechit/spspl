@@ -24,6 +24,10 @@ x-env-file: &env_file
 x-extra-hosts: &extra_hosts
   - "host.docker.internal:host-gateway"
 
+x-dns: &dns
+  - 8.8.8.8
+  - 1.1.1.1
+
 services:
 
   redis:
@@ -56,6 +60,7 @@ services:
       - "${AUTH_SERVICE_PORT:-7003}:${AUTH_SERVICE_PORT:-7003}"
     env_file: *env_file
     extra_hosts: *extra_hosts
+    dns: *dns
     networks:
       default:
         aliases:
@@ -81,6 +86,7 @@ services:
       - "${PRODUCT_SERVICE_PORT:-7005}:${PRODUCT_SERVICE_PORT:-7005}"
     env_file: *env_file
     extra_hosts: *extra_hosts
+    dns: *dns
     networks:
       default:
         aliases:
@@ -106,6 +112,7 @@ services:
       - "${PARTY_SERVICE_PORT:-7006}:${PARTY_SERVICE_PORT:-7006}"
     env_file: *env_file
     extra_hosts: *extra_hosts
+    dns: *dns
     networks:
       default:
         aliases:
@@ -131,6 +138,7 @@ services:
       - "${WORK_PLANNER_BACKEND_PORT:-7007}:${WORK_PLANNER_BACKEND_PORT:-7007}"
     env_file: *env_file
     extra_hosts: *extra_hosts
+    dns: *dns
     networks:
       default:
         aliases:
@@ -164,6 +172,7 @@ services:
       - "${LEAD_MANAGER_BACKEND_PORT:-7009}:${LEAD_MANAGER_BACKEND_PORT:-7009}"
     env_file: *env_file
     extra_hosts: *extra_hosts
+    dns: *dns
     networks:
       default:
         aliases:
@@ -211,6 +220,7 @@ services:
       - "${EXPENSE_BACKEND_PORT:-7015}:${EXPENSE_BACKEND_PORT:-7015}"
     env_file: *env_file
     extra_hosts: *extra_hosts
+    dns: *dns
     networks:
       default:
         aliases:
@@ -241,6 +251,7 @@ services:
       - "${MESSAGE_SERVICE_PORT:-7011}:${MESSAGE_SERVICE_PORT:-7011}"
     env_file: *env_file
     extra_hosts: *extra_hosts
+    dns: *dns
     networks:
       default:
         aliases:
@@ -274,6 +285,7 @@ services:
       - "${EMAIL_SERVICE_PORT:-7023}:${EMAIL_SERVICE_PORT:-7023}"
     env_file: *env_file
     extra_hosts: *extra_hosts
+    dns: *dns
     networks:
       default:
         aliases:
@@ -305,6 +317,7 @@ services:
       - "${NOTIFICATION_SERVICE_PORT:-7012}:${NOTIFICATION_SERVICE_PORT:-7012}"
     env_file: *env_file
     extra_hosts: *extra_hosts
+    dns: *dns
     networks:
       default:
         aliases:
@@ -336,6 +349,7 @@ services:
       - "${CHAT_SERVICE_PORT:-7017}:${CHAT_SERVICE_PORT:-7017}"
     env_file: *env_file
     extra_hosts: *extra_hosts
+    dns: *dns
     networks:
       default:
         aliases:
@@ -369,6 +383,7 @@ services:
       - "${SOCKET_SERVICE_PORT:-7018}:${SOCKET_SERVICE_PORT:-7018}"
     env_file: *env_file
     extra_hosts: *extra_hosts
+    dns: *dns
     networks:
       - default
     environment:
@@ -415,6 +430,7 @@ services:
       - "${AUDIO_SERVICE_PORT:-7019}:${AUDIO_SERVICE_PORT:-7019}"
     env_file: *env_file
     extra_hosts: *extra_hosts
+    dns: *dns
     networks:
       - default
     environment:
@@ -442,6 +458,7 @@ services:
       - "${VIDEO_SERVICE_PORT:-7020}:${VIDEO_SERVICE_PORT:-7020}"
     env_file: *env_file
     extra_hosts: *extra_hosts
+    dns: *dns
     networks:
       - default
     environment:
@@ -469,6 +486,7 @@ services:
       - "${OPMS_BACKEND_PORT:-7001}:${OPMS_BACKEND_PORT:-7001}"
     env_file: *env_file
     extra_hosts: *extra_hosts
+    dns: *dns
     networks:
       default:
         aliases:
@@ -734,6 +752,7 @@ services:
       - "${HRMS_BACKEND_PORT:-7021}:${HRMS_BACKEND_PORT:-7021}"
     env_file: *env_file
     extra_hosts: *extra_hosts
+    dns: *dns
     networks:
       default:
         aliases:

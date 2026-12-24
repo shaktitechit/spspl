@@ -15,11 +15,12 @@ import {
   ChevronDown,
 } from "lucide-react";
 import type { ExecutiveBalanceItem } from "@/types/expense";
+import type { DashboardScope } from "@/components/expensePortal/dashboard/DashboardHeader";
 
 export interface DashboardUserLedgerTableProps {
   balances: ExecutiveBalanceItem[];
   isLoading?: boolean;
-  activeScope: "global" | "team";
+  activeScope: DashboardScope;
   // Filter controls
   searchQuery: string;
   onSearchChange: (q: string) => void;
