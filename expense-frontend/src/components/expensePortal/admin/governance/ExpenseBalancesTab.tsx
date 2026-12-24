@@ -35,6 +35,7 @@ import {
 } from "@/components/expensePortal/finance/reports/exportPdfReport";
 import { downloadExcelReport } from "@/components/expensePortal/finance/reports/exportExcelReport";
 import { getCurrentMonthRange } from "@/components/expensePortal/shared/dateRangeHelpers";
+import { SearchableUserSelect, type UserSelectOption } from "@/components/expensePortal/shared/SearchableUserSelect";
 import { toast } from "sonner";
 import type { AuthUser, ExecutiveBalanceItem } from "@/types/workPlanner";
 import type { ExecutiveTotals } from "@/types/expense";
@@ -44,7 +45,7 @@ interface ExpenseBalancesTabProps {
   ownershipScope: "mine" | "team";
   selectedExecutive: string;
   setSelectedExecutive: (id: string) => void;
-  executiveOptions: Array<{ id: string; name: string }>;
+  executiveOptions: UserSelectOption[];
   elevatedOnly?: boolean;
   onTotalsChange?: (totals: ExecutiveTotals) => void;
   dateFrom?: string;
@@ -100,14 +101,15 @@ export function ExpenseBalancesTab({
   const queryParams = useMemo(() => {
     const p: Record<string, string | number | boolean | undefined> = {
       page: currentPage,
-      limit: 100,
+      limit: 10,
     };
     if (elevatedOnly) p.elevated = "true";
     if (selectedExecutive && selectedExecutive !== "all") p.user_id = selectedExecutive;
+    if (searchQuery.trim()) p.search = searchQuery.trim();
     if (!elevatedOnly && localDateFrom) p.from_date = localDateFrom;
     if (!elevatedOnly && localDateTo) p.to_date = localDateTo;
     return p;
-  }, [currentPage, selectedExecutive, localDateFrom, localDateTo, elevatedOnly]);
+  }, [currentPage, selectedExecutive, searchQuery, localDateFrom, localDateTo, elevatedOnly]);
 
   const { data: balancesRes, isLoading, refetch } = useGetExecutiveBalancesQuery(queryParams, {
     skip: !isFilterApplied,
@@ -596,30 +598,28 @@ export function ExpenseBalancesTab({
             <input
               type="text"
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(1);
+              }}
               placeholder={elevatedOnly ? "Search team member name, email, department..." : "Search user name, email, department..."}
               className="w-full rounded-lg border border-border bg-surface-muted pl-9 pr-3 py-1.5 text-xs text-foreground outline-none focus:border-primary"
             />
           </div>
 
-          {(ownershipScope === "team" || elevatedOnly) && availableExecutiveOptions.length > 0 && (
+          {availableExecutiveOptions.length > 0 && (
             <div className="flex items-center gap-1.5 shrink-0">
               <Users className="h-3.5 w-3.5 text-muted shrink-0" />
-              <select
+              <SearchableUserSelect
+                options={availableExecutiveOptions}
                 value={selectedExecutive}
-                onChange={(e) => {
-                  setSelectedExecutive(e.target.value);
+                onChange={(val) => {
+                  setSelectedExecutive(val);
                   setCurrentPage(1);
                 }}
-                className="rounded-lg border border-border bg-surface-muted px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary max-w-[170px] truncate"
-              >
-                <option value="all">{elevatedOnly ? "All Team Members" : "All Users"}</option>
-                {availableExecutiveOptions.map((exec) => (
-                  <option key={exec.id} value={exec.id}>
-                    {exec.name}
-                  </option>
-                ))}
-              </select>
+                allLabel={elevatedOnly ? "All Team Members" : "All Users"}
+                buttonClassName="min-w-[150px] max-w-[190px]"
+              />
             </div>
           )}
 

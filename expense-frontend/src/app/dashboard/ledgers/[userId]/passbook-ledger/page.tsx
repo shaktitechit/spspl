@@ -34,6 +34,11 @@ import {
   useAmendExpenseAuthorizationMutation,
   useApproveExpenseMutation,
   useRejectExpenseMutation,
+  useRevertRejectedExpenseMutation,
+  useBulkAuthorizeExpensesMutation,
+  useBulkApproveExpensesMutation,
+  useBulkRejectExpensesMutation,
+  useBulkRevertRejectedExpensesMutation,
   useAmendExpenseApprovalMutation,
   useDisburseTourAdvanceMutation,
 } from "@/store/api/expenseApiSlice";
@@ -49,6 +54,7 @@ import {
   canAuthorizeExpenseRecord,
   canApproveExpenseRecord,
   canRejectExpenseRecord,
+  canRevertRejectedExpenseRecord,
   canAmendAuthorizationRecord,
   canAmendApprovalRecord,
 } from "@/components/expensePortal/shared/expensePermissions";
@@ -63,6 +69,8 @@ import { AuthorizeExpenseModal } from "@/components/expensePortal/admin/claims/A
 import { ApproveExpenseModal } from "@/components/expensePortal/admin/claims/ApproveExpenseModal";
 import { AmendApprovalModal, type AmendExpenseTarget } from "@/components/expensePortal/shared/AmendApprovalModal";
 import { RejectExpenseModal } from "@/components/expensePortal/admin/claims/RejectExpenseModal";
+import { RevertRejectedExpenseModal } from "@/components/expensePortal/admin/claims/RevertRejectedExpenseModal";
+import { BulkExpenseActionModal, type BulkExpenseActionTarget } from "@/components/expensePortal/admin/claims/BulkExpenseActionModal";
 import { FilePreviewModal, useFilePreview } from "@/components/expensePortal/shared/FilePreviewModal";
 import { usePdfCompanyLetterhead } from "@/components/expensePortal/shared/pdfCompanyLetterhead";
 import {
@@ -96,6 +104,26 @@ export default function UserPassbookLedgerPage({
 
   const [activeTab, setActiveTab] = useState<"passbook" | "claims" | "approved" | "advances" | "settlements">("passbook");
   const [claimStatusFilter, setClaimStatusFilter] = useState<string>("all");
+  const LEDGER_PAGE_SIZE = 10;
+  const [tablePages, setTablePages] = useState<
+    Record<"passbook" | "claims" | "approved" | "advances" | "settlements", number>
+  >({
+    passbook: 1,
+    claims: 1,
+    approved: 1,
+    advances: 1,
+    settlements: 1,
+  });
+
+  function resetAllTablePages() {
+    setTablePages({
+      passbook: 1,
+      claims: 1,
+      approved: 1,
+      advances: 1,
+      settlements: 1,
+    });
+  }
 
   // Date Filter State
   const [fromDate, setFromDate] = useState<string>("");
@@ -131,6 +159,7 @@ export default function UserPassbookLedgerPage({
     setAppliedFromDate(range.from);
     setAppliedToDate(range.to);
     setHasFiltered(true);
+    resetAllTablePages();
   };
 
   const handleApplyDateFilter = () => {
@@ -145,6 +174,7 @@ export default function UserPassbookLedgerPage({
     setAppliedFromDate(fromDate);
     setAppliedToDate(toDate);
     setHasFiltered(true);
+    resetAllTablePages();
   };
 
   const handleResetFilters = () => {
@@ -153,6 +183,7 @@ export default function UserPassbookLedgerPage({
     setAppliedFromDate("");
     setAppliedToDate("");
     setHasFiltered(false);
+    resetAllTablePages();
   };
 
   // Modals state
@@ -177,6 +208,12 @@ export default function UserPassbookLedgerPage({
   const [amendExpenseAuth, { isLoading: isAmendingAuth }] = useAmendExpenseAuthorizationMutation();
   const [approveExpense, { isLoading: isApproving }] = useApproveExpenseMutation();
   const [rejectExpense, { isLoading: isRejecting }] = useRejectExpenseMutation();
+  const [revertRejectedExpense, { isLoading: isReverting }] = useRevertRejectedExpenseMutation();
+  const [bulkAuthorizeExpenses, { isLoading: isBulkAuthorizing }] = useBulkAuthorizeExpensesMutation();
+  const [bulkApproveExpenses, { isLoading: isBulkApproving }] = useBulkApproveExpensesMutation();
+  const [bulkRejectExpenses, { isLoading: isBulkRejecting }] = useBulkRejectExpensesMutation();
+  const [bulkRevertExpenses, { isLoading: isBulkReverting }] = useBulkRevertRejectedExpensesMutation();
+  const isBulkActionLoading = isBulkAuthorizing || isBulkApproving || isBulkRejecting || isBulkReverting;
   const [amendExpenseApproval, { isLoading: isAmendingExpense }] = useAmendExpenseApprovalMutation();
 
   // Approval, Authorization & Amend Modals Target States
@@ -184,6 +221,9 @@ export default function UserPassbookLedgerPage({
   const [approveExpenseTarget, setApproveExpenseTarget] = useState<{ planId: string; expense: any } | null>(null);
   const [amendTarget, setAmendTarget] = useState<AmendExpenseTarget | null>(null);
   const [rejectExpenseTarget, setRejectExpenseTarget] = useState<{ planId: string; expenseId: string } | null>(null);
+  const [revertExpenseTarget, setRevertExpenseTarget] = useState<{ planId: string; expense: any } | null>(null);
+  const [bulkExpenseTarget, setBulkExpenseTarget] = useState<BulkExpenseActionTarget | null>(null);
+  const [selectedClaimIds, setSelectedClaimIds] = useState<Set<string>>(new Set());
 
   // 1. All-time Passbook query for the top balance cards (ALWAYS populated)
   const {
@@ -210,7 +250,7 @@ export default function UserPassbookLedgerPage({
   );
 
   const dossierData = hasFiltered ? filteredDossierData : allTimeDossierData;
-  const isLoading = hasFiltered ? isFilteredLoading : false;
+  const isLoading = hasFiltered ? isFilteredLoading : isAllTimeLoading;
   const refetch = () => {
     refetchAllTime();
     if (hasFiltered) refetchFiltered();
@@ -219,16 +259,11 @@ export default function UserPassbookLedgerPage({
   const allTimeSummary = (allTimeDossierData as any)?.summary || (dossierData as any)?.summary;
   const user = allTimeDossierData?.user || dossierData?.user;
   const summary = allTimeSummary;
-  const rawEntries = dossierData?.entries || [];
-  const entries = hasFiltered ? rawEntries : [];
-  const rawClaims = (dossierData as any)?.claims || [];
-  const claims = hasFiltered ? rawClaims : [];
-  const rawApprovedClaims = (dossierData as any)?.approved_claims || [];
-  const approvedClaims = hasFiltered ? rawApprovedClaims : [];
-  const rawAdvances = (dossierData as any)?.advances || [];
-  const advances = hasFiltered ? rawAdvances : [];
-  const rawSettlements = (dossierData as any)?.settlements || [];
-  const settlements = hasFiltered ? rawSettlements : [];
+  const entries = dossierData?.entries || [];
+  const claims = (dossierData as any)?.claims || [];
+  const approvedClaims = (dossierData as any)?.approved_claims || [];
+  const advances = (dossierData as any)?.advances || [];
+  const settlements = (dossierData as any)?.settlements || [];
 
   const salesUserObj = useMemo(() => {
     if (!user) return null;
@@ -252,6 +287,55 @@ export default function UserPassbookLedgerPage({
       return tB - tA;
     });
   }, [claims, claimStatusFilter]);
+
+  function getPaginatedSlice<T>(
+    items: T[],
+    tabKey: "passbook" | "claims" | "approved" | "advances" | "settlements"
+  ): T[] {
+    const totalPages = Math.max(1, Math.ceil(items.length / LEDGER_PAGE_SIZE));
+    const page = Math.min(Math.max(1, tablePages[tabKey] || 1), totalPages);
+    const start = (page - 1) * LEDGER_PAGE_SIZE;
+    return items.slice(start, start + LEDGER_PAGE_SIZE);
+  }
+
+  function renderTablePagination(
+    tabKey: "passbook" | "claims" | "approved" | "advances" | "settlements",
+    totalItems: number
+  ) {
+    const totalPages = Math.max(1, Math.ceil(totalItems / LEDGER_PAGE_SIZE));
+    if (totalPages <= 1) return null;
+    const currentPage = Math.min(Math.max(1, tablePages[tabKey] || 1), totalPages);
+    return (
+      <div className="flex items-center justify-between border-t border-border px-4 py-3 text-xs">
+        <div className="text-muted">
+          Showing page <span className="font-semibold text-foreground">{currentPage}</span> of{" "}
+          <span className="font-semibold text-foreground">{totalPages}</span> ({totalItems} items)
+        </div>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            disabled={currentPage <= 1}
+            onClick={() =>
+              setTablePages((prev) => ({ ...prev, [tabKey]: Math.max(1, currentPage - 1) }))
+            }
+            className="rounded-lg border border-border px-3 py-1 font-medium text-foreground hover:bg-surface-muted disabled:opacity-50 transition cursor-pointer"
+          >
+            Previous
+          </button>
+          <button
+            type="button"
+            disabled={currentPage >= totalPages}
+            onClick={() =>
+              setTablePages((prev) => ({ ...prev, [tabKey]: Math.min(totalPages, currentPage + 1) }))
+            }
+            className="rounded-lg border border-border px-3 py-1 font-medium text-foreground hover:bg-surface-muted disabled:opacity-50 transition cursor-pointer"
+          >
+            Next
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   async function handleAuthorizeExpenseConfirm(remarks?: string, authorizedAmount?: number) {
     if (!authorizeExpenseTarget) return;
@@ -373,6 +457,64 @@ export default function UserPassbookLedgerPage({
       refetch();
     } catch (err: any) {
       const msg = err?.data?.message || err?.message || "Failed to reject expense";
+      toast.error(msg);
+    }
+  }
+
+  async function handleRevertExpenseConfirm(reason: string) {
+    if (!revertExpenseTarget) return;
+    try {
+      const expId = revertExpenseTarget.expense._id || revertExpenseTarget.expense.id || "";
+      await revertRejectedExpense({
+        planId: revertExpenseTarget.planId,
+        expenseId: expId,
+        reason: reason || undefined,
+      }).unwrap();
+      toast.success("Rejected expense claim reverted to submitted");
+      setRevertExpenseTarget(null);
+      refetch();
+    } catch (err: any) {
+      const msg = err?.data?.message || err?.message || "Failed to revert rejected expense";
+      toast.error(msg);
+    }
+  }
+
+  async function handleBulkExpenseConfirm(text: string, amounts?: Record<string, number>) {
+    if (!bulkExpenseTarget) return;
+    const { mode, expenseIds } = bulkExpenseTarget;
+    try {
+      if (mode === "authorize") {
+        const res = await bulkAuthorizeExpenses({
+          expense_ids: expenseIds,
+          remarks: text || undefined,
+          amounts,
+        }).unwrap();
+        toast.success(`Authorized ${res.authorized_count} of ${res.total} claim(s)`);
+      } else if (mode === "approve") {
+        const res = await bulkApproveExpenses({
+          expense_ids: expenseIds,
+          remarks: text || undefined,
+          amounts,
+        }).unwrap();
+        toast.success(`Approved ${res.approved_count} of ${res.total} claim(s)`);
+      } else if (mode === "reject") {
+        const res = await bulkRejectExpenses({
+          expense_ids: expenseIds,
+          rejection_reason: text,
+        }).unwrap();
+        toast.success(`Rejected ${res.rejected_count} of ${res.total} claim(s)`);
+      } else if (mode === "revert") {
+        const res = await bulkRevertExpenses({
+          expense_ids: expenseIds,
+          reason: text || undefined,
+        }).unwrap();
+        toast.success(`Restored ${res.reverted_count} of ${res.total} rejected claim(s)`);
+      }
+      setBulkExpenseTarget(null);
+      setSelectedClaimIds(new Set());
+      refetch();
+    } catch (err: any) {
+      const msg = err?.data?.message || err?.message || `Failed to bulk ${mode} claims`;
       toast.error(msg);
     }
   }
@@ -605,10 +747,6 @@ export default function UserPassbookLedgerPage({
 
   async function handleDownloadPdf() {
     if (downloadingPdf) return;
-    if (!hasFiltered) {
-      toast.info("Please apply a date filter to query transactions before exporting.");
-      return;
-    }
     try {
       setDownloadingPdf(true);
 
@@ -830,10 +968,6 @@ export default function UserPassbookLedgerPage({
   }
 
   function handleDownloadExcel() {
-    if (!hasFiltered) {
-      toast.info("Please apply a date filter to query transactions before exporting.");
-      return;
-    }
     try {
       setDownloadingExcel(true);
       const safeName = (user?.name || "employee").toLowerCase().replace(/[^a-z0-9]+/g, "_");
@@ -908,10 +1042,6 @@ export default function UserPassbookLedgerPage({
   }
 
   function handleDownloadCsv() {
-    if (!hasFiltered) {
-      toast.info("Please apply a date filter to query transactions before exporting.");
-      return;
-    }
     try {
       setDownloadingCsv(true);
       const safeName = (user?.name || "employee").toLowerCase().replace(/[^a-z0-9]+/g, "_");
@@ -1327,7 +1457,7 @@ export default function UserPassbookLedgerPage({
               }`}
           >
             <Scale className="h-4 w-4" />
-            <span>Passbook Ledger ({hasFiltered ? entries.length : 0})</span>
+            <span>Passbook Ledger ({entries.length})</span>
           </button>
 
           <button
@@ -1339,7 +1469,7 @@ export default function UserPassbookLedgerPage({
               }`}
           >
             <Receipt className="h-4 w-4" />
-            <span>All Claims ({hasFiltered ? claims.length : 0})</span>
+            <span>All Claims ({claims.length})</span>
           </button>
 
           <button
@@ -1351,7 +1481,7 @@ export default function UserPassbookLedgerPage({
               }`}
           >
             <CheckCircle className="h-4 w-4 text-emerald-500" />
-            <span>Approved Claims ({hasFiltered ? approvedClaims.length : 0})</span>
+            <span>Approved Claims ({approvedClaims.length})</span>
           </button>
 
           <button
@@ -1363,7 +1493,7 @@ export default function UserPassbookLedgerPage({
               }`}
           >
             <Wallet className="h-4 w-4" />
-            <span>Received Advances ({hasFiltered ? advances.length : 0})</span>
+            <span>Received Advances ({advances.length})</span>
           </button>
 
           <button
@@ -1375,7 +1505,7 @@ export default function UserPassbookLedgerPage({
               }`}
           >
             <CreditCard className="h-4 w-4" />
-            <span>Settlements &amp; Payments ({hasFiltered ? settlements.length : 0})</span>
+            <span>Settlements &amp; Payments ({settlements.length})</span>
           </button>
         </div>
 
@@ -1497,26 +1627,14 @@ export default function UserPassbookLedgerPage({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {!hasFiltered ? (
-                  <tr>
-                    <td colSpan={9} className="py-12 text-center text-muted text-xs">
-                      <div className="mx-auto w-10 h-10 rounded-2xl bg-primary/10 flex items-center justify-center text-primary mb-2">
-                        <Calendar className="h-5 w-5" />
-                      </div>
-                      <p className="font-semibold text-foreground">Select Date Filter to View Passbook</p>
-                      <p className="text-[11px] text-muted mt-0.5">
-                        Choose a date range above (or click <span className="font-semibold text-foreground">"This Month"</span>) and click <span className="font-semibold text-foreground">"Filter"</span> to query records.
-                      </p>
-                    </td>
-                  </tr>
-                ) : entries.length === 0 ? (
+                {entries.length === 0 ? (
                   <tr>
                     <td colSpan={9} className="py-12 text-center text-muted text-xs">
                       No ledger transactions found in this employee&apos;s passbook for the selected period.
                     </td>
                   </tr>
                 ) : (
-                  entries.map((item: any, idx: number) => {
+                  getPaginatedSlice(entries, "passbook").map((item: any, idx: number) => {
                     const isDebit = item.debit > 0;
                     const isCredit = item.credit > 0;
                     const approver = item.approved_by || item.settled_by || item.disbursed_by || item.refunded_by;
@@ -1617,11 +1735,50 @@ export default function UserPassbookLedgerPage({
               </tbody>
             </table>
           </div>
+          {renderTablePagination("passbook", entries.length)}
         </div>
       )}
 
       {/* ================= TAB 2: ALL CLAIMS ================= */}
-      {activeTab === "claims" && (
+      {activeTab === "claims" && (() => {
+        const normalizedClaims = filteredClaims.map((rawClaim: any) => ({
+          ...rawClaim,
+          sales_user: rawClaim.sales_user || user || userId,
+        }));
+        const activeList =
+          selectedClaimIds.size > 0
+            ? normalizedClaims.filter((c: any) => selectedClaimIds.has(String(c._id || c.id)))
+            : normalizedClaims;
+        const authClaims = activeList.filter((c: any) => canAuthorizeExpenseRecord(authUser, c));
+        const authIds = authClaims.map((c: any) => String(c._id || c.id));
+        const authAmt = authClaims.reduce((s: number, c: any) => s + (Number(c.amount) || 0), 0);
+        const apprClaims = activeList.filter((c: any) => canApproveExpenseRecord(authUser, c));
+        const apprIds = apprClaims.map((c: any) => String(c._id || c.id));
+        const apprAmt = apprClaims.reduce((s: number, c: any) => s + (Number(c.amount) || 0), 0);
+        const rejClaims = activeList.filter((c: any) => canRejectExpenseRecord(authUser, c));
+        const rejIds = rejClaims.map((c: any) => String(c._id || c.id));
+        const rejAmt = rejClaims.reduce((s: number, c: any) => s + (Number(c.amount) || 0), 0);
+        const revClaims = activeList.filter((c: any) => canRevertRejectedExpenseRecord(authUser, c));
+        const revIds = revClaims.map((c: any) => String(c._id || c.id));
+        const revAmt = revClaims.reduce((s: number, c: any) => s + (Number(c.amount) || 0), 0);
+
+        const pagedClaims = getPaginatedSlice(normalizedClaims, "claims");
+        const isBulkEligible = (c: any) =>
+          canAuthorizeExpenseRecord(authUser, c) ||
+          canApproveExpenseRecord(authUser, c) ||
+          canRejectExpenseRecord(authUser, c) ||
+          canRevertRejectedExpenseRecord(authUser, c);
+        const pagedEligibleIds = pagedClaims
+          .filter(isBulkEligible)
+          .map((c: any) => String(c._id || c.id));
+        const allPageSelected =
+          pagedEligibleIds.length > 0 && pagedEligibleIds.every((id) => selectedClaimIds.has(id));
+        const hasAnyBulk =
+          !isCurrentFinanceMode &&
+          (authIds.length > 0 || apprIds.length > 0 || rejIds.length > 0 || revIds.length > 0);
+        const scopeLabel = selectedClaimIds.size > 0 ? "Selected" : "All";
+
+        return (
         <div className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden space-y-3">
           <div className="p-4 border-b border-border bg-surface-muted/30 flex flex-wrap items-center justify-between gap-3">
             <div>
@@ -1631,20 +1788,107 @@ export default function UserPassbookLedgerPage({
               </p>
             </div>
 
-            {/* Status Filter */}
-            <div className="flex items-center gap-1.5">
-              <Filter className="h-3.5 w-3.5 text-muted" />
-              <select
-                value={claimStatusFilter}
-                onChange={(e) => setClaimStatusFilter(e.target.value)}
-                className="rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-foreground focus:border-primary focus:outline-none transition"
-              >
-                <option value="all">All Statuses ({claims.length})</option>
-                <option value="submitted">Submitted / Pending Approval</option>
-                <option value="approved">Approved</option>
-                <option value="rejected">Rejected</option>
-                <option value="draft">Draft</option>
-              </select>
+            <div className="flex flex-wrap items-center gap-2">
+              {hasAnyBulk && (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {selectedClaimIds.size > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedClaimIds(new Set())}
+                      className="text-[11px] font-semibold text-muted hover:text-foreground underline cursor-pointer mr-1"
+                    >
+                      Clear ({selectedClaimIds.size})
+                    </button>
+                  )}
+                  {authIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setBulkExpenseTarget({
+                          mode: "authorize",
+                          expenseIds: authIds,
+                          expenses: authClaims,
+                          totalAmount: authAmt,
+                          userName: user?.name,
+                        })
+                      }
+                      className="rounded-lg bg-indigo-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700 transition cursor-pointer"
+                    >
+                      Authorize {scopeLabel} ({authIds.length})
+                    </button>
+                  )}
+                  {apprIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setBulkExpenseTarget({
+                          mode: "approve",
+                          expenseIds: apprIds,
+                          expenses: apprClaims,
+                          totalAmount: apprAmt,
+                          userName: user?.name,
+                        })
+                      }
+                      className="rounded-lg bg-emerald-600 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-700 transition cursor-pointer"
+                    >
+                      Approve {scopeLabel} ({apprIds.length})
+                    </button>
+                  )}
+                  {rejIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setBulkExpenseTarget({
+                          mode: "reject",
+                          expenseIds: rejIds,
+                          expenses: rejClaims,
+                          totalAmount: rejAmt,
+                          userName: user?.name,
+                        })
+                      }
+                      className="rounded-lg bg-rose-500/15 border border-rose-500/30 px-2.5 py-1.5 text-[11px] font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-500/25 transition cursor-pointer"
+                    >
+                      Reject {scopeLabel} ({rejIds.length})
+                    </button>
+                  )}
+                  {revIds.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setBulkExpenseTarget({
+                          mode: "revert",
+                          expenseIds: revIds,
+                          expenses: revClaims,
+                          totalAmount: revAmt,
+                          userName: user?.name,
+                        })
+                      }
+                      className="rounded-lg bg-amber-500/15 border border-amber-500/30 px-2.5 py-1.5 text-[11px] font-bold text-amber-700 dark:text-amber-400 hover:bg-amber-500/25 transition cursor-pointer"
+                    >
+                      Restore {scopeLabel} ({revIds.length})
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Status Filter */}
+              <div className="flex items-center gap-1.5">
+                <Filter className="h-3.5 w-3.5 text-muted" />
+                <select
+                  value={claimStatusFilter}
+                  onChange={(e) => {
+                    setClaimStatusFilter(e.target.value);
+                    setTablePages((prev) => ({ ...prev, claims: 1 }));
+                  }}
+                  className="rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-foreground focus:border-primary focus:outline-none transition"
+                >
+                  <option value="all">All Statuses ({claims.length})</option>
+                  <option value="submitted">Submitted / Pending Approval</option>
+                  <option value="approved">Approved</option>
+                  <option value="rejected">Rejected</option>
+                  <option value="draft">Draft</option>
+                </select>
+              </div>
             </div>
           </div>
 
@@ -1652,6 +1896,29 @@ export default function UserPassbookLedgerPage({
             <table className="w-full text-left text-xs text-muted">
               <thead className="border-b border-border bg-surface-muted/60 text-[11px] font-semibold uppercase text-foreground">
                 <tr>
+                  {!isCurrentFinanceMode && (
+                    <th className="px-3 py-3 w-9">
+                      {pagedEligibleIds.length > 0 ? (
+                        <input
+                          type="checkbox"
+                          checked={allPageSelected}
+                          onChange={() => {
+                            setSelectedClaimIds((prev) => {
+                              const next = new Set(prev);
+                              if (allPageSelected) {
+                                pagedEligibleIds.forEach((id) => next.delete(id));
+                              } else {
+                                pagedEligibleIds.forEach((id) => next.add(id));
+                              }
+                              return next;
+                            });
+                          }}
+                          className="h-3.5 w-3.5 rounded border-border text-primary focus:ring-primary cursor-pointer"
+                          aria-label="Select all claims on this page"
+                        />
+                      ) : null}
+                    </th>
+                  )}
                   <th className="px-4 py-3">Date</th>
                   <th className="px-4 py-3">Category</th>
                   <th className="px-4 py-3">Description / Breakdown</th>
@@ -1667,28 +1934,19 @@ export default function UserPassbookLedgerPage({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {!hasFiltered ? (
+                {normalizedClaims.length === 0 ? (
                   <tr>
-                    <td colSpan={12} className="py-10 text-center text-muted">
-                      Select date filter above and click "Filter" to view submitted claims.
-                    </td>
-                  </tr>
-                ) : filteredClaims.length === 0 ? (
-                  <tr>
-                    <td colSpan={12} className="py-10 text-center text-muted">
+                    <td colSpan={isCurrentFinanceMode ? 12 : 13} className="py-10 text-center text-muted">
                       No claims found for the selected period and filter.
                     </td>
                   </tr>
                 ) : (
-                  filteredClaims.map((rawClaim: any) => {
-                    const claim = {
-                      ...rawClaim,
-                      sales_user: rawClaim.sales_user || user || userId,
-                    };
-                    const claimId = claim._id || claim.id;
+                  pagedClaims.map((claim: any) => {
+                    const claimId = String(claim._id || claim.id);
                     const canAuthorize = canAuthorizeExpenseRecord(authUser, claim);
                     const canApprove = canApproveExpenseRecord(authUser, claim);
                     const canReject = canRejectExpenseRecord(authUser, claim);
+                    const canRevert = canRevertRejectedExpenseRecord(authUser, claim);
                     const canAmendAuth = canAmendAuthorizationRecord(authUser, claim);
                     const canAmendAppr = canAmendApprovalRecord(authUser, claim);
                     const isApproved = claim.status === "approved";
@@ -1697,9 +1955,31 @@ export default function UserPassbookLedgerPage({
                     const authorizedAmt = claim.authorized_amount != null ? Number(claim.authorized_amount) : (isAuthorized || isApproved ? Number(claim.amount || 0) : null);
                     const claimedAmt = Number(claim.amount || 0);
                     const variance = approvedAmt != null ? Math.max(0, claimedAmt - approvedAmt) : 0;
+                    const selectable = !isCurrentFinanceMode && isBulkEligible(claim);
+                    const checked = selectable && selectedClaimIds.has(claimId);
 
                     return (
-                      <tr key={claimId} className="hover:bg-surface-muted/30 transition">
+                      <tr key={claimId} className={`hover:bg-surface-muted/30 transition ${checked ? "bg-primary/5" : ""}`}>
+                        {!isCurrentFinanceMode && (
+                          <td className="px-3 py-3 w-9">
+                            {selectable ? (
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => {
+                                  setSelectedClaimIds((prev) => {
+                                    const next = new Set(prev);
+                                    if (next.has(claimId)) next.delete(claimId);
+                                    else next.add(claimId);
+                                    return next;
+                                  });
+                                }}
+                                className="h-3.5 w-3.5 rounded border-border text-primary focus:ring-primary cursor-pointer"
+                                aria-label={`Select claim ${claim.category}`}
+                              />
+                            ) : null}
+                          </td>
+                        )}
                         <td className="px-4 py-3 whitespace-nowrap font-medium text-foreground">
                           {formatPlanDate(claim.expense_date)}
                         </td>
@@ -1843,6 +2123,22 @@ export default function UserPassbookLedgerPage({
                                 Reject
                               </button>
                             )}
+                            {canRevert && (
+                              <button
+                                type="button"
+                                disabled={isReverting}
+                                onClick={() =>
+                                  setRevertExpenseTarget({
+                                    planId: claim.work_plan?._id || claim.work_plan || "standalone",
+                                    expense: claim,
+                                  })
+                                }
+                                className="rounded border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-700 dark:text-amber-400 hover:bg-amber-500/20 transition cursor-pointer"
+                                title="Revert rejected claim back to submitted"
+                              >
+                                Revert
+                              </button>
+                            )}
                             {canAmendAuth && (
                               <button
                                 type="button"
@@ -1888,8 +2184,10 @@ export default function UserPassbookLedgerPage({
               </tbody>
             </table>
           </div>
+          {renderTablePagination("claims", filteredClaims.length)}
         </div>
-      )}
+        );
+      })()}
 
       {/* ================= TAB 3: APPROVED CLAIMS ================= */}
       {activeTab === "approved" && (
@@ -1923,20 +2221,14 @@ export default function UserPassbookLedgerPage({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {!hasFiltered ? (
-                  <tr>
-                    <td colSpan={13} className="py-10 text-center text-muted">
-                      Select date filter above and click "Filter" to view approved claims.
-                    </td>
-                  </tr>
-                ) : approvedClaims.length === 0 ? (
+                {approvedClaims.length === 0 ? (
                   <tr>
                     <td colSpan={13} className="py-10 text-center text-muted">
                       No approved claims pending for this employee for the selected period.
                     </td>
                   </tr>
                 ) : (
-                  approvedClaims.map((rawClaim: any) => {
+                  getPaginatedSlice(approvedClaims, "approved").map((rawClaim: any) => {
                     const claim = {
                       ...rawClaim,
                       sales_user: rawClaim.sales_user || user || userId,
@@ -2076,6 +2368,7 @@ export default function UserPassbookLedgerPage({
               </tbody>
             </table>
           </div>
+          {renderTablePagination("approved", approvedClaims.length)}
         </div>
       )}
 
@@ -2120,20 +2413,14 @@ export default function UserPassbookLedgerPage({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {!hasFiltered ? (
-                  <tr>
-                    <td colSpan={12} className="py-10 text-center text-muted">
-                      Select date filter above and click "Filter" to view received advances.
-                    </td>
-                  </tr>
-                ) : advances.length === 0 ? (
+                {advances.length === 0 ? (
                   <tr>
                     <td colSpan={12} className="py-10 text-center text-muted">
                       No advances recorded for this employee for the selected period.
                     </td>
                   </tr>
                 ) : (
-                  advances.map((adv: any) => {
+                  getPaginatedSlice(advances, "advances").map((adv: any) => {
                     const advId = adv._id || adv.id;
                     const canDisburse = isCurrentFinanceMode && adv.status === "approved";
                     const inHand = adv.remaining_balance != null ? adv.remaining_balance : adv.disbursed_amount || 0;
@@ -2255,6 +2542,7 @@ export default function UserPassbookLedgerPage({
               </tbody>
             </table>
           </div>
+          {renderTablePagination("advances", advances.length)}
         </div>
       )}
 
@@ -2298,20 +2586,14 @@ export default function UserPassbookLedgerPage({
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {!hasFiltered ? (
-                  <tr>
-                    <td colSpan={9} className="py-10 text-center text-muted">
-                      Select date filter above and click "Filter" to view settlements and payments.
-                    </td>
-                  </tr>
-                ) : settlements.length === 0 ? (
+                {settlements.length === 0 ? (
                   <tr>
                     <td colSpan={9} className="py-10 text-center text-muted">
                       No settlements or payments processed for this employee for the selected period.
                     </td>
                   </tr>
                 ) : (
-                  settlements.map((set: any) => {
+                  getPaginatedSlice(settlements, "settlements").map((set: any) => {
                     const setId = set._id || set.id;
 
                     return (
@@ -2377,6 +2659,7 @@ export default function UserPassbookLedgerPage({
               </tbody>
             </table>
           </div>
+          {renderTablePagination("settlements", settlements.length)}
         </div>
       )}
 
@@ -2500,6 +2783,28 @@ export default function UserPassbookLedgerPage({
           isRejecting={isRejecting}
           onClose={() => setRejectExpenseTarget(null)}
           onConfirm={handleRejectExpenseConfirm}
+        />
+      )}
+
+      {/* 10. Revert Rejected Expense Modal */}
+      {revertExpenseTarget && (
+        <RevertRejectedExpenseModal
+          open={!!revertExpenseTarget}
+          expense={revertExpenseTarget.expense}
+          isReverting={isReverting}
+          onClose={() => setRevertExpenseTarget(null)}
+          onConfirm={handleRevertExpenseConfirm}
+        />
+      )}
+
+      {/* 11. Bulk Expense Action Modal */}
+      {bulkExpenseTarget && (
+        <BulkExpenseActionModal
+          open={!!bulkExpenseTarget}
+          target={bulkExpenseTarget}
+          isLoading={isBulkActionLoading}
+          onClose={() => setBulkExpenseTarget(null)}
+          onConfirm={handleBulkExpenseConfirm}
         />
       )}
     </div>

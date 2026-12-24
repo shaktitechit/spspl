@@ -99,10 +99,15 @@ router.patch('/claims/:id/amend', requireExpenseAdmin, controller.amendExpenseAp
 router.post('/claims/:id/amend-approval', requireExpenseAdmin, controller.amendExpenseApproval);
 router.patch('/claims/:id/amend-approval', requireExpenseAdmin, controller.amendExpenseApproval);
 router.post('/claims/bulk-approve', requireExpenseAdmin, controller.bulkApproveExpenses);
+router.post('/claims/bulk-authorize', requireExpenseElevated, controller.bulkAuthorizeExpenses);
+router.post('/claims/bulk-reject', requireExpenseElevated, controller.bulkRejectExpenses);
+router.post('/claims/bulk-revert', requireExpenseElevated, controller.bulkRevertRejectedExpenses);
 
-// Rejection (Elevated: Line Manager when submitted, Admin when submitted/authorized)
+// Rejection & Revert (Elevated: Line Manager when submitted, Admin when submitted/authorized)
 router.post('/claims/:id/reject', requireExpenseElevated, controller.rejectExpense);
 router.patch('/claims/:id/reject', requireExpenseElevated, controller.rejectExpense);
+router.post('/claims/:id/revert', requireExpenseElevated, controller.revertRejectedExpense);
+router.patch('/claims/:id/revert', requireExpenseElevated, controller.revertRejectedExpense);
 
 // Authority Remarks / Directives on claims
 const remarkRoles = requireExpenseRole('admin', 'manager', 'coordinator', 'finance');
@@ -123,6 +128,8 @@ router.post('/:id/amend', requireExpenseAdmin, controller.amendExpenseApproval);
 router.patch('/:id/amend', requireExpenseAdmin, controller.amendExpenseApproval);
 router.post('/:id/reject', requireExpenseElevated, controller.rejectExpense);
 router.patch('/:id/reject', requireExpenseElevated, controller.rejectExpense);
+router.post('/:id/revert', requireExpenseElevated, controller.revertRejectedExpense);
+router.patch('/:id/revert', requireExpenseElevated, controller.revertRejectedExpense);
 router.post('/:id/authority-remarks', remarkRoles, controller.addExpenseAuthorityRemark);
 router.post('/:id/remarks', remarkRoles, controller.addExpenseAuthorityRemark);
 router.patch('/:id/remarks/status', remarkRoles, controller.updateExpenseRemarkStatus);

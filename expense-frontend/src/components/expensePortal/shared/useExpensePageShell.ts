@@ -6,15 +6,20 @@ import { getExpensePermissions } from "@/components/expensePortal/shared/expense
 import { useFilePreview } from "@/components/expensePortal/shared/FilePreviewModal";
 import {
   useGetExpenseKpisQuery,
-  useGetWorkPlannerUsersQuery,
   useAuthorizeExpenseMutation,
   useAmendExpenseAuthorizationMutation,
   useApproveExpenseMutation,
   useAmendExpenseApprovalMutation,
   useRejectExpenseMutation,
+  useRevertRejectedExpenseMutation,
+  useBulkAuthorizeExpensesMutation,
+  useBulkApproveExpensesMutation,
+  useBulkRejectExpensesMutation,
+  useBulkRevertRejectedExpensesMutation,
   useApproveTourAdvanceMutation,
   useRejectTourAdvanceMutation,
 } from "@/store/api/expenseApiSlice";
+import { useGetUsersQuery } from "@/store/api/authApiSlice";
 import type {
   WorkPlanExpenseRecord,
   WorkPlanTourAdvanceRecord,
@@ -22,6 +27,7 @@ import type {
 import { toast } from "sonner";
 import { useExpenseRole } from "@/context/ExpenseRoleContext";
 import { getCurrentMonthRange } from "@/components/expensePortal/shared/dateRangeHelpers";
+import type { BulkExpenseActionTarget } from "@/components/expensePortal/admin/claims/BulkExpenseActionModal";
 
 export interface UseExpensePageShellOptions {
   defaultCurrentMonth?: boolean;
@@ -68,6 +74,11 @@ export function useExpensePageShell(options?: UseExpensePageShellOptions) {
     planId: string;
     expenseId: string;
   } | null>(null);
+  const [revertExpenseTarget, setRevertExpenseTarget] = useState<{
+    planId: string;
+    expense: WorkPlanExpenseRecord;
+  } | null>(null);
+  const [bulkExpenseTarget, setBulkExpenseTarget] = useState<BulkExpenseActionTarget | null>(null);
 
   const [advanceFormOpen, setAdvanceFormOpen] = useState<boolean>(false);
   const [advanceFormMode, setAdvanceFormMode] = useState<"request" | "direct_issue">("request");
@@ -90,23 +101,32 @@ export function useExpensePageShell(options?: UseExpensePageShellOptions) {
   const [approveExpenseMut, { isLoading: isApprovingExpense }] = useApproveExpenseMutation();
   const [amendExpenseApproveMut, { isLoading: isAmendingApproval }] = useAmendExpenseApprovalMutation();
   const [rejectExpenseMut, { isLoading: isRejectingExpense }] = useRejectExpenseMutation();
+  const [revertRejectedExpenseMut, { isLoading: isRevertingExpense }] = useRevertRejectedExpenseMutation();
+  const [bulkAuthorizeMut, { isLoading: isBulkAuthorizing }] = useBulkAuthorizeExpensesMutation();
+  const [bulkApproveMut, { isLoading: isBulkApproving }] = useBulkApproveExpensesMutation();
+  const [bulkRejectMut, { isLoading: isBulkRejecting }] = useBulkRejectExpensesMutation();
+  const [bulkRevertMut, { isLoading: isBulkReverting }] = useBulkRevertRejectedExpensesMutation();
+  const isBulkExpenseLoading = isBulkAuthorizing || isBulkApproving || isBulkRejecting || isBulkReverting;
   const [approveTourAdvanceMut, { isLoading: isApprovingAdvance }] = useApproveTourAdvanceMutation();
   const [rejectTourAdvanceMut, { isLoading: isRejectingAdvance }] = useRejectTourAdvanceMutation();
 
   const isAmendingExpense = isAmendingAuth || isAmendingApproval;
 
-  // Load Work Planner users for filter dropdown
-  const { data: wpUsersData } = useGetWorkPlannerUsersQuery(undefined);
+  // Load all users for filter dropdown
+  const { data: allUsersData } = useGetUsersQuery(undefined);
 
   const executiveOptions = useMemo(() => {
-    if (!wpUsersData?.users || !Array.isArray(wpUsersData.users)) return [];
-    return wpUsersData.users
+    if (!Array.isArray(allUsersData)) return [];
+    return allUsersData
+      .filter((u: any) => u?.is_active !== false)
       .map((u: any) => ({
         id: String(u._id || u.id),
         name: u.name || u.email || "Unknown User",
+        email: u.email || undefined,
+        department: u.department || undefined,
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [wpUsersData]);
+  }, [allUsersData]);
 
   // Fetch KPI Summary
   const { data: kpiData, isLoading: kpiLoading, refetch: refetchKpis } = useGetExpenseKpisQuery({
@@ -210,6 +230,63 @@ export function useExpensePageShell(options?: UseExpensePageShellOptions) {
     }
   }
 
+  async function handleRevertExpenseConfirm(reason: string) {
+    if (!revertExpenseTarget) return;
+    try {
+      const expId = revertExpenseTarget.expense._id || revertExpenseTarget.expense.id || "";
+      await revertRejectedExpenseMut({
+        planId: revertExpenseTarget.planId,
+        expenseId: expId,
+        reason: reason || undefined,
+      }).unwrap();
+      toast.success("Rejected expense claim reverted to submitted");
+      setRevertExpenseTarget(null);
+      refetchKpis();
+    } catch (err: any) {
+      const msg = err?.data?.message || err?.message || "Failed to revert rejected expense";
+      toast.error(msg);
+    }
+  }
+
+  async function handleBulkExpenseConfirm(text: string, amounts?: Record<string, number>) {
+    if (!bulkExpenseTarget) return;
+    const { mode, expenseIds } = bulkExpenseTarget;
+    try {
+      if (mode === "authorize") {
+        const res = await bulkAuthorizeMut({
+          expense_ids: expenseIds,
+          remarks: text || undefined,
+          amounts,
+        }).unwrap();
+        toast.success(`Authorized ${res.authorized_count} of ${res.total} claim(s)`);
+      } else if (mode === "approve") {
+        const res = await bulkApproveMut({
+          expense_ids: expenseIds,
+          remarks: text || undefined,
+          amounts,
+        }).unwrap();
+        toast.success(`Approved ${res.approved_count} of ${res.total} claim(s)`);
+      } else if (mode === "reject") {
+        const res = await bulkRejectMut({
+          expense_ids: expenseIds,
+          rejection_reason: text,
+        }).unwrap();
+        toast.success(`Rejected ${res.rejected_count} of ${res.total} claim(s)`);
+      } else if (mode === "revert") {
+        const res = await bulkRevertMut({
+          expense_ids: expenseIds,
+          reason: text || undefined,
+        }).unwrap();
+        toast.success(`Restored ${res.reverted_count} of ${res.total} rejected claim(s)`);
+      }
+      setBulkExpenseTarget(null);
+      refetchKpis();
+    } catch (err: any) {
+      const msg = err?.data?.message || err?.message || `Failed to bulk ${mode} claims`;
+      toast.error(msg);
+    }
+  }
+
   async function handleApproveAdvanceConfirm(approvedAmount?: number, remarks?: string) {
     if (!approveAdvanceTarget) return;
     try {
@@ -279,6 +356,14 @@ export function useExpensePageShell(options?: UseExpensePageShellOptions) {
     setRejectExpenseTarget,
     handleRejectExpenseConfirm,
     isRejectingExpense,
+    revertExpenseTarget,
+    setRevertExpenseTarget,
+    handleRevertExpenseConfirm,
+    isRevertingExpense,
+    bulkExpenseTarget,
+    setBulkExpenseTarget,
+    handleBulkExpenseConfirm,
+    isBulkExpenseLoading,
     advanceFormOpen,
     setAdvanceFormOpen,
     advanceFormMode,

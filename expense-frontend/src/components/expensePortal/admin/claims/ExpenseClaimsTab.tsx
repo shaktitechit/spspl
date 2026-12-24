@@ -40,11 +40,14 @@ import {
   canAuthorizeExpenseRecord,
   canApproveExpenseRecord,
   canRejectExpenseRecord,
+  canRevertRejectedExpenseRecord,
   canAmendAuthorizationRecord,
   canAmendApprovalRecord,
   resolveExpenseOwnerId,
 } from "@/components/expensePortal/shared/expensePermissions";
 import { extractRecordYmd, toYmdString, getCurrentMonthRange } from "@/components/expensePortal/shared/dateRangeHelpers";
+import { SearchableUserSelect, type UserSelectOption } from "@/components/expensePortal/shared/SearchableUserSelect";
+import type { BulkExpenseActionTarget } from "@/components/expensePortal/admin/claims/BulkExpenseActionModal";
 import { useExpenseRole } from "@/context/ExpenseRoleContext";
 import type {
   AuthUser,
@@ -58,7 +61,7 @@ interface ExpenseClaimsTabProps {
   ownershipScope: "mine" | "team";
   selectedExecutive: string;
   setSelectedExecutive: (id: string) => void;
-  executiveOptions: Array<{ id: string; name: string }>;
+  executiveOptions: UserSelectOption[];
   dateFrom: string;
   setDateFrom: (d: string) => void;
   dateTo: string;
@@ -78,6 +81,8 @@ interface ExpenseClaimsTabProps {
   onOpenApproveModal: (target: { planId: string; expense: WorkPlanExpenseRecord }) => void;
   onOpenAmendModal?: (target: { planId: string; expense: WorkPlanExpenseRecord }) => void;
   onOpenRejectModal: (target: { planId: string; expenseId: string }) => void;
+  onOpenRevertModal?: (target: { planId: string; expense: WorkPlanExpenseRecord }) => void;
+  onOpenBulkModal?: (target: BulkExpenseActionTarget) => void;
   sessionToken?: string;
   isFinanceMode?: boolean;
 }
@@ -99,6 +104,8 @@ export function ExpenseClaimsTab({
   onOpenApproveModal,
   onOpenAmendModal,
   onOpenRejectModal,
+  onOpenRevertModal,
+  onOpenBulkModal,
   sessionToken,
   isFinanceMode,
 }: ExpenseClaimsTabProps) {
@@ -111,6 +118,7 @@ export function ExpenseClaimsTab({
   const [viewMode, setViewMode] = useState<"grouped" | "flat">("grouped");
   const [collapsedDates, setCollapsedDates] = useState<Record<string, boolean>>({});
   const [collapsedUsers, setCollapsedUsers] = useState<Record<string, boolean>>({});
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
   const [approveExpenseMut] = useApproveExpenseMutation();
 
@@ -184,6 +192,68 @@ export function ExpenseClaimsTab({
   const total = expensesRes?.total || 0;
   const pages = expensesRes?.pages || 1;
 
+  const showBulkCheckboxes = Boolean(!isFinance && onOpenBulkModal);
+
+  function getExpenseId(exp: WorkPlanExpenseRecord, idx?: number): string {
+    return String(exp._id || exp.id || idx || "");
+  }
+
+  function toggleSelectId(id: string) {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function toggleSelectMany(ids: string[]) {
+    if (ids.length === 0) return;
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      const allSelected = ids.every((id) => next.has(id));
+      if (allSelected) {
+        ids.forEach((id) => next.delete(id));
+      } else {
+        ids.forEach((id) => next.add(id));
+      }
+      return next;
+    });
+  }
+
+  function isExpenseBulkEligible(exp: WorkPlanExpenseRecord): boolean {
+    return (
+      canAuthorizeExpenseRecord(currentUser, exp) ||
+      canApproveExpenseRecord(currentUser, exp) ||
+      canRejectExpenseRecord(currentUser, exp) ||
+      canRevertRejectedExpenseRecord(currentUser, exp)
+    );
+  }
+
+  function buildBulkSummary(list: WorkPlanExpenseRecord[], userName?: string) {
+    const authorizable = list.filter((e) => canAuthorizeExpenseRecord(currentUser, e));
+    const approvable = list.filter((e) => canApproveExpenseRecord(currentUser, e));
+    const rejectable = list.filter((e) => canRejectExpenseRecord(currentUser, e));
+    const revertable = list.filter((e) => canRevertRejectedExpenseRecord(currentUser, e));
+    const sumAmount = (arr: WorkPlanExpenseRecord[]) =>
+      arr.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+    return {
+      authorizable,
+      authorizableIds: authorizable.map((e) => getExpenseId(e)),
+      authorizableAmount: sumAmount(authorizable),
+      approvable,
+      approvableIds: approvable.map((e) => getExpenseId(e)),
+      approvableAmount: sumAmount(approvable),
+      rejectable,
+      rejectableIds: rejectable.map((e) => getExpenseId(e)),
+      rejectableAmount: sumAmount(rejectable),
+      revertable,
+      revertableIds: revertable.map((e) => getExpenseId(e)),
+      revertableAmount: sumAmount(revertable),
+      userName,
+    };
+  }
+
   async function handleApproveExpense(planId: string, expenseId: string) {
     try {
       await approveExpenseMut({ planId, expenseId }).unwrap();
@@ -194,27 +264,29 @@ export function ExpenseClaimsTab({
     }
   }
 
-  interface UserExpenseGroup {
-    userId: string;
-    userName: string;
-    userEmail: string;
-    workPlanId?: string;
-    workPlan?: any;
-    expenses: WorkPlanExpenseRecord[];
-    totalAmount: number;
-    statusCounts: Record<string, number>;
-  }
-
   interface DateExpenseGroup {
     dateKey: string;
     mainDate: string;
     weekday: string;
     isToday: boolean;
     isYesterday: boolean;
-    userGroups: UserExpenseGroup[];
+    workPlans: any[];
+    hasDirectClaims: boolean;
+    expenses: WorkPlanExpenseRecord[];
+    totalAmount: number;
+    statusCounts: Record<string, number>;
+  }
+
+  interface UserExpenseGroup {
+    userKey: string;
+    userId: string;
+    userName: string;
+    userEmail: string;
+    dateGroups: DateExpenseGroup[];
     totalAmount: number;
     totalExpensesCount: number;
-    totalUsersCount: number;
+    totalDatesCount: number;
+    statusCounts: Record<string, number>;
   }
 
   function formatGroupDateHeader(dateInput: any): {
@@ -298,48 +370,39 @@ export function ExpenseClaimsTab({
     });
   }, [expenses, searchQuery, executiveOptions, isFinance]);
 
-  // Group expenses by Work Plan of the day first, and list expenses by work plan id
-  const groupedDateExpenses = useMemo(() => {
-    const dateMap = new Map<
+  // Group expenses by User first -> then Date -> then Expenses
+  const groupedUserExpenses = useMemo(() => {
+    const userMap = new Map<
       string,
       {
-        dateKey: string;
-        mainDate: string;
-        weekday: string;
-        isToday: boolean;
-        isYesterday: boolean;
-        userMap: Map<string, UserExpenseGroup>;
+        userKey: string;
+        userId: string;
+        userName: string;
+        userEmail: string;
+        dateMap: Map<
+          string,
+          {
+            dateKey: string;
+            mainDate: string;
+            weekday: string;
+            isToday: boolean;
+            isYesterday: boolean;
+            workPlanMap: Map<string, any>;
+            hasDirectClaims: boolean;
+            expenses: WorkPlanExpenseRecord[];
+            totalAmount: number;
+            statusCounts: Record<string, number>;
+          }
+        >;
         totalAmount: number;
         totalExpensesCount: number;
+        statusCounts: Record<string, number>;
       }
     >();
 
     for (const exp of filteredExpenses) {
       const wp = exp.work_plan && typeof exp.work_plan === "object" ? exp.work_plan : null;
       const wpId = wp ? String(wp._id || wp.id || "") : (typeof exp.work_plan === "string" ? exp.work_plan : "");
-
-      // 1. First check work plan of the day: determine date from work plan's plan_date if linked
-      const rawDate = wp?.plan_date || exp.expense_date || (exp as any).createdAt;
-      const ymd = extractRecordYmd(rawDate) || "unknown";
-
-      if (!dateMap.has(ymd)) {
-        const headerInfo = formatGroupDateHeader(rawDate);
-        dateMap.set(ymd, {
-          dateKey: ymd,
-          mainDate: headerInfo.mainDate,
-          weekday: headerInfo.weekday,
-          isToday: headerInfo.isToday,
-          isYesterday: headerInfo.isYesterday,
-          userMap: new Map(),
-          totalAmount: 0,
-          totalExpensesCount: 0,
-        });
-      }
-
-      const dateEntry = dateMap.get(ymd)!;
-      const amount = Number(exp.amount) || 0;
-      dateEntry.totalAmount += amount;
-      dateEntry.totalExpensesCount += 1;
 
       const sUserId = resolveExpenseOwnerId(exp);
       const sUserName = salesUserLabel(
@@ -356,64 +419,108 @@ export function ExpenseClaimsTab({
         }
       }
 
-      // 2. Group within the day by executive AND work plan id (so expenses are strictly listed by work plan id)
-      const planGroupKey = `${sUserId || sUserName || "unassigned"}__${wpId || "direct"}`;
-
-      if (!dateEntry.userMap.has(planGroupKey)) {
-        dateEntry.userMap.set(planGroupKey, {
+      const userKey = sUserId || sUserName || "unassigned";
+      if (!userMap.has(userKey)) {
+        userMap.set(userKey, {
+          userKey,
           userId: sUserId,
           userName: sUserName,
           userEmail: sUserEmail,
-          workPlanId: wpId,
-          workPlan: wp,
+          dateMap: new Map(),
+          totalAmount: 0,
+          totalExpensesCount: 0,
+          statusCounts: {},
+        });
+      }
+
+      const userEntry = userMap.get(userKey)!;
+      if (!userEntry.userEmail && sUserEmail) {
+        userEntry.userEmail = sUserEmail;
+      }
+
+      const amount = Number(exp.amount) || 0;
+      const st = exp.status || "submitted";
+      userEntry.totalAmount += amount;
+      userEntry.totalExpensesCount += 1;
+      userEntry.statusCounts[st] = (userEntry.statusCounts[st] || 0) + 1;
+
+      // Determine date from work plan's plan_date if linked, else expense_date / createdAt
+      const rawDate = wp?.plan_date || exp.expense_date || (exp as any).createdAt;
+      const ymd = extractRecordYmd(rawDate) || "unknown";
+
+      if (!userEntry.dateMap.has(ymd)) {
+        const headerInfo = formatGroupDateHeader(rawDate);
+        userEntry.dateMap.set(ymd, {
+          dateKey: ymd,
+          mainDate: headerInfo.mainDate,
+          weekday: headerInfo.weekday,
+          isToday: headerInfo.isToday,
+          isYesterday: headerInfo.isYesterday,
+          workPlanMap: new Map(),
+          hasDirectClaims: false,
           expenses: [],
           totalAmount: 0,
           statusCounts: {},
         });
       }
 
-      const userEntry = dateEntry.userMap.get(planGroupKey)!;
-      userEntry.expenses.push(exp);
-      userEntry.totalAmount += amount;
-      const st = exp.status || "submitted";
-      userEntry.statusCounts[st] = (userEntry.statusCounts[st] || 0) + 1;
-      if (!userEntry.workPlan && wp) {
-        userEntry.workPlan = wp;
+      const dateEntry = userEntry.dateMap.get(ymd)!;
+      dateEntry.expenses.push(exp);
+      dateEntry.totalAmount += amount;
+      dateEntry.statusCounts[st] = (dateEntry.statusCounts[st] || 0) + 1;
+      if (wp && wpId) {
+        if (!dateEntry.workPlanMap.has(wpId)) {
+          dateEntry.workPlanMap.set(wpId, wp);
+        }
+      } else if (!wpId) {
+        dateEntry.hasDirectClaims = true;
       }
     }
 
-    const result: DateExpenseGroup[] = Array.from(dateMap.values()).map((d) => {
-      const userGroups = Array.from(d.userMap.values()).sort((a, b) =>
-        a.userName.localeCompare(b.userName)
-      );
-
-      for (const u of userGroups) {
-        u.expenses.sort((a, b) => {
+    const result: UserExpenseGroup[] = Array.from(userMap.values()).map((u) => {
+      const dateGroups: DateExpenseGroup[] = Array.from(u.dateMap.values()).map((d) => {
+        const sortedExpenses = [...d.expenses].sort((a, b) => {
           const tA = new Date((a as any).createdAt || a.expense_date || 0).getTime();
           const tB = new Date((b as any).createdAt || b.expense_date || 0).getTime();
           return tB - tA;
         });
-      }
+
+        return {
+          dateKey: d.dateKey,
+          mainDate: d.mainDate,
+          weekday: d.weekday,
+          isToday: d.isToday,
+          isYesterday: d.isYesterday,
+          workPlans: Array.from(d.workPlanMap.values()),
+          hasDirectClaims: d.hasDirectClaims,
+          expenses: sortedExpenses,
+          totalAmount: d.totalAmount,
+          statusCounts: d.statusCounts,
+        };
+      });
+
+      // Sort dates descending within each user: latest date first
+      dateGroups.sort((a, b) => {
+        if (a.dateKey === "unknown") return 1;
+        if (b.dateKey === "unknown") return -1;
+        return b.dateKey.localeCompare(a.dateKey);
+      });
 
       return {
-        dateKey: d.dateKey,
-        mainDate: d.mainDate,
-        weekday: d.weekday,
-        isToday: d.isToday,
-        isYesterday: d.isYesterday,
-        userGroups,
-        totalAmount: d.totalAmount,
-        totalExpensesCount: d.totalExpensesCount,
-        totalUsersCount: userGroups.length,
+        userKey: u.userKey,
+        userId: u.userId,
+        userName: u.userName,
+        userEmail: u.userEmail,
+        dateGroups,
+        totalAmount: u.totalAmount,
+        totalExpensesCount: u.totalExpensesCount,
+        totalDatesCount: dateGroups.length,
+        statusCounts: u.statusCounts,
       };
     });
 
-    // Sort dates descending: latest date first
-    result.sort((a, b) => {
-      if (a.dateKey === "unknown") return 1;
-      if (b.dateKey === "unknown") return -1;
-      return b.dateKey.localeCompare(a.dateKey);
-    });
+    // Sort users alphabetically by name
+    result.sort((a, b) => a.userName.localeCompare(b.userName));
 
     return result;
   }, [filteredExpenses, executiveOptions]);
@@ -433,20 +540,20 @@ export function ExpenseClaimsTab({
   }
 
   const areAllCollapsed = useMemo(() => {
-    if (groupedDateExpenses.length === 0) return false;
-    return groupedDateExpenses.every((d) => collapsedDates[d.dateKey]);
-  }, [groupedDateExpenses, collapsedDates]);
+    if (groupedUserExpenses.length === 0) return false;
+    return groupedUserExpenses.every((u) => collapsedUsers[u.userKey]);
+  }, [groupedUserExpenses, collapsedUsers]);
 
   function handleToggleAllCollapse() {
     if (areAllCollapsed) {
-      setCollapsedDates({});
       setCollapsedUsers({});
+      setCollapsedDates({});
     } else {
       const nextCollapsed: Record<string, boolean> = {};
-      for (const d of groupedDateExpenses) {
-        nextCollapsed[d.dateKey] = true;
+      for (const u of groupedUserExpenses) {
+        nextCollapsed[u.userKey] = true;
       }
-      setCollapsedDates(nextCollapsed);
+      setCollapsedUsers(nextCollapsed);
     }
   }
 
@@ -483,9 +590,25 @@ export function ExpenseClaimsTab({
     const canAmendAuth = canAmendAuthorizationRecord(currentUser, exp);
     const canAmendAppr = canAmendApprovalRecord(currentUser, exp);
     const canReject = canRejectExpenseRecord(currentUser, exp);
+    const canRevert = canRevertRejectedExpenseRecord(currentUser, exp);
+    const isSelectable = showBulkCheckboxes && isExpenseBulkEligible(exp);
+    const isChecked = isSelectable && selectedIds.has(expId);
 
     return (
-      <tr key={expId} className="hover:bg-surface-muted/30 transition">
+      <tr key={expId} className={`hover:bg-surface-muted/30 transition ${isChecked ? "bg-primary/5" : ""}`}>
+        {showBulkCheckboxes && (
+          <td className="px-3 py-3 w-9">
+            {isSelectable ? (
+              <input
+                type="checkbox"
+                checked={isChecked}
+                onChange={() => toggleSelectId(expId)}
+                className="h-3.5 w-3.5 rounded border-border text-primary focus:ring-primary cursor-pointer"
+                aria-label={`Select claim ${categoryName}`}
+              />
+            ) : null}
+          </td>
+        )}
         {showDateAndUser && (
           <>
             <td className="px-4 py-3 whitespace-nowrap font-medium text-foreground">
@@ -751,6 +874,16 @@ export function ExpenseClaimsTab({
                 Reject
               </button>
             )}
+            {canRevert && !isFinance && onOpenRevertModal && (
+              <button
+                type="button"
+                onClick={() => onOpenRevertModal({ planId: planId || "standalone", expense: exp })}
+                className="rounded border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-400 hover:bg-amber-500/20 transition cursor-pointer"
+                title="Revert rejected claim back to submitted"
+              >
+                Revert
+              </button>
+            )}
           </div>
         </td>
       </tr>
@@ -790,11 +923,24 @@ export function ExpenseClaimsTab({
     const canAmendAuth = canAmendAuthorizationRecord(currentUser, exp);
     const canAmendAppr = canAmendApprovalRecord(currentUser, exp);
     const canReject = canRejectExpenseRecord(currentUser, exp);
+    const canRevert = canRevertRejectedExpenseRecord(currentUser, exp);
+    const isSelectable = showBulkCheckboxes && isExpenseBulkEligible(exp);
+    const isChecked = isSelectable && selectedIds.has(expId);
 
     return (
-      <div key={expId} className="p-4 space-y-2.5 hover:bg-surface-muted/30 transition">
+      <div key={expId} className={`p-4 space-y-2.5 hover:bg-surface-muted/30 transition ${isChecked ? "bg-primary/5" : ""}`}>
         <div className="flex items-start justify-between gap-2">
-          <div>
+          <div className="flex items-start gap-2">
+            {showBulkCheckboxes && isSelectable && (
+              <input
+                type="checkbox"
+                checked={isChecked}
+                onChange={() => toggleSelectId(expId)}
+                className="mt-0.5 h-3.5 w-3.5 rounded border-border text-primary focus:ring-primary cursor-pointer shrink-0"
+                aria-label={`Select claim ${categoryName}`}
+              />
+            )}
+            <div>
             <div className="flex items-center gap-1.5 flex-wrap">
               <span className="text-xs font-bold text-foreground">{categoryName}</span>
               {exp.sub_category && (
@@ -813,6 +959,7 @@ export function ExpenseClaimsTab({
                 )}
               </div>
             )}
+          </div>
           </div>
           <div className="text-right">
             <div className="text-xs font-extrabold text-foreground">{formatCurrency(exp.amount)}</div>
@@ -1004,6 +1151,16 @@ export function ExpenseClaimsTab({
                 Reject
               </button>
             )}
+            {canRevert && !isFinance && onOpenRevertModal && (
+              <button
+                type="button"
+                onClick={() => onOpenRevertModal({ planId: planId || "standalone", expense: exp })}
+                className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-[11px] font-semibold text-amber-700 dark:text-amber-400 hover:bg-amber-500/20 transition cursor-pointer"
+                title="Revert rejected claim back to submitted"
+              >
+                Revert
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -1101,24 +1258,19 @@ export function ExpenseClaimsTab({
           />
         </div>
 
-        {ownershipScope === "team" && executiveOptions.length > 0 && (
+        {executiveOptions.length > 0 && (
           <div className="flex items-center gap-1.5">
             <Users className="h-3.5 w-3.5 text-muted shrink-0" />
-            <select
+            <SearchableUserSelect
+              options={executiveOptions}
               value={selectedExecutive}
-              onChange={(e) => {
-                setSelectedExecutive(e.target.value);
+              onChange={(val) => {
+                setSelectedExecutive(val);
                 setCurrentPage(1);
               }}
-              className="rounded-lg border border-border bg-surface-muted px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
-            >
-              <option value="all">All Team Members</option>
-              {executiveOptions.map((exec) => (
-                <option key={exec.id} value={exec.id}>
-                  {exec.name}
-                </option>
-              ))}
-            </select>
+              allLabel="All Users"
+              buttonClassName="min-w-[155px] max-w-[210px]"
+            />
           </div>
         )}
 
@@ -1189,7 +1341,7 @@ export function ExpenseClaimsTab({
                 ? "bg-card text-foreground shadow-xs"
                 : "text-muted hover:text-foreground"
               }`}
-            title="Group by Date & User"
+            title="Group by User & Date"
           >
             <Layers className="h-3 w-3" />
             <span className="hidden sm:inline">Grouped</span>
@@ -1209,6 +1361,97 @@ export function ExpenseClaimsTab({
         </div>
       </div>
 
+      {/* ───────────── BULK SELECTION BAR ───────────── */}
+      {showBulkCheckboxes && selectedIds.size > 0 && (() => {
+        const selectedExpenses = filteredExpenses.filter((e, idx) =>
+          selectedIds.has(getExpenseId(e, idx))
+        );
+        if (selectedExpenses.length === 0) return null;
+        const bulk = buildBulkSummary(selectedExpenses);
+        return (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/30 bg-primary/5 px-4 py-2.5 text-xs">
+            <div className="flex items-center gap-2">
+              <span className="font-bold text-foreground">
+                {selectedExpenses.length} claim{selectedExpenses.length !== 1 ? "s" : ""} selected
+              </span>
+              <button
+                type="button"
+                onClick={() => setSelectedIds(new Set())}
+                className="text-[11px] font-semibold text-muted hover:text-foreground underline cursor-pointer"
+              >
+                Clear
+              </button>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {bulk.authorizableIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenBulkModal?.({
+                      mode: "authorize",
+                      expenseIds: bulk.authorizableIds,
+                      expenses: bulk.authorizable,
+                      totalAmount: bulk.authorizableAmount,
+                    })
+                  }
+                  className="rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-indigo-700 transition cursor-pointer"
+                >
+                  Authorize ({bulk.authorizableIds.length})
+                </button>
+              )}
+              {bulk.approvableIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenBulkModal?.({
+                      mode: "approve",
+                      expenseIds: bulk.approvableIds,
+                      expenses: bulk.approvable,
+                      totalAmount: bulk.approvableAmount,
+                    })
+                  }
+                  className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-emerald-700 transition cursor-pointer"
+                >
+                  Approve ({bulk.approvableIds.length})
+                </button>
+              )}
+              {bulk.rejectableIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenBulkModal?.({
+                      mode: "reject",
+                      expenseIds: bulk.rejectableIds,
+                      expenses: bulk.rejectable,
+                      totalAmount: bulk.rejectableAmount,
+                    })
+                  }
+                  className="rounded-lg bg-rose-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-rose-700 transition cursor-pointer"
+                >
+                  Reject ({bulk.rejectableIds.length})
+                </button>
+              )}
+              {bulk.revertableIds.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onOpenBulkModal?.({
+                      mode: "revert",
+                      expenseIds: bulk.revertableIds,
+                      expenses: bulk.revertable,
+                      totalAmount: bulk.revertableAmount,
+                    })
+                  }
+                  className="rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-amber-700 transition cursor-pointer"
+                >
+                  Restore ({bulk.revertableIds.length})
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
       {/* ───────────── GROUPED VIEW ───────────── */}
       {viewMode === "grouped" && (
         <div className="space-y-3">
@@ -1216,7 +1459,7 @@ export function ExpenseClaimsTab({
             <div className="rounded-xl border border-border bg-card p-10 text-center text-xs text-muted">
               Loading expense claims…
             </div>
-          ) : groupedDateExpenses.length === 0 ? (
+          ) : groupedUserExpenses.length === 0 ? (
             <div className="rounded-xl border border-border bg-card p-10 text-center text-xs text-muted">
               No expense claims found.
             </div>
@@ -1225,8 +1468,8 @@ export function ExpenseClaimsTab({
               {/* Collapse-all toolbar */}
               <div className="flex items-center justify-between px-1">
                 <p className="text-[11px] text-muted">
-                  <span className="font-semibold text-foreground">{groupedDateExpenses.length}</span>{" "}
-                  date{groupedDateExpenses.length !== 1 ? "s" : ""} ·{" "}
+                  <span className="font-semibold text-foreground">{groupedUserExpenses.length}</span>{" "}
+                  user{groupedUserExpenses.length !== 1 ? "s" : ""} ·{" "}
                   <span className="font-semibold text-foreground">{filteredExpenses.length}</span> expense
                   {filteredExpenses.length !== 1 ? "s" : ""}
                 </p>
@@ -1240,114 +1483,270 @@ export function ExpenseClaimsTab({
                 </button>
               </div>
 
-              {groupedDateExpenses.map((dateGroup) => {
-                const isDateCollapsed = !!collapsedDates[dateGroup.dateKey];
+              {groupedUserExpenses.map((userGroup) => {
+                const isUserCollapsed = !!collapsedUsers[userGroup.userKey];
+                const initials = userGroup.userName
+                  .split(" ")
+                  .slice(0, 2)
+                  .map((w: string) => w[0]?.toUpperCase() || "")
+                  .join("");
+                const userAllExpenses = userGroup.dateGroups.flatMap((d) => d.expenses);
+                const userSelectedExpenses = showBulkCheckboxes
+                  ? userAllExpenses.filter((e, idx) => selectedIds.has(getExpenseId(e, idx)))
+                  : [];
+                const userBulk =
+                  showBulkCheckboxes && userSelectedExpenses.length > 0
+                    ? buildBulkSummary(userSelectedExpenses, userGroup.userName)
+                    : null;
+
                 return (
                   <div
-                    key={dateGroup.dateKey}
+                    key={userGroup.userKey}
                     className="rounded-xl border border-border bg-card overflow-hidden shadow-xs"
                   >
-                    {/* ── DATE HEADER ── */}
-                    <button
-                      type="button"
-                      onClick={() => toggleDate(dateGroup.dateKey)}
-                      className="w-full flex items-center justify-between gap-3 px-4 py-3 bg-surface-muted/60 hover:bg-surface-muted transition cursor-pointer text-left"
+                    {/* ── USER HEADER ── */}
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => toggleUser(userGroup.userKey)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          toggleUser(userGroup.userKey);
+                        }
+                      }}
+                      className="w-full flex flex-wrap items-center justify-between gap-3 px-4 py-3 bg-surface-muted/60 hover:bg-surface-muted transition cursor-pointer text-left"
                     >
                       <div className="flex items-center gap-2.5 flex-wrap">
-                        <Calendar className="h-4 w-4 text-primary shrink-0" />
-                        <div className="flex items-baseline gap-2 flex-wrap">
+                        {showBulkCheckboxes && (() => {
+                          const userEligibleIds = userAllExpenses
+                            .filter((e) => isExpenseBulkEligible(e))
+                            .map((e, idx) => getExpenseId(e, idx));
+                          if (userEligibleIds.length === 0) return null;
+                          const allUserChecked = userEligibleIds.every((id) => selectedIds.has(id));
+                          return (
+                            <input
+                              type="checkbox"
+                              checked={allUserChecked}
+                              onClick={(e) => e.stopPropagation()}
+                              onChange={() => toggleSelectMany(userEligibleIds)}
+                              className="h-3.5 w-3.5 rounded border-border text-primary focus:ring-primary cursor-pointer shrink-0"
+                              aria-label={`Select all claims for ${userGroup.userName}`}
+                              title="Select all eligible claims for this user"
+                            />
+                          );
+                        })()}
+                        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary text-[10px] font-extrabold">
+                          {initials}
+                        </div>
+                        <div>
                           <span className="text-sm font-bold text-foreground">
-                            {dateGroup.mainDate}
+                            {userGroup.userName}
                           </span>
-                          {dateGroup.weekday && (
-                            <span className="text-[11px] text-muted">{dateGroup.weekday}</span>
-                          )}
-                          {dateGroup.isToday && (
-                            <span className="text-[10px] font-extrabold uppercase bg-primary/10 text-primary border border-primary/20 px-1.5 py-0.5 rounded-full">
-                              Today
-                            </span>
-                          )}
-                          {dateGroup.isYesterday && (
-                            <span className="text-[10px] font-extrabold uppercase bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 px-1.5 py-0.5 rounded-full">
-                              Yesterday
+                          {userGroup.userEmail && (
+                            <span className="block text-[10px] text-muted">
+                              {userGroup.userEmail}
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center gap-2 ml-1">
+                        <div className="flex items-center gap-2 ml-1 flex-wrap">
                           <span className="text-[11px] text-muted">
-                            {dateGroup.totalUsersCount} user{dateGroup.totalUsersCount !== 1 ? "s" : ""}
+                            {userGroup.totalDatesCount} date{userGroup.totalDatesCount !== 1 ? "s" : ""}
                           </span>
                           <span className="text-muted">·</span>
                           <span className="text-[11px] text-muted">
-                            {dateGroup.totalExpensesCount} claim{dateGroup.totalExpensesCount !== 1 ? "s" : ""}
+                            {userGroup.totalExpensesCount} claim{userGroup.totalExpensesCount !== 1 ? "s" : ""}
                           </span>
                           <span className="text-muted">·</span>
                           <span className="text-xs font-bold text-foreground">
-                            {formatCurrency(dateGroup.totalAmount)}
+                            {formatCurrency(userGroup.totalAmount)}
                           </span>
+                          {/* Status summary pills */}
+                          <div className="hidden sm:flex items-center gap-1">
+                            {Object.entries(userGroup.statusCounts).map(([st, cnt]) => (
+                              <span key={st} className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-card border border-border text-muted">
+                                {st} {cnt}
+                              </span>
+                            ))}
+                          </div>
                         </div>
                       </div>
-                      {isDateCollapsed ? (
-                        <ChevronRight className="h-4 w-4 text-muted shrink-0" />
-                      ) : (
-                        <ChevronDown className="h-4 w-4 text-muted shrink-0" />
-                      )}
-                    </button>
+                      <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                        {userBulk && (
+                          <div
+                            className="flex items-center gap-1 flex-wrap"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                              {userBulk.authorizableIds.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onOpenBulkModal?.({
+                                      mode: "authorize",
+                                      expenseIds: userBulk.authorizableIds,
+                                      expenses: userBulk.authorizable,
+                                      totalAmount: userBulk.authorizableAmount,
+                                      userName: userGroup.userName,
+                                    })
+                                  }
+                                  className="rounded-lg bg-indigo-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-indigo-700 transition cursor-pointer"
+                                >
+                                  Authorize ({userBulk.authorizableIds.length})
+                                </button>
+                              )}
+                              {userBulk.approvableIds.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onOpenBulkModal?.({
+                                      mode: "approve",
+                                      expenseIds: userBulk.approvableIds,
+                                      expenses: userBulk.approvable,
+                                      totalAmount: userBulk.approvableAmount,
+                                      userName: userGroup.userName,
+                                    })
+                                  }
+                                  className="rounded-lg bg-emerald-600 px-2 py-1 text-[10px] font-bold text-white hover:bg-emerald-700 transition cursor-pointer"
+                                >
+                                  Approve ({userBulk.approvableIds.length})
+                                </button>
+                              )}
+                              {userBulk.rejectableIds.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onOpenBulkModal?.({
+                                      mode: "reject",
+                                      expenseIds: userBulk.rejectableIds,
+                                      expenses: userBulk.rejectable,
+                                      totalAmount: userBulk.rejectableAmount,
+                                      userName: userGroup.userName,
+                                    })
+                                  }
+                                  className="rounded-lg bg-rose-500/15 border border-rose-500/30 px-2 py-1 text-[10px] font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-500/25 transition cursor-pointer"
+                                >
+                                  Reject ({userBulk.rejectableIds.length})
+                                </button>
+                              )}
+                              {userBulk.revertableIds.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onOpenBulkModal?.({
+                                      mode: "revert",
+                                      expenseIds: userBulk.revertableIds,
+                                      expenses: userBulk.revertable,
+                                      totalAmount: userBulk.revertableAmount,
+                                      userName: userGroup.userName,
+                                    })
+                                  }
+                                  className="rounded-lg bg-amber-500/15 border border-amber-500/30 px-2 py-1 text-[10px] font-bold text-amber-700 dark:text-amber-400 hover:bg-amber-500/25 transition cursor-pointer"
+                                >
+                                  Restore ({userBulk.revertableIds.length})
+                                </button>
+                              )}
+                          </div>
+                        )}
+                        {isUserCollapsed ? (
+                          <ChevronRight className="h-4 w-4 text-muted shrink-0" />
+                        ) : (
+                          <ChevronDown className="h-4 w-4 text-muted shrink-0" />
+                        )}
+                      </div>
+                    </div>
 
-                    {/* ── USER GROUPS UNDER DATE ── */}
-                    {!isDateCollapsed && (
+                    {/* ── DATE GROUPS UNDER USER ── */}
+                    {!isUserCollapsed && (
                       <div className="divide-y divide-border/60">
-                        {dateGroup.userGroups.map((userGroup) => {
-                          const userKey = `${dateGroup.dateKey}__${userGroup.userId || userGroup.userName}__${userGroup.workPlanId || "direct"}`;
-                          const isUserCollapsed = !!collapsedUsers[userKey];
-                          const initials = userGroup.userName
-                            .split(" ")
-                            .slice(0, 2)
-                            .map((w: string) => w[0]?.toUpperCase() || "")
-                            .join("");
+                        {userGroup.dateGroups.map((dateGroup) => {
+                          const dateCollapseKey = `${userGroup.userKey}__${dateGroup.dateKey}`;
+                          const isDateCollapsed = !!collapsedDates[dateCollapseKey];
+                          const dateSelectedExpenses = showBulkCheckboxes
+                            ? dateGroup.expenses.filter((e, idx) => selectedIds.has(getExpenseId(e, idx)))
+                            : [];
+                          const dateBulk =
+                            showBulkCheckboxes && dateSelectedExpenses.length > 0
+                              ? buildBulkSummary(dateSelectedExpenses, `${userGroup.userName} · ${dateGroup.mainDate}`)
+                              : null;
+                          const dateEligibleIds = showBulkCheckboxes
+                            ? dateGroup.expenses
+                                .filter((e) => isExpenseBulkEligible(e))
+                                .map((e, idx) => getExpenseId(e, idx))
+                            : [];
+                          const allDateSelected =
+                            dateEligibleIds.length > 0 &&
+                            dateEligibleIds.every((id) => selectedIds.has(id));
 
                           return (
-                            <div key={userKey}>
-                              {/* User sub-header */}
-                              <button
-                                type="button"
-                                onClick={() => toggleUser(userKey)}
-                                className="w-full flex items-center justify-between gap-3 px-4 py-2.5 bg-card hover:bg-surface-muted/40 transition cursor-pointer text-left"
+                            <div key={dateCollapseKey}>
+                              {/* Date sub-header */}
+                              <div
+                                role="button"
+                                tabIndex={0}
+                                onClick={() => toggleDate(dateCollapseKey)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" || e.key === " ") {
+                                    e.preventDefault();
+                                    toggleDate(dateCollapseKey);
+                                  }
+                                }}
+                                className="w-full flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 bg-card hover:bg-surface-muted/40 transition cursor-pointer text-left"
                               >
                                 <div className="flex items-center gap-2.5 flex-wrap">
-                                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary text-[10px] font-extrabold">
-                                    {initials}
-                                  </div>
-                                  <div>
+                                  {showBulkCheckboxes && dateEligibleIds.length > 0 && (
+                                    <input
+                                      type="checkbox"
+                                      checked={allDateSelected}
+                                      onClick={(e) => e.stopPropagation()}
+                                      onChange={() => toggleSelectMany(dateEligibleIds)}
+                                      className="h-3.5 w-3.5 rounded border-border text-primary focus:ring-primary cursor-pointer shrink-0"
+                                      aria-label={`Select all claims for ${dateGroup.mainDate}`}
+                                      title="Select all eligible claims for this date"
+                                    />
+                                  )}
+                                  <Calendar className="h-3.5 w-3.5 text-primary shrink-0" />
+                                  <div className="flex items-baseline gap-2 flex-wrap">
                                     <span className="text-xs font-semibold text-foreground">
-                                      {userGroup.userName}
+                                      {dateGroup.mainDate}
                                     </span>
-                                    {userGroup.userEmail && (
-                                      <span className="block text-[10px] text-muted">
-                                        {userGroup.userEmail}
+                                    {dateGroup.weekday && (
+                                      <span className="text-[11px] text-muted">{dateGroup.weekday}</span>
+                                    )}
+                                    {dateGroup.isToday && (
+                                      <span className="text-[10px] font-extrabold uppercase bg-primary/10 text-primary border border-primary/20 px-1.5 py-0.5 rounded-full">
+                                        Today
+                                      </span>
+                                    )}
+                                    {dateGroup.isYesterday && (
+                                      <span className="text-[10px] font-extrabold uppercase bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 px-1.5 py-0.5 rounded-full">
+                                        Yesterday
                                       </span>
                                     )}
                                   </div>
-                                  <div className="flex items-center gap-2 ml-2 flex-wrap">
+                                  <div className="flex items-center gap-2 ml-1 flex-wrap">
                                     <span className="text-[11px] text-muted">
-                                      {userGroup.expenses.length} claim{userGroup.expenses.length !== 1 ? "s" : ""}
+                                      {dateGroup.expenses.length} claim{dateGroup.expenses.length !== 1 ? "s" : ""}
                                     </span>
                                     <span className="text-muted">·</span>
                                     <span className="text-xs font-bold text-foreground">
-                                      {formatCurrency(userGroup.totalAmount)}
+                                      {formatCurrency(dateGroup.totalAmount)}
                                     </span>
                                     {/* Status summary pills */}
                                     <div className="hidden sm:flex items-center gap-1">
-                                      {Object.entries(userGroup.statusCounts).map(([st, cnt]) => (
+                                      {Object.entries(dateGroup.statusCounts).map(([st, cnt]) => (
                                         <span key={st} className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-surface-muted border border-border text-muted">
                                           {st} {cnt}
                                         </span>
                                       ))}
                                     </div>
-                                    {/* Work Plan Badge */}
+                                    {/* Work Plan Badges */}
                                     <div className="hidden lg:flex items-center gap-1 ml-1">
-                                      {userGroup.workPlan ? (
-                                        renderWorkPlanBadge(userGroup.workPlan)
+                                      {dateGroup.workPlans.length > 0 ? (
+                                        dateGroup.workPlans.map((wp) => (
+                                          <React.Fragment key={String(wp._id || wp.id)}>
+                                            {renderWorkPlanBadge(wp)}
+                                          </React.Fragment>
+                                        ))
                                       ) : (
                                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] text-muted italic bg-surface-muted/50 border border-border/50">
                                           Direct Claim
@@ -1356,15 +1755,92 @@ export function ExpenseClaimsTab({
                                     </div>
                                   </div>
                                 </div>
-                                {isUserCollapsed ? (
-                                  <ChevronRight className="h-3.5 w-3.5 text-muted shrink-0" />
-                                ) : (
-                                  <ChevronDown className="h-3.5 w-3.5 text-muted shrink-0" />
-                                )}
-                              </button>
+                                <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                                  {dateBulk && (
+                                    <div
+                                      className="flex items-center gap-1 flex-wrap"
+                                      onClick={(e) => e.stopPropagation()}
+                                    >
+                                      {dateBulk.authorizableIds.length > 0 && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            onOpenBulkModal?.({
+                                              mode: "authorize",
+                                              expenseIds: dateBulk.authorizableIds,
+                                              expenses: dateBulk.authorizable,
+                                              totalAmount: dateBulk.authorizableAmount,
+                                              userName: `${userGroup.userName} · ${dateGroup.mainDate}`,
+                                            })
+                                          }
+                                          className="rounded bg-indigo-600/90 px-1.5 py-0.5 text-[10px] font-bold text-white hover:bg-indigo-700 transition cursor-pointer"
+                                        >
+                                          Authorize ({dateBulk.authorizableIds.length})
+                                        </button>
+                                      )}
+                                      {dateBulk.approvableIds.length > 0 && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            onOpenBulkModal?.({
+                                              mode: "approve",
+                                              expenseIds: dateBulk.approvableIds,
+                                              expenses: dateBulk.approvable,
+                                              totalAmount: dateBulk.approvableAmount,
+                                              userName: `${userGroup.userName} · ${dateGroup.mainDate}`,
+                                            })
+                                          }
+                                          className="rounded bg-emerald-600/90 px-1.5 py-0.5 text-[10px] font-bold text-white hover:bg-emerald-700 transition cursor-pointer"
+                                        >
+                                          Approve ({dateBulk.approvableIds.length})
+                                        </button>
+                                      )}
+                                      {dateBulk.rejectableIds.length > 0 && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            onOpenBulkModal?.({
+                                              mode: "reject",
+                                              expenseIds: dateBulk.rejectableIds,
+                                              expenses: dateBulk.rejectable,
+                                              totalAmount: dateBulk.rejectableAmount,
+                                              userName: `${userGroup.userName} · ${dateGroup.mainDate}`,
+                                            })
+                                          }
+                                          className="rounded bg-rose-500/15 border border-rose-500/30 px-1.5 py-0.5 text-[10px] font-bold text-rose-600 dark:text-rose-400 hover:bg-rose-500/25 transition cursor-pointer"
+                                        >
+                                          Reject ({dateBulk.rejectableIds.length})
+                                        </button>
+                                      )}
+                                      {dateBulk.revertableIds.length > 0 && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            onOpenBulkModal?.({
+                                              mode: "revert",
+                                              expenseIds: dateBulk.revertableIds,
+                                              expenses: dateBulk.revertable,
+                                              totalAmount: dateBulk.revertableAmount,
+                                              userName: `${userGroup.userName} · ${dateGroup.mainDate}`,
+                                            })
+                                          }
+                                          className="rounded bg-amber-500/15 border border-amber-500/30 px-1.5 py-0.5 text-[10px] font-bold text-amber-700 dark:text-amber-400 hover:bg-amber-500/25 transition cursor-pointer"
+                                        >
+                                          Restore ({dateBulk.revertableIds.length})
+                                        </button>
+                                      )}
+                                    </div>
+                                  )}
+                                  {isDateCollapsed ? (
+                                    <ChevronRight className="h-3.5 w-3.5 text-muted shrink-0" />
+                                  ) : (
+                                    <ChevronDown className="h-3.5 w-3.5 text-muted shrink-0" />
+                                  )}
+                                </div>
+                              </div>
 
                               {/* Expenses for this user on this date */}
-                              {!isUserCollapsed && (
+                              {!isDateCollapsed && (
                                 <>
                                   {/* Day Work Plan Details Bar */}
                                   <div className="flex items-center justify-between gap-3 px-4 py-2 bg-surface-muted/30 border-b border-border/60 text-xs flex-wrap">
@@ -1372,23 +1848,34 @@ export function ExpenseClaimsTab({
                                       <span className="text-[11px] font-bold text-muted uppercase tracking-wider">
                                         Day Work Plan:
                                       </span>
-                                      {userGroup.workPlan ? (
-                                        renderWorkPlanBadge(userGroup.workPlan)
+                                      {dateGroup.workPlans.length > 0 ? (
+                                        <div className="flex items-center gap-1.5 flex-wrap">
+                                          {dateGroup.workPlans.map((wp) => (
+                                            <React.Fragment key={String(wp._id || wp.id)}>
+                                              {renderWorkPlanBadge(wp)}
+                                            </React.Fragment>
+                                          ))}
+                                          {dateGroup.hasDirectClaims && (
+                                            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium text-muted bg-surface-muted/50 border border-border/50">
+                                              + Direct Claims
+                                            </span>
+                                          )}
+                                        </div>
                                       ) : (
                                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-medium text-muted bg-surface-muted/50 border border-border/50">
                                           Direct Claims (No Work Plan)
                                         </span>
                                       )}
                                     </div>
-                                    {userGroup.workPlan?.status && (
+                                    {dateGroup.workPlans.length === 1 && dateGroup.workPlans[0]?.status && (
                                       <span className="text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-card border border-border text-muted">
-                                        Plan: {userGroup.workPlan.status}
+                                        Plan: {dateGroup.workPlans[0].status}
                                       </span>
                                     )}
                                   </div>
                                   {/* Mobile cards */}
                                   <div className="md:hidden divide-y divide-border/50 bg-surface-muted/10">
-                                    {userGroup.expenses.map((exp, idx) =>
+                                    {dateGroup.expenses.map((exp, idx) =>
                                       renderExpenseMobileCard(exp, idx, false)
                                     )}
                                   </div>
@@ -1398,6 +1885,7 @@ export function ExpenseClaimsTab({
                                     <table className="w-full text-left text-xs text-muted">
                                       <thead className="border-b border-border/60 bg-surface-muted/30 text-[10px] font-semibold uppercase text-muted">
                                         <tr>
+                                          {showBulkCheckboxes && <th className="px-3 py-2 w-9" />}
                                           <th className="px-4 py-2">Category</th>
                                           <th className="px-4 py-2">Description / Breakdown</th>
                                           <th className="px-4 py-2">Receipts</th>
@@ -1411,18 +1899,18 @@ export function ExpenseClaimsTab({
                                         </tr>
                                       </thead>
                                       <tbody className="divide-y divide-border/50">
-                                        {userGroup.expenses.map((exp, idx) =>
+                                        {dateGroup.expenses.map((exp, idx) =>
                                           renderExpenseRow(exp, idx, false)
                                         )}
                                       </tbody>
-                                      {userGroup.expenses.length > 1 && (
+                                      {dateGroup.expenses.length > 1 && (
                                         <tfoot className="border-t border-border/60 bg-surface-muted/20">
                                           <tr>
                                             <td colSpan={3} className="px-4 py-2 text-[11px] font-semibold text-foreground">
-                                              Subtotal — {userGroup.userName}
+                                              Subtotal — {dateGroup.mainDate}
                                             </td>
                                             <td className="px-4 py-2 text-xs font-extrabold text-foreground whitespace-nowrap">
-                                              {formatCurrency(userGroup.totalAmount)}
+                                              {formatCurrency(dateGroup.totalAmount)}
                                             </td>
                                             <td colSpan={6} />
                                           </tr>
@@ -1436,14 +1924,14 @@ export function ExpenseClaimsTab({
                           );
                         })}
 
-                        {/* Date total footer */}
-                        {dateGroup.totalUsersCount > 1 && (
+                        {/* User total footer */}
+                        {userGroup.totalDatesCount > 1 && (
                           <div className="px-4 py-2.5 bg-surface-muted/40 flex items-center justify-between border-t border-border/60">
                             <span className="text-[11px] text-muted font-semibold">
-                              Daily Total — {dateGroup.mainDate}
+                              User Total — {userGroup.userName}
                             </span>
                             <span className="text-sm font-extrabold text-foreground">
-                              {formatCurrency(dateGroup.totalAmount)}
+                              {formatCurrency(userGroup.totalAmount)}
                             </span>
                           </div>
                         )}
@@ -1504,6 +1992,27 @@ export function ExpenseClaimsTab({
             <table className="w-full text-left text-xs text-muted">
               <thead className="border-b border-border bg-surface-muted/50 text-[11px] font-semibold uppercase text-foreground">
                 <tr>
+                  {showBulkCheckboxes && (() => {
+                    const flatEligibleIds = filteredExpenses
+                      .filter((e) => isExpenseBulkEligible(e))
+                      .map((e, idx) => getExpenseId(e, idx));
+                    const allFlatChecked =
+                      flatEligibleIds.length > 0 &&
+                      flatEligibleIds.every((id) => selectedIds.has(id));
+                    return (
+                      <th className="px-3 py-3 w-9">
+                        {flatEligibleIds.length > 0 ? (
+                          <input
+                            type="checkbox"
+                            checked={allFlatChecked}
+                            onChange={() => toggleSelectMany(flatEligibleIds)}
+                            className="h-3.5 w-3.5 rounded border-border text-primary focus:ring-primary cursor-pointer"
+                            aria-label="Select all claims"
+                          />
+                        ) : null}
+                      </th>
+                    );
+                  })()}
                   <th className="px-4 py-3">Date</th>
                   <th className="px-4 py-3">Executive</th>
                   <th className="px-4 py-3">Category</th>

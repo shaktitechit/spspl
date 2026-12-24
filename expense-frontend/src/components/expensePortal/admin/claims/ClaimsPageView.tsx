@@ -8,6 +8,8 @@ import { AuthorizeExpenseModal } from "@/components/expensePortal/admin/claims/A
 import { ApproveExpenseModal } from "@/components/expensePortal/admin/claims/ApproveExpenseModal";
 import { AmendApprovalModal } from "@/components/expensePortal/shared/AmendApprovalModal";
 import { RejectExpenseModal } from "@/components/expensePortal/admin/claims/RejectExpenseModal";
+import { RevertRejectedExpenseModal } from "@/components/expensePortal/admin/claims/RevertRejectedExpenseModal";
+import { BulkExpenseActionModal } from "@/components/expensePortal/admin/claims/BulkExpenseActionModal";
 import { SeniorRemarksModal } from "@/components/expensePortal/admin/claims/SeniorRemarksModal";
 import { ClaimDirectiveThreadModal } from "@/components/expensePortal/admin/claims/ClaimDirectiveThreadModal";
 import { FilePreviewModal } from "@/components/expensePortal/shared/FilePreviewModal";
@@ -106,6 +108,8 @@ export function ClaimsPageView() {
         onOpenApproveModal={shell.setApproveExpenseTarget}
         onOpenAmendModal={(target) => shell.setAmendTarget({ type: "expense", planId: target.planId, expense: target.expense })}
         onOpenRejectModal={shell.setRejectExpenseTarget}
+        onOpenRevertModal={shell.setRevertExpenseTarget}
+        onOpenBulkModal={shell.setBulkExpenseTarget}
         sessionToken={shell.sessionToken}
         isFinanceMode={shell.roleCtx.isCurrentFinanceMode}
       />
@@ -147,6 +151,26 @@ export function ClaimsPageView() {
           isRejecting={shell.isRejectingExpense}
           onConfirm={shell.handleRejectExpenseConfirm}
           onClose={() => shell.setRejectExpenseTarget(null)}
+        />
+      )}
+
+      {shell.revertExpenseTarget && (
+        <RevertRejectedExpenseModal
+          open={!!shell.revertExpenseTarget}
+          expense={shell.revertExpenseTarget.expense}
+          isReverting={shell.isRevertingExpense}
+          onConfirm={shell.handleRevertExpenseConfirm}
+          onClose={() => shell.setRevertExpenseTarget(null)}
+        />
+      )}
+
+      {shell.bulkExpenseTarget && (
+        <BulkExpenseActionModal
+          open={!!shell.bulkExpenseTarget}
+          target={shell.bulkExpenseTarget}
+          isLoading={shell.isBulkExpenseLoading}
+          onConfirm={shell.handleBulkExpenseConfirm}
+          onClose={() => shell.setBulkExpenseTarget(null)}
         />
       )}
 

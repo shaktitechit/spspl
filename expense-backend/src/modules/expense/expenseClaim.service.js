@@ -668,6 +668,27 @@ async function amendExpenseApproval(expenseId, body = {}, actor) {
   return getExpenseById(expense._id);
 }
 
+function resolveBulkAmountOverrides(body = {}, fieldName) {
+  const map = new Map();
+  if (body && typeof body.amounts === 'object' && body.amounts !== null) {
+    for (const [k, v] of Object.entries(body.amounts)) {
+      if (v !== undefined && v !== null && v !== '') {
+        map.set(String(k), Number(v));
+      }
+    }
+  }
+  if (Array.isArray(body?.items)) {
+    for (const item of body.items) {
+      const id = String(item?.expense_id || item?.id || item?._id || '');
+      const val = item?.[fieldName];
+      if (id && val !== undefined && val !== null && val !== '') {
+        map.set(id, Number(val));
+      }
+    }
+  }
+  return map;
+}
+
 /**
  * Bulk approve multiple expenses (Admin role only).
  */
@@ -676,10 +697,15 @@ async function bulkApproveExpenses(expenseIds = [], body = {}, actor) {
     throw new ApiError(400, 'expense_ids must be a non-empty array');
   }
 
+  const amountOverrides = resolveBulkAmountOverrides(body, 'approved_amount');
   const results = [];
   for (const id of expenseIds) {
     try {
-      const approved = await approveExpense(id, body, actor);
+      const override = amountOverrides.get(String(id));
+      const itemBody = override !== undefined && !isNaN(override)
+        ? { ...body, approved_amount: override }
+        : body;
+      const approved = await approveExpense(id, itemBody, actor);
       results.push({ id, success: true, data: approved });
     } catch (err) {
       results.push({ id, success: false, error: err.message });
@@ -689,6 +715,90 @@ async function bulkApproveExpenses(expenseIds = [], body = {}, actor) {
   return {
     total: expenseIds.length,
     approved_count: results.filter((r) => r.success).length,
+    results,
+  };
+}
+
+/**
+ * Bulk authorize multiple expenses (Manager/Coordinator/Admin role).
+ */
+async function bulkAuthorizeExpenses(expenseIds = [], body = {}, actor) {
+  if (!Array.isArray(expenseIds) || expenseIds.length === 0) {
+    throw new ApiError(400, 'expense_ids must be a non-empty array');
+  }
+
+  const amountOverrides = resolveBulkAmountOverrides(body, 'authorized_amount');
+  const results = [];
+  for (const id of expenseIds) {
+    try {
+      const override = amountOverrides.get(String(id));
+      const itemBody = override !== undefined && !isNaN(override)
+        ? { ...body, authorized_amount: override }
+        : body;
+      const authorized = await authorizeExpenseClaim(id, itemBody, actor);
+      results.push({ id, success: true, data: authorized });
+    } catch (err) {
+      results.push({ id, success: false, error: err.message });
+    }
+  }
+
+  return {
+    total: expenseIds.length,
+    authorized_count: results.filter((r) => r.success).length,
+    results,
+  };
+}
+
+/**
+ * Bulk reject multiple expenses (Manager/Coordinator/Admin role).
+ */
+async function bulkRejectExpenses(expenseIds = [], body = {}, actor) {
+  if (!Array.isArray(expenseIds) || expenseIds.length === 0) {
+    throw new ApiError(400, 'expense_ids must be a non-empty array');
+  }
+  const reason = String(body.rejection_reason || body.reason || '').trim();
+  if (!reason) {
+    throw new ApiError(400, 'rejection_reason is required to reject expense claims');
+  }
+
+  const results = [];
+  for (const id of expenseIds) {
+    try {
+      const rejected = await rejectExpense(id, { ...body, rejection_reason: reason }, actor);
+      results.push({ id, success: true, data: rejected });
+    } catch (err) {
+      results.push({ id, success: false, error: err.message });
+    }
+  }
+
+  return {
+    total: expenseIds.length,
+    rejected_count: results.filter((r) => r.success).length,
+    results,
+  };
+}
+
+/**
+ * Bulk revert multiple rejected expenses back to submitted (Manager/Coordinator/Admin role).
+ */
+async function bulkRevertRejectedExpenses(expenseIds = [], body = {}, actor) {
+  if (!Array.isArray(expenseIds) || expenseIds.length === 0) {
+    throw new ApiError(400, 'expense_ids must be a non-empty array');
+  }
+
+  const results = [];
+  for (const id of expenseIds) {
+    try {
+      const reverted = await revertRejectedExpense(id, body, actor);
+      results.push({ id, success: true, data: reverted });
+    } catch (err) {
+      results.push({ id, success: false, error: err.message });
+    }
+  }
+
+  return {
+    total: expenseIds.length,
+    reverted_count: results.filter((r) => r.success).length,
     results,
   };
 }
@@ -747,6 +857,57 @@ async function rejectExpense(expenseId, body = {}, actor) {
   await expense.save();
 
   notifyExpenseRejected({ expense, rejectionReason: reason, actorUser: actor }).catch(() => { });
+
+  return getExpenseById(expense._id);
+}
+
+/**
+ * Revert a rejected expense claim back to submitted (Admin or Manager/Coordinator role).
+ */
+async function revertRejectedExpense(expenseId, body = {}, actor) {
+  const { WorkPlanExpense } = getModels();
+  const expense = await WorkPlanExpense.findOne({ _id: expenseId, deletedAt: null });
+  if (!expense) throw new ApiError(404, 'Expense claim not found');
+
+  if (expense.status !== 'rejected') {
+    throw new ApiError(400, 'Only rejected expense claims can be reverted');
+  }
+
+  assertMakerChecker(expense.sales_user, actor, 'revert');
+
+  const hasAccess = await canAccessSalesUser(actor, expense.sales_user);
+  if (!hasAccess) {
+    throw new ApiError(403, 'You do not have permission to revert expenses for this user');
+  }
+
+  const actorId = asObjectId(userId(actor));
+  const reason = String(body.reason || body.remarks || '').trim();
+  const prevRejectionReason = expense.rejection_reason;
+
+  expense.status = 'submitted';
+  expense.rejection_reason = undefined;
+  expense.approved_amount = undefined;
+  expense.approved_by = undefined;
+  expense.approved_at = undefined;
+  expense.authorized_amount = undefined;
+  expense.authorized_by = undefined;
+  expense.authorized_at = undefined;
+  expense.is_amended = true;
+  expense.updated_by = actorId;
+
+  expense.amendment_history = expense.amendment_history || [];
+  expense.amendment_history.push({
+    action: 'status_reverted',
+    previous_approved_amount: null,
+    new_approved_amount: null,
+    amended_by: actorId,
+    amended_at: new Date(),
+    reason: reason
+      ? `Reverted from rejected to submitted: ${reason}`
+      : `Reverted from rejected to submitted${prevRejectionReason ? ` (previous rejection: ${prevRejectionReason})` : ''}`,
+  });
+
+  await expense.save();
 
   return getExpenseById(expense._id);
 }
@@ -956,7 +1117,11 @@ module.exports = {
   approveExpense,
   amendExpenseApproval,
   bulkApproveExpenses,
+  bulkAuthorizeExpenses,
+  bulkRejectExpenses,
+  bulkRevertRejectedExpenses,
   rejectExpense,
+  revertRejectedExpense,
   createExpense,
   addExpenseAuthorityRemark,
   updateExpenseRemarkStatus,

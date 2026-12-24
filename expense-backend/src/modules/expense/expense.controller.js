@@ -130,12 +130,51 @@ async function bulkApproveExpenses(req, res) {
   }
 }
 
+async function bulkAuthorizeExpenses(req, res) {
+  try {
+    const expenseIds = req.body.expense_ids || req.body.ids;
+    const result = await claimService.bulkAuthorizeExpenses(expenseIds, req.body, getActor(req));
+    return handleSuccess(res, { ...result, message: 'Bulk authorization processed.' });
+  } catch (err) {
+    return handleError(res, err, 'Failed to bulk authorize expenses');
+  }
+}
+
+async function bulkRejectExpenses(req, res) {
+  try {
+    const expenseIds = req.body.expense_ids || req.body.ids;
+    const result = await claimService.bulkRejectExpenses(expenseIds, req.body, getActor(req));
+    return handleSuccess(res, { ...result, message: 'Bulk rejection processed.' });
+  } catch (err) {
+    return handleError(res, err, 'Failed to bulk reject expenses');
+  }
+}
+
+async function bulkRevertRejectedExpenses(req, res) {
+  try {
+    const expenseIds = req.body.expense_ids || req.body.ids;
+    const result = await claimService.bulkRevertRejectedExpenses(expenseIds, req.body, getActor(req));
+    return handleSuccess(res, { ...result, message: 'Bulk revert processed.' });
+  } catch (err) {
+    return handleError(res, err, 'Failed to bulk revert rejected expenses');
+  }
+}
+
 async function rejectExpense(req, res) {
   try {
     const data = await claimService.rejectExpense(req.params.id, req.body, getActor(req));
     return handleSuccess(res, { data, message: 'Expense claim rejected.' });
   } catch (err) {
     return handleError(res, err, 'Failed to reject expense claim');
+  }
+}
+
+async function revertRejectedExpense(req, res) {
+  try {
+    const data = await claimService.revertRejectedExpense(req.params.id, req.body, getActor(req));
+    return handleSuccess(res, { data, message: 'Rejected expense claim reverted to submitted.' });
+  } catch (err) {
+    return handleError(res, err, 'Failed to revert rejected expense claim');
   }
 }
 
@@ -336,7 +375,11 @@ module.exports = {
   authorizeExpense,
   amendExpenseAuthorization,
   bulkApproveExpenses,
+  bulkAuthorizeExpenses,
+  bulkRejectExpenses,
+  bulkRevertRejectedExpenses,
   rejectExpense,
+  revertRejectedExpense,
   addExpenseAuthorityRemark,
   updateExpenseRemarkStatus,
   listAdvances,

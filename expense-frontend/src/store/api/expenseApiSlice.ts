@@ -268,7 +268,7 @@ export const expenseApiSlice = baseApi.injectEndpoints({
       invalidatesTags: ["WorkPlanExpense", "TourAdvance", "ExpenseSettlement", "WorkPlannerTeam"],
     }),
 
-    bulkApproveExpenses: builder.mutation<{ total: number; approved_count: number }, { expense_ids: string[]; remarks?: string }>({
+    bulkApproveExpenses: builder.mutation<{ total: number; approved_count: number }, { expense_ids: string[]; remarks?: string; amounts?: Record<string, number> }>({
       query: (body) => ({
         url: `${API_BASE}/api/expenses/claims/bulk-approve`,
         method: "POST",
@@ -277,11 +277,47 @@ export const expenseApiSlice = baseApi.injectEndpoints({
       invalidatesTags: ["WorkPlanExpense", "TourAdvance", "ExpenseSettlement", "WorkPlannerTeam"],
     }),
 
+    bulkAuthorizeExpenses: builder.mutation<{ total: number; authorized_count: number }, { expense_ids: string[]; remarks?: string; amounts?: Record<string, number> }>({
+      query: (body) => ({
+        url: `${API_BASE}/api/expenses/claims/bulk-authorize`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["WorkPlanExpense", "WorkPlannerTeam"],
+    }),
+
+    bulkRejectExpenses: builder.mutation<{ total: number; rejected_count: number }, { expense_ids: string[]; rejection_reason: string }>({
+      query: (body) => ({
+        url: `${API_BASE}/api/expenses/claims/bulk-reject`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["WorkPlanExpense", "WorkPlannerTeam"],
+    }),
+
+    bulkRevertRejectedExpenses: builder.mutation<{ total: number; reverted_count: number }, { expense_ids: string[]; reason?: string }>({
+      query: (body) => ({
+        url: `${API_BASE}/api/expenses/claims/bulk-revert`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["WorkPlanExpense", "WorkPlannerTeam"],
+    }),
+
     rejectExpense: builder.mutation<ExpenseRecord, { planId?: string; expenseId: string; rejection_reason: string }>({
       query: ({ expenseId, rejection_reason }) => ({
         url: `${API_BASE}/api/expenses/claims/${expenseId}/reject`,
         method: "POST",
         body: { rejection_reason },
+      }),
+      invalidatesTags: ["WorkPlanExpense", "WorkPlannerTeam"],
+    }),
+
+    revertRejectedExpense: builder.mutation<ExpenseRecord, { planId?: string; expenseId: string; reason?: string }>({
+      query: ({ expenseId, reason }) => ({
+        url: `${API_BASE}/api/expenses/claims/${expenseId}/revert`,
+        method: "POST",
+        body: { reason },
       }),
       invalidatesTags: ["WorkPlanExpense", "WorkPlannerTeam"],
     }),
@@ -701,7 +737,11 @@ export const {
   useApproveExpenseMutation,
   useAmendExpenseApprovalMutation,
   useBulkApproveExpensesMutation,
+  useBulkAuthorizeExpensesMutation,
+  useBulkRejectExpensesMutation,
+  useBulkRevertRejectedExpensesMutation,
   useRejectExpenseMutation,
+  useRevertRejectedExpenseMutation,
   useAddExpenseAuthorityRemarkMutation,
   useUpdateExpenseAuthorityRemarkStatusMutation,
   useGetTourAdvancesQuery,

@@ -760,9 +760,18 @@ async function getExecutiveBalances(query = {}, actor) {
     };
   });
 
+  const page = Math.max(1, parseInt(query.page, 10) || 1);
+  const limit = query.limit ? Math.max(1, Math.min(500, parseInt(query.limit, 10) || 10)) : null;
+  const total = results.length;
+  const pages = limit ? Math.max(1, Math.ceil(total / limit)) : 1;
+  const paginatedData = limit ? results.slice((page - 1) * limit, page * limit) : results;
+
   return {
-    total: results.length,
-    data: results,
+    total,
+    page,
+    limit: limit || total,
+    pages,
+    data: paginatedData,
   };
 }
 

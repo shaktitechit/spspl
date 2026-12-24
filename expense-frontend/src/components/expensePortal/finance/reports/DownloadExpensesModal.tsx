@@ -28,8 +28,9 @@ import {
   useLazyGetExpensesQuery,
   useLazyGetTourAdvancesQuery,
   useLazyGetExpenseSettlementsQuery,
-  useGetWorkPlannerUsersQuery,
 } from "@/store/api/expenseApiSlice";
+import { useGetUsersQuery } from "@/store/api/authApiSlice";
+import { SearchableUserSelect, type UserSelectOption } from "@/components/expensePortal/shared/SearchableUserSelect";
 import {
   WORK_PLAN_EXPENSE_CATEGORIES,
   WORK_PLAN_EXPENSE_PAYMENT_MODES,
@@ -305,8 +306,11 @@ export function DownloadExpensesModal({
   const [claimsViewMode, setClaimsViewMode] = useState<"grouped" | "flat">("grouped");
 
   // User directory for Team and Executive dropdowns
-  const { data: wpUsersData } = useGetWorkPlannerUsersQuery(undefined, { skip: !elevatedRole });
-  const usersList = useMemo(() => wpUsersData?.users || [], [wpUsersData]);
+  const { data: allUsersData } = useGetUsersQuery(undefined, { skip: !elevatedRole });
+  const usersList = useMemo(
+    () => (Array.isArray(allUsersData) ? allUsersData.filter((u: any) => u?.is_active !== false) : []),
+    [allUsersData]
+  );
 
   // Build team (department) options
   const teamOptions = useMemo<Array<{ id: string; name: string; memberIds: string[] }>>(() => {
@@ -327,13 +331,15 @@ export function DownloadExpensesModal({
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [elevatedRole, usersList]);
 
-  // Executive dropdown list from hierarchy
-  const executiveOptions = useMemo<Array<{ id: string; name: string }>>(() => {
+  // Executive dropdown list from all users
+  const executiveOptions = useMemo<UserSelectOption[]>(() => {
     if (!elevatedRole || !usersList.length) return [];
     return usersList
       .map((u: any) => ({
         id: String(u._id || u.id || ""),
         name: u.name || u.email || "Executive",
+        email: u.email || undefined,
+        department: u.department || undefined,
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
   }, [elevatedRole, usersList]);
@@ -2116,19 +2122,15 @@ export function DownloadExpensesModal({
                 {/* 3. Executive Filter */}
                 {elevatedRole && executiveOptions.length > 0 && (
                   <div className="space-y-1">
-                    <label className="text-[11px] font-semibold text-muted">Sales Executive</label>
-                    <select
+                    <label className="text-[11px] font-semibold text-muted">User</label>
+                    <SearchableUserSelect
+                      options={executiveOptions}
                       value={executiveFilter}
-                      onChange={(e) => setExecutiveFilter(e.target.value)}
-                      className="w-full rounded-lg border border-border bg-surface-muted px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-teal-500"
-                    >
-                      <option value="all">All Representatives</option>
-                      {executiveOptions.map((exec) => (
-                        <option key={exec.id} value={exec.id}>
-                          {exec.name}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setExecutiveFilter}
+                      allLabel="All Users"
+                      className="w-full"
+                      buttonClassName="w-full"
+                    />
                   </div>
                 )}
 

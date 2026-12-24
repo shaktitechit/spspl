@@ -8,3 +8,4 @@ export { ExpenseAttachmentList } from "@/components/expensePortal/shared/Expense
 export * from "@/components/expensePortal/shared/expensePermissions";
 export * from "@/components/expensePortal/shared/useExpensePageShell";
 export * from "@/components/expensePortal/shared/AmendApprovalModal";
+export * from "@/components/expensePortal/shared/SearchableUserSelect";

@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { useCreateTourAdvanceMutation } from "@/store/api/expenseApiSlice";
 import { ExpenseAttachmentUploader } from "@/components/expensePortal/shared/ExpenseAttachmentUploader";
 import { FilePreviewModal, useFilePreview } from "@/components/expensePortal/shared/FilePreviewModal";
+import { SearchableUserSelect, type UserSelectOption } from "@/components/expensePortal/shared/SearchableUserSelect";
 import type { ExpenseAttachmentItem } from "@/types/workPlanner";
 
 interface AdvanceFormModalProps {
@@ -20,7 +21,7 @@ interface AdvanceFormModalProps {
   onClose: () => void;
   onSuccess?: () => void;
   sessionToken?: string | null;
-  executiveOptions?: Array<{ id: string; name: string }>;
+  executiveOptions?: UserSelectOption[];
   isElevated?: boolean;
   isAdmin?: boolean;
   preselectedUserId?: string;
@@ -157,21 +158,18 @@ export function AdvanceFormModal({
                 <span>Beneficiary Employee (Self or Team Member) *</span>
               </label>
 
-              <select
-                required
+              <SearchableUserSelect
+                options={executiveOptions.map((opt) => ({
+                  ...opt,
+                  label: opt.id === currentUserId ? `${opt.name} (Myself)` : opt.name,
+                }))}
                 value={selectedUserId}
-                onChange={(e) => setSelectedUserId(e.target.value)}
-                className="w-full rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground outline-none focus:border-primary transition"
-              >
-                <option value="" disabled>
-                  Select Employee...
-                </option>
-                {executiveOptions.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.id === currentUserId ? `${opt.name} (Myself)` : opt.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setSelectedUserId}
+                allowAll={false}
+                placeholder="Select Employee..."
+                className="w-full"
+                buttonClassName="w-full rounded-xl bg-card px-3 py-2 font-semibold"
+              />
             </div>
 
             {/* Amount & Date */}

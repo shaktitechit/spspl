@@ -33,6 +33,7 @@ import {
 } from "@/components/expensePortal/shared/workPlanUtils";
 import { ExpenseAttachmentList } from "@/components/expensePortal/shared/ExpenseAttachmentList";
 import { FilePreviewModal, useFilePreview } from "@/components/expensePortal/shared/FilePreviewModal";
+import { SearchableUserSelect } from "@/components/expensePortal/shared/SearchableUserSelect";
 import { AdvanceRefundModal } from "@/components/expensePortal/finance/disbursements/AdvanceRefundModal";
 import { usePdfCompanyLetterhead } from "@/components/expensePortal/shared/pdfCompanyLetterhead";
 import {
@@ -897,17 +898,14 @@ export function ExecutiveLedgerDrawer({
                 <div className="flex items-center gap-2">
                   <h2 className="text-base font-bold text-foreground truncate">Passbook & Ledger</h2>
                   {executiveOptions.length > 0 && (
-                    <select
+                    <SearchableUserSelect
+                      options={executiveOptions}
                       value={activeUserId}
-                      onChange={(e) => handleSwitchUser(e.target.value)}
-                      className="rounded-lg border border-border bg-card px-2 py-0.5 text-xs font-semibold text-foreground outline-none focus:border-primary max-w-[200px]"
-                    >
-                      {executiveOptions.map((opt) => (
-                        <option key={opt.id} value={opt.id}>
-                          {opt.name}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={handleSwitchUser}
+                      allowAll={false}
+                      placeholder="Select user..."
+                      buttonClassName="bg-card px-2 py-0.5 font-semibold max-w-[200px]"
+                    />
                   )}
                 </div>
                 <p className="text-xs text-muted truncate">

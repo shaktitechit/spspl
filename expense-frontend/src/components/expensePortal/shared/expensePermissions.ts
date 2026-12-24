@@ -152,6 +152,17 @@ export function canRejectExpenseRecord(
   return expense.status === "submitted";
 }
 
+export function canRevertRejectedExpenseRecord(
+  user: AuthUser | null | undefined,
+  expense: WorkPlanExpenseRecord
+): boolean {
+  const perms = getExpensePermissions(user);
+  if (!perms.canRejectClaims) return false;
+  if (expense.status !== "rejected") return false;
+  if (isSelfClaim(user, expense)) return false;
+  return true;
+}
+
 export function canAmendAuthorizationRecord(
   user: AuthUser | null | undefined,
   expense: WorkPlanExpenseRecord

@@ -32,6 +32,7 @@ import {
 } from "@/components/expensePortal/shared/expensePermissions";
 import { ExpenseAttachmentList } from "@/components/expensePortal/shared/ExpenseAttachmentList";
 import { FilePreviewModal, useFilePreview } from "@/components/expensePortal/shared/FilePreviewModal";
+import { SearchableUserSelect, type UserSelectOption } from "@/components/expensePortal/shared/SearchableUserSelect";
 import type { AuthUser, WorkPlanTourAdvanceRecord, TourAdvanceStatus, ExpenseAttachmentItem } from "@/types/workPlanner";
 
 interface ExpenseAdvancesTabProps {
@@ -39,7 +40,7 @@ interface ExpenseAdvancesTabProps {
   ownershipScope: "mine" | "team";
   selectedExecutive: string;
   setSelectedExecutive: (id: string) => void;
-  executiveOptions: Array<{ id: string; name: string }>;
+  executiveOptions: UserSelectOption[];
   dateFrom: string;
   setDateFrom: (d: string) => void;
   dateTo: string;
@@ -293,24 +294,19 @@ export function ExpenseAdvancesTab({
           />
         </div>
 
-        {ownershipScope === "team" && executiveOptions.length > 0 && (
+        {executiveOptions.length > 0 && (
           <div className="flex items-center gap-1.5">
             <Users className="h-3.5 w-3.5 text-muted shrink-0" />
-            <select
+            <SearchableUserSelect
+              options={executiveOptions}
               value={selectedExecutive}
-              onChange={(e) => {
-                setSelectedExecutive(e.target.value);
+              onChange={(val) => {
+                setSelectedExecutive(val);
                 setCurrentPage(1);
               }}
-              className="rounded-lg border border-border bg-surface-muted px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
-            >
-              <option value="all">All Team Members</option>
-              {executiveOptions.map((exec) => (
-                <option key={exec.id} value={exec.id}>
-                  {exec.name}
-                </option>
-              ))}
-            </select>
+              allLabel="All Users"
+              buttonClassName="min-w-[155px] max-w-[210px]"
+            />
           </div>
         )}
 
