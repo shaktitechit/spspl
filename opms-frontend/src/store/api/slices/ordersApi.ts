@@ -44,7 +44,7 @@ export const ordersApi = medicaApi.injectEndpoints({
       }),
       transformResponse: (raw: ApiEnvelope<unknown>) => unwrapEnvelope(raw),
       providesTags: [{ type: "Orders", id: "LIST" }],
-      keepUnusedDataFor: 0,
+      keepUnusedDataFor: 30,
     }),
     getOrdersStats: build.query<unknown, Record<string, string | undefined> | void>({
       query: (params) => ({

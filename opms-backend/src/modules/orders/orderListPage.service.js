@@ -16,6 +16,13 @@ const {
   enrichOrdersWithDueSheetStatus,
   enrichOrdersParallel,
 } = require('./orderApprovalPending.util');
+const {
+  collectProductIdsFromOrder,
+  collectLineKeysFromOrder,
+  loadUnbilledVisibilityMaps,
+  resolveProductIdFromLine,
+  productVisibleForUnbilled,
+} = require('../unbilledOrder/productUnbilledVisibility');
 
 const WORKFLOW_TABS = [
   'all',
@@ -702,12 +709,13 @@ async function ensureProcessStagesForScope(scopeQuery, salesTabs) {
 
   if (!staleOrders.length) return { updated: 0 };
 
-  for (const doc of staleOrders) {
-    try {
-      await refreshOrderProcessStage(doc._id);
-    } catch (_e) {
-      // ignore
-    }
+  const BATCH = 10;
+  for (let i = 0; i < staleOrders.length; i += BATCH) {
+    await Promise.all(
+      staleOrders.slice(i, i + BATCH).map((doc) =>
+        refreshOrderProcessStage(doc._id).catch(() => {}),
+      ),
+    );
   }
 
   return { updated: staleOrders.length };
@@ -742,9 +750,15 @@ function stageListFilter(scopeQuery, query) {
   const filter = { ...scopeQuery };
   const and = [];
   const tab = String(query.tab || '').trim();
+  const tabsRaw = String(query.tabs || '').trim();
+  const tabsList = tabsRaw
+    ? tabsRaw.split(',').map((t) => t.trim()).filter(Boolean)
+    : [];
   const search = String(query.search || '').trim();
 
-  if (tab && tab.toLowerCase() !== 'all') {
+  if (tabsList.length > 0 && (!tab || tab.toLowerCase() === 'all')) {
+    filter.process_stage = { $in: tabsList };
+  } else if (tab && tab.toLowerCase() !== 'all') {
     if (tab === 'draft') {
       const draftOr = [
         { process_stage: 'draft' },
@@ -818,11 +832,13 @@ function stageListFilter(scopeQuery, query) {
   }
 
   if (and.length) filter.$and = [...(filter.$and || []), ...and];
-  return { filter, salesTabs, search, tab };
+  return { filter, salesTabs, search, tab, tabsSet: tabsList.length ? new Set(tabsList) : null };
 }
 
-async function countProcessStages(scopeQuery, salesTabs) {
-  await ensureProcessStagesForScope(scopeQuery, salesTabs);
+async function countProcessStages(scopeQuery, salesTabs, options = {}) {
+  if (!options.skipEnsure) {
+    await ensureProcessStagesForScope(scopeQuery, salesTabs);
+  }
   const match = { ...scopeQuery };
   if (!salesTabs) {
     match.status = { $ne: 'draft' };
@@ -1192,12 +1208,17 @@ async function loadPageDocuments(ids) {
  */
 async function listOrdersPage(query, user, buildBaseQuery) {
   const salesTabs = query.sales_tabs === 'true' || query.sales_tabs === true;
+  const skipCounts = query.skip_counts === 'true' || query.skip_counts === true;
+  const filterUnbilledVisibility =
+    query.filter_unbilled_visibility === 'true' || query.filter_unbilled_visibility === true;
   const scopeInput = {};
   if (query.exclude_status) scopeInput.exclude_status = query.exclude_status;
   const scopeQuery = await buildBaseQuery(scopeInput, user);
   await ensureProcessStagesForScope(scopeQuery, salesTabs);
-  const { filter, search } = stageListFilter(scopeQuery, query);
-  const { tabCounts, scopeTotal } = await countProcessStages(scopeQuery, salesTabs);
+  const { filter, search, tabsSet } = stageListFilter(scopeQuery, query);
+  const { tabCounts, scopeTotal } = skipCounts
+    ? { tabCounts: null, scopeTotal: 0 }
+    : await countProcessStages(scopeQuery, salesTabs, { skipEnsure: true });
 
   if (search) {
     const partyIds = await partyIdsForSearch(search);
@@ -1244,7 +1265,11 @@ async function listOrdersPage(query, user, buildBaseQuery) {
     }
 
     // Exclude row from tab if live classifier shows it no longer belongs here
-    if (query.tab && query.tab.toLowerCase() !== 'all') {
+    if (tabsSet) {
+      if (liveStage && !tabsSet.has(liveStage)) {
+        continue;
+      }
+    } else if (query.tab && query.tab.toLowerCase() !== 'all') {
       if (liveStage && liveStage !== query.tab) {
         continue;
       }
@@ -1255,6 +1280,28 @@ async function listOrdersPage(query, user, buildBaseQuery) {
       ...summary,
       workflow_tab: liveStage || currentStage || null,
     });
+  }
+
+  if (filterUnbilledVisibility && data.length > 0) {
+    const productIds = [];
+    const lineKeys = [];
+    for (const row of data) {
+      productIds.push(...collectProductIdsFromOrder(row));
+      lineKeys.push(...collectLineKeysFromOrder(row));
+    }
+    const visibilityMaps = await loadUnbilledVisibilityMaps(
+      productIds,
+      getModels(),
+      lineKeys,
+    );
+    for (const row of data) {
+      if (Array.isArray(row.order_items)) {
+        row.order_items = row.order_items.filter((line) => {
+          const productId = resolveProductIdFromLine(line, line, visibilityMaps);
+          return productVisibleForUnbilled(productId, visibilityMaps);
+        });
+      }
+    }
   }
 
   return {

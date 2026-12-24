@@ -115,12 +115,17 @@ function excludedOrderMongoFilter() {
 
 function unbilledQuery() {
   return getModels().UnbilledOrder.find()
-    .populate(
-      'order',
-      'order_no order_date createdAt created_at status billing_status dispatch_status lifecycle_status workflow_stage '
+    .populate({
+      path: 'order',
+      select:
+        'order_no order_date createdAt created_at status billing_status dispatch_status lifecycle_status workflow_stage '
         + 'admin_approval_status finance_approval_status account_approval_status grand_total order_items '
         + 'assigned_sales_user party remarks internal_notes closure_remarks',
-    )
+      populate: {
+        path: 'assigned_sales_user',
+        select: 'name username email phone mobile department',
+      },
+    })
     .populate('party', 'party_name mobile email')
     .populate('customer', 'name')
     .populate('created_by', 'name username department')
@@ -440,6 +445,8 @@ async function list(query = {}) {
 
   const rows = await unbilledQuery().find(q).sort({ remaining_quantity: -1, updatedAt: -1 }).lean();
   const { Order } = getModels();
+  const missingOrderIds = [];
+  const rowsNeedingOrder = [];
   for (const row of rows) {
     const needsOrder =
       !row.order
@@ -449,10 +456,23 @@ async function list(query = {}) {
     if (!needsOrder) continue;
     const orderId = refId(row.order);
     if (!orderId) continue;
-    const order = await Order.findOne({ _id: orderId, deletedAt: null })
-      .select('order_items remarks internal_notes closure_remarks')
+    missingOrderIds.push(orderId);
+    rowsNeedingOrder.push({ row, orderId });
+  }
+  if (missingOrderIds.length > 0) {
+    const uniqueMissingIds = [...new Set(missingOrderIds)];
+    const fallbackOrders = await Order.find({
+      _id: { $in: uniqueMissingIds },
+      deletedAt: null,
+    })
+      .select('order_items remarks internal_notes closure_remarks assigned_sales_user order_date createdAt grand_total')
+      .populate('assigned_sales_user', 'name username email phone mobile department')
       .lean();
-    if (order) row.order = order;
+    const fallbackById = new Map(fallbackOrders.map((o) => [String(o._id), o]));
+    for (const { row, orderId } of rowsNeedingOrder) {
+      const order = fallbackById.get(orderId);
+      if (order) row.order = order;
+    }
   }
 
   const visibilityMaps = await loadUnbilledVisibilityMaps(

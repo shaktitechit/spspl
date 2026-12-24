@@ -70,25 +70,19 @@ import { AddOrderRemarkModal } from "@/components/portal/shared/orders/modals/Ad
 import { pickOrders } from "@/components/portal/shared/lib/pickOrders";
 import { useOrderWorkflowCategoryOptions } from "@/components/portal/shared/orders/list/useOrderWorkflowCategoryOptions";
 import {
-  buildUserNameById,
   resolveUserDisplay,
 } from "@/components/portal/shared/lib/userDisplay";
-import { buildPartyNameById } from "@/components/portal/sales/partyDisplay";
 import { formatMoney } from "@/components/portal/shared/orders/list/orderListDisplay";
 import {
   useListOrdersQuery,
-  useListPartiesQuery,
   useListUnbilledOrdersQuery,
-  useListUsersQuery,
   usePatchOrderMutation,
   usePatchUnbilledOrderMutation,
   type UnbilledOrderRecord,
 } from "@/store/api";
 import {
-  lineShowInUnbilledList,
   type UnbilledVisibilityCatalog,
 } from "@/components/portal/shared/products/productUnbilledVisibility";
-import { useUnbilledVisibilityCatalog } from "@/components/portal/shared/products/useUnbilledVisibilityCatalog";
 
 type ModalMainTab = "unbilled" | "process_pending" | "on_hold";
 
@@ -216,19 +210,6 @@ function listOrderLinesFromRow(
           line.dispatched_quantity,
         );
     if (ordered <= 0 && q.pendingAdmin <= 0 && q.pendingDispatch <= 0) {
-      continue;
-    }
-    if (
-      !lineShowInUnbilledList(
-        {
-          product: line.product,
-          product_name: line.product_name as string | undefined,
-          sku: line.sku as string | undefined,
-        },
-        line,
-        catalog,
-      )
-    ) {
       continue;
     }
     const { name, sku } = listOrderProductLabel(line);
@@ -391,12 +372,10 @@ export function UnbilledOrdersPage({
     portalBasePathProp || portalHomeProp || `/${portalParam}`;
   const isOpen = isOpenProp ?? true;
 
-  const partiesQ = useListPartiesQuery({}, { skip: !isOpen });
-  const fetchedPartyNameById = useMemo(
-    () => buildPartyNameById(partiesQ.data),
-    [partiesQ.data],
+  const partyNameById = useMemo(
+    () => partyNameByIdProp ?? new Map<string, string>(),
+    [partyNameByIdProp],
   );
-  const partyNameById = partyNameByIdProp ?? fetchedPartyNameById;
 
   const [mainTab, setMainTab] = useState<ModalMainTab>("unbilled");
   const [searchQuery, setSearchQuery] = useState("");
@@ -427,20 +406,10 @@ export function UnbilledOrdersPage({
   }, [authUser]);
   const portalLabel = portalLabelProp || portalLabelFromPath(portalBasePath);
 
-  const { catalog: visibilityCatalog, isLoading: catalogLoading } =
-    useUnbilledVisibilityCatalog(isOpen);
-
-  const usersQ = useListUsersQuery({}, { skip: !isOpen });
-  const fetchedSalesUserNameById = useMemo(
-    () => buildUserNameById(usersQ.data),
-    [usersQ.data],
-  );
+  const visibilityCatalog: UnbilledVisibilityCatalog | null = null;
   const salesUserNameById = useMemo(
-    () => ({
-      ...fetchedSalesUserNameById,
-      ...(salesUserNameByIdProp ?? {}),
-    }),
-    [fetchedSalesUserNameById, salesUserNameByIdProp],
+    () => salesUserNameByIdProp ?? {},
+    [salesUserNameByIdProp],
   );
 
   const unbilledQ = useListUnbilledOrdersQuery(
@@ -454,7 +423,9 @@ export function UnbilledOrdersPage({
       paginate: "true",
       all: "true",
       page: "1",
-      tab: "all",
+      tabs: "pending_admin_approval,due_sheet_pending,pending_finance_approval,pending_account_approval,open_dispatched,on_hold",
+      skip_counts: "true",
+      filter_unbilled_visibility: "true",
       exclude_status: "draft",
     },
     { skip: !isOpen },
@@ -1108,13 +1079,13 @@ export function UnbilledOrdersPage({
     [searchQuery, filterStatus, filterParty, filterSalesPerson],
   );
 
-  const pdfUnbilledLines = useMemo((): UnbilledOrdersPdfUnbilledLine[] => {
-    const lines: UnbilledOrdersPdfUnbilledLine[] = [];
-    const source =
+  const buildPdfLines = useCallback(() => {
+    const unbilledLines: UnbilledOrdersPdfUnbilledLine[] = [];
+    const unbilledSource =
       hasActiveFilters || searchQuery.trim() ? filtered : orderViews;
-    for (const view of source) {
+    for (const view of unbilledSource) {
       if (view.lines.length === 0) {
-        lines.push({
+        unbilledLines.push({
           orderNo: view.orderNo,
           party: view.party,
           salesPerson: view.salesPerson,
@@ -1130,7 +1101,7 @@ export function UnbilledOrdersPage({
         continue;
       }
       for (const line of view.lines) {
-        lines.push({
+        unbilledLines.push({
           orderNo: view.orderNo,
           party: view.party,
           salesPerson: view.salesPerson,
@@ -1146,108 +1117,81 @@ export function UnbilledOrdersPage({
         });
       }
     }
-    return lines;
-  }, [hasActiveFilters, searchQuery, filtered, orderViews]);
 
-  const pdfProcessPendingLines = useMemo((): UnbilledOrdersPdfListLine[] => {
-    const lines: UnbilledOrdersPdfListLine[] = [];
-    const source =
-      hasActiveFilters || searchQuery.trim()
-        ? filterListTabRecords(processPendingViews)
-        : processPendingViews;
-    for (const view of source) {
-      if (view.lines.length === 0) {
-        lines.push({
-          orderNo: view.orderNo,
-          party: view.party,
-          salesPerson: view.salesPerson,
-          statusLabel: view.statusLabel,
-          refOrderDate: view.refOrderDate,
-          productName: "—",
-          ordered: view.ordered,
-          pending: view.pending,
-          amount: view.amount,
-          remarks: view.remarks !== "—" ? view.remarks : undefined,
-        });
-        continue;
+    const toListPdfLines = (views: ListOrderView[]): UnbilledOrdersPdfListLine[] => {
+      const lines: UnbilledOrdersPdfListLine[] = [];
+      const source =
+        hasActiveFilters || searchQuery.trim()
+          ? filterListTabRecords(views)
+          : views;
+      for (const view of source) {
+        if (view.lines.length === 0) {
+          lines.push({
+            orderNo: view.orderNo,
+            party: view.party,
+            salesPerson: view.salesPerson,
+            statusLabel: view.statusLabel,
+            refOrderDate: view.refOrderDate,
+            productName: "—",
+            ordered: view.ordered,
+            pending: view.pending,
+            amount: view.amount,
+            remarks: view.remarks !== "—" ? view.remarks : undefined,
+          });
+          continue;
+        }
+        for (const line of view.lines) {
+          lines.push({
+            orderNo: view.orderNo,
+            party: view.party,
+            salesPerson: view.salesPerson,
+            statusLabel: view.statusLabel,
+            refOrderDate: view.refOrderDate,
+            productName: line.productName,
+            sku: line.sku || undefined,
+            ordered: line.ordered,
+            pending: line.pending,
+            amount: line.amount,
+            remarks:
+              line.remarks || (view.remarks !== "—" ? view.remarks : undefined),
+          });
+        }
       }
-      for (const line of view.lines) {
-        lines.push({
-          orderNo: view.orderNo,
-          party: view.party,
-          salesPerson: view.salesPerson,
-          statusLabel: view.statusLabel,
-          refOrderDate: view.refOrderDate,
-          productName: line.productName,
-          sku: line.sku || undefined,
-          ordered: line.ordered,
-          pending: line.pending,
-          amount: line.amount,
-          remarks:
-            line.remarks || (view.remarks !== "—" ? view.remarks : undefined),
-        });
-      }
-    }
-    return lines;
+      return lines;
+    };
+
+    return {
+      pdfUnbilledLines: unbilledLines,
+      pdfProcessPendingLines: toListPdfLines(processPendingViews),
+      pdfOnHoldLines: toListPdfLines(onHoldViews),
+    };
   }, [
     hasActiveFilters,
     searchQuery,
+    filtered,
+    orderViews,
     filterListTabRecords,
     processPendingViews,
-  ]);
-
-  const pdfOnHoldLines = useMemo((): UnbilledOrdersPdfListLine[] => {
-    const lines: UnbilledOrdersPdfListLine[] = [];
-    const source =
-      hasActiveFilters || searchQuery.trim()
-        ? filterListTabRecords(onHoldViews)
-        : onHoldViews;
-    for (const view of source) {
-      if (view.lines.length === 0) {
-        lines.push({
-          orderNo: view.orderNo,
-          party: view.party,
-          salesPerson: view.salesPerson,
-          statusLabel: view.statusLabel,
-          refOrderDate: view.refOrderDate,
-          productName: "—",
-          ordered: view.ordered,
-          pending: view.pending,
-          amount: view.amount,
-          remarks: view.remarks !== "—" ? view.remarks : undefined,
-        });
-        continue;
-      }
-      for (const line of view.lines) {
-        lines.push({
-          orderNo: view.orderNo,
-          party: view.party,
-          salesPerson: view.salesPerson,
-          statusLabel: view.statusLabel,
-          refOrderDate: view.refOrderDate,
-          productName: line.productName,
-          sku: line.sku || undefined,
-          ordered: line.ordered,
-          pending: line.pending,
-          amount: line.amount,
-          remarks:
-            line.remarks || (view.remarks !== "—" ? view.remarks : undefined),
-        });
-      }
-    }
-    return lines;
-  }, [
-    hasActiveFilters,
-    searchQuery,
-    filterListTabRecords,
     onHoldViews,
   ]);
 
-  const totalPdfOrders =
-    pdfUnbilledLines.length + pdfProcessPendingLines.length + pdfOnHoldLines.length;
+  const hasAnyOrdersToDownload =
+    orderViews.length + processPendingViews.length + onHoldViews.length > 0;
 
   const handleDownloadPdf = useCallback(async () => {
-    if (totalPdfOrders === 0) return;
+    const {
+      pdfUnbilledLines,
+      pdfProcessPendingLines,
+      pdfOnHoldLines,
+    } = buildPdfLines();
+    if (
+      pdfUnbilledLines.length +
+        pdfProcessPendingLines.length +
+        pdfOnHoldLines.length ===
+      0
+    ) {
+      return;
+    }
     setIsDownloadingPdf(true);
     try {
       const dateStamp = new Date().toISOString().slice(0, 10);
@@ -1286,23 +1230,20 @@ export function UnbilledOrdersPage({
       setIsDownloadingPdf(false);
     }
   }, [
+    buildPdfLines,
     downloadedBy,
     filterSalesPerson,
     isGroupBySalesPerson,
     letterhead,
-    pdfOnHoldLines,
-    pdfProcessPendingLines,
-    pdfUnbilledLines,
     portalLabel,
-    totalPdfOrders,
   ]);
 
   if (!isOpen) return null;
 
   const ordersBusy = allOrdersQ.isLoading || allOrdersQ.isFetching;
   const busy = isUnbilledTab
-    ? unbilledQ.isLoading || unbilledQ.isFetching || catalogLoading
-    : ordersBusy || catalogLoading;
+    ? unbilledQ.isLoading || unbilledQ.isFetching
+    : ordersBusy;
   const isError = isUnbilledTab ? unbilledQ.isError : allOrdersQ.isError;
   const activeCount = isUnbilledTab
     ? filtered.length
@@ -1311,9 +1252,8 @@ export function UnbilledOrdersPage({
   const canDownload =
     !unbilledBusy &&
     !ordersBusy &&
-    !catalogLoading &&
     !isDownloadingPdf &&
-    totalPdfOrders > 0;
+    hasAnyOrdersToDownload;
   const lineCount = filtered.reduce((sum, view) => sum + view.lines.length, 0);
   const listTabLineCount = filteredListTabViews.reduce(
     (sum, view) => sum + view.lines.length,
