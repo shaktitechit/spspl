@@ -276,3 +276,41 @@ test('parseNdrDetails extracts Exchange Online HTML/plain bounce recipients', ()
   const parsed = parseNdrDetails(ndr);
   assert.equal(parsed.failedRecipient, 'nobody@invalid.test');
 });
+
+test('public webhook and open-tracking routes bypass X-Internal-Service-Key while protected routes require it', async () => {
+  const http = require('node:http');
+  const app = require('../src/app');
+  const origFindOne = EmailLog.findOne;
+  EmailLog.findOne = async () => null;
+
+  const server = http.createServer(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address();
+  const baseUrl = `http://127.0.0.1:${port}`;
+
+  try {
+    // 1. Graph validation handshake (public, no X-Internal-Service-Key)
+    const webhookRes = await fetch(
+      `${baseUrl}/api/emails/webhooks/graph?validationToken=test-token-123`,
+      { method: 'POST', headers: { 'Content-Length': '0' } }
+    );
+    assert.equal(webhookRes.status, 200);
+    assert.match(webhookRes.headers.get('content-type') || '', /text\/plain/);
+    assert.equal(await webhookRes.text(), 'test-token-123');
+
+    // 2. Open-tracking pixel (public, no X-Internal-Service-Key)
+    const trackRes = await fetch(`${baseUrl}/api/emails/track/open/test-tracking-id`);
+    assert.equal(trackRes.status, 200);
+    assert.equal(trackRes.headers.get('content-type'), 'image/gif');
+
+    // 3. Protected directory & email routes still reject without X-Internal-Service-Key
+    const dirRes = await fetch(`${baseUrl}/api/emails/users`);
+    assert.equal(dirRes.status, 401);
+
+    const sendRes = await fetch(`${baseUrl}/api/emails/send`, { method: 'POST' });
+    assert.equal(sendRes.status, 401);
+  } finally {
+    EmailLog.findOne = origFindOne;
+    await new Promise((resolve) => server.close(resolve));
+  }
+});
