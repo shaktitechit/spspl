@@ -7,7 +7,7 @@ const connection = require('../config/redis');
 const { DIRECTORY_SYNC_CRON } = require('../config/env');
 const { directorySyncQueue, subscriptionRenewQueue } = require('../queues/email.queue');
 const { syncAll } = require('../modules/directory/directory.service');
-const { renewSubscriptions } = require('../modules/tracking/webhook.service');
+const { renewSubscriptions, backfillInboxNdrs } = require('../modules/tracking/webhook.service');
 const { logger } = require('../config/logger');
 
 const prefix = connection.bullPrefix;
@@ -17,7 +17,16 @@ async function startMaintenanceWorkers() {
     'email-directory-sync',
     async (job) => {
       logger.info(`[Worker:directory-sync] Running sync job ${job.id}`);
-      return syncAll({ forceFull: Boolean(job.data?.forceFull) });
+      const result = await syncAll({ forceFull: Boolean(job.data?.forceFull) });
+
+      if (job.name === 'startup-sync') {
+        await subscriptionRenewQueue.add('startup-renew', {});
+        await subscriptionRenewQueue.add('startup-ndr-backfill', {
+          since: process.env.NDR_BACKFILL_SINCE || '2026-12-23T00:00:00Z',
+        });
+      }
+
+      return result;
     },
     { connection, prefix, concurrency: 1 }
   );
@@ -25,6 +34,10 @@ async function startMaintenanceWorkers() {
   const subWorker = new Worker(
     'email-subscription-renew',
     async (job) => {
+      if (job.name === 'startup-ndr-backfill') {
+        logger.info(`[Worker:subscription-renew] Running NDR backfill job ${job.id}`);
+        return backfillInboxNdrs({ since: job.data?.since });
+      }
       logger.info(`[Worker:subscription-renew] Running renewal job ${job.id}`);
       return renewSubscriptions();
     },

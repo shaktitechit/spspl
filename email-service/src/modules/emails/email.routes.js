@@ -14,6 +14,8 @@ router.post('/webhooks/graph', trackingCtrl.handleGraphWebhook);
 router.get('/track/open/:trackingId', trackingCtrl.trackOpen);
 
 // Authenticated endpoints
+router.post('/subscriptions/sync', requireAuth, trackingCtrl.syncSubscriptions);
+router.post('/webhooks/backfill-ndrs', requireAuth, trackingCtrl.backfillNdrs);
 router.post('/send', requireAuth, emailCtrl.sendSingle);
 router.post('/send-bulk', requireAuth, emailCtrl.sendBulk);
 

@@ -22,6 +22,48 @@ function extractOpmsEmailId(msg) {
 }
 
 /**
+ * Marks the original EmailLog as failed (isBounce: true) for an NDR message.
+ * @param {object} msg
+ * @returns {Promise<{ matched: boolean, updated: boolean, emailId?: string }>}
+ */
+async function handleNdrMessage(msg) {
+  if (!isNdrMessage(msg)) return { matched: false, updated: false };
+
+  const ndr = parseNdrDetails(msg);
+  let logDoc = null;
+  if (ndr.emailId) {
+    logDoc = await EmailLog.findOne({ emailId: ndr.emailId });
+  } else if (ndr.failedRecipient) {
+    logDoc = await EmailLog.findOne({
+      to: ndr.failedRecipient,
+      status: { $in: ['sent', 'queued', 'sending'] },
+    }).sort({ sentAt: -1 });
+  }
+
+  if (!logDoc) return { matched: true, updated: false };
+  if (logDoc.status === 'failed' && logDoc.error?.isBounce) {
+    return { matched: true, updated: false, emailId: logDoc.emailId };
+  }
+
+  await EmailLog.updateOne(
+    { emailId: logDoc.emailId },
+    {
+      $set: {
+        status: 'failed',
+        failedAt: new Date(),
+        error: {
+          code: 'NDR_BOUNCE',
+          message: ndr.reason,
+          isBounce: true,
+        },
+      },
+    }
+  );
+  await updateBatchCounters(logDoc.batchId);
+  return { matched: true, updated: true, emailId: logDoc.emailId };
+}
+
+/**
  * Processes an incoming array of Graph Change Notifications.
  * @param {Array<object>} notifications
  */
@@ -42,34 +84,7 @@ async function processGraphNotifications(notifications = []) {
 
       // 1. Check if this is an NDR bounce in a sender's Inbox
       if (n.changeType === 'created' && isNdrMessage(msg)) {
-        const ndr = parseNdrDetails(msg);
-        let logDoc = null;
-        if (ndr.emailId) {
-          logDoc = await EmailLog.findOne({ emailId: ndr.emailId });
-        } else if (ndr.failedRecipient) {
-          logDoc = await EmailLog.findOne({
-            to: ndr.failedRecipient,
-            status: { $in: ['sent', 'queued', 'sending'] },
-          }).sort({ sentAt: -1 });
-        }
-
-        if (logDoc) {
-          await EmailLog.updateOne(
-            { emailId: logDoc.emailId },
-            {
-              $set: {
-                status: 'failed',
-                failedAt: new Date(),
-                error: {
-                  code: 'NDR_BOUNCE',
-                  message: ndr.reason,
-                  isBounce: true,
-                },
-              },
-            }
-          );
-          await updateBatchCounters(logDoc.batchId);
-        }
+        await handleNdrMessage(msg);
         continue;
       }
 
@@ -184,8 +199,57 @@ async function renewSubscriptions() {
   return { renewed, created: ensured.created };
 }
 
+/**
+ * Scans active users' Inboxes for NDR bounce messages received since `since`
+ * and marks matching EmailLog records as failed (isBounce: true).
+ * @param {{ since?: string | Date }} [options]
+ */
+async function backfillInboxNdrs({ since = '2026-12-23T00:00:00Z' } = {}) {
+  if (!graphClient.isConfigured()) {
+    return { scannedUsers: 0, matchedNdrs: 0, updatedLogs: 0, skipped: true };
+  }
+
+  const sinceIso = new Date(since).toISOString();
+  const activeUsers = await TenantUser.find({ isActive: true }).select('graphId').lean();
+
+  let scannedUsers = 0;
+  let matchedNdrs = 0;
+  let updatedLogs = 0;
+
+  for (const u of activeUsers) {
+    scannedUsers += 1;
+    let nextUrl =
+      `/users/${u.graphId}/mailFolders('Inbox')/messages` +
+      `?$filter=receivedDateTime ge ${sinceIso}` +
+      `&$select=id,subject,from,sender,toRecipients,isRead,internetMessageId,internetMessageHeaders,bodyPreview,body` +
+      `&$top=50`;
+
+    try {
+      while (nextUrl) {
+        const data = await graphClient.get(nextUrl);
+        const messages = Array.isArray(data?.value) ? data.value : [];
+        for (const msg of messages) {
+          const res = await handleNdrMessage(msg);
+          if (res.matched) matchedNdrs += 1;
+          if (res.updated) updatedLogs += 1;
+        }
+        nextUrl = data?.['@odata.nextLink'] || '';
+      }
+    } catch (err) {
+      logger.warn(`[BackfillNDR] Error scanning Inbox for user ${u.graphId}: ${err.message}`);
+    }
+  }
+
+  logger.info(
+    `[BackfillNDR] Scanned ${scannedUsers} mailboxes since ${sinceIso}: matched=${matchedNdrs}, updated=${updatedLogs}`
+  );
+  return { scannedUsers, matchedNdrs, updatedLogs };
+}
+
 module.exports = {
+  handleNdrMessage,
   processGraphNotifications,
   ensureSubscriptions,
   renewSubscriptions,
+  backfillInboxNdrs,
 };

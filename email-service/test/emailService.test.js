@@ -309,8 +309,90 @@ test('public webhook and open-tracking routes bypass X-Internal-Service-Key whil
 
     const sendRes = await fetch(`${baseUrl}/api/emails/send`, { method: 'POST' });
     assert.equal(sendRes.status, 401);
+
+    const syncSubRes = await fetch(`${baseUrl}/api/emails/subscriptions/sync`, { method: 'POST' });
+    assert.equal(syncSubRes.status, 401);
+
+    const backfillRes = await fetch(`${baseUrl}/api/emails/webhooks/backfill-ndrs`, { method: 'POST' });
+    assert.equal(backfillRes.status, 401);
   } finally {
     EmailLog.findOne = origFindOne;
     await new Promise((resolve) => server.close(resolve));
+  }
+});
+
+test('backfillInboxNdrs scans active mailboxes since given date and marks matching EmailLogs failed with isBounce', async () => {
+  const { backfillInboxNdrs } = require('../src/modules/tracking/webhook.service');
+  const origUsersFind = TenantUser.find;
+  const origLogFindOne = EmailLog.findOne;
+  const origLogUpdateOne = EmailLog.updateOne;
+  const origIsConfigured = graphClient.isConfigured;
+  const origGet = graphClient.get;
+
+  const updatedCalls = [];
+  const requestedUrls = [];
+
+  graphClient.isConfigured = () => true;
+  TenantUser.find = () => ({
+    select: () => ({
+      lean: async () => [{ graphId: 'user-1' }],
+    }),
+  });
+  graphClient.get = async (url) => {
+    requestedUrls.push(url);
+    if (!url.includes('page=2')) {
+      return {
+        value: [
+          {
+            id: 'm-normal',
+            from: { emailAddress: { address: 'someone@company.com' } },
+            subject: 'Hello',
+          },
+        ],
+        '@odata.nextLink': '/users/user-1/mailFolders(\'Inbox\')/messages?page=2',
+      };
+    }
+    return {
+      value: [
+        {
+          id: 'm-ndr',
+          from: { emailAddress: { address: 'postmaster@company.com' } },
+          subject: 'Undeliverable: Test Bounce',
+          internetMessageHeaders: [
+            { name: 'X-OPMS-Email-Id', value: 'email-bounce-1' },
+          ],
+          bodyPreview: '550 5.1.1 Address does not exist',
+        },
+      ],
+    };
+  };
+  EmailLog.findOne = async ({ emailId }) =>
+    emailId === 'email-bounce-1'
+      ? { emailId: 'email-bounce-1', status: 'sent', batchId: null }
+      : null;
+  EmailLog.updateOne = async (filter, update) => {
+    updatedCalls.push({ filter, update });
+    return { modifiedCount: 1 };
+  };
+
+  try {
+    const res = await backfillInboxNdrs({ since: '2026-12-23T00:00:00Z' });
+    assert.equal(res.scannedUsers, 1);
+    assert.equal(res.matchedNdrs, 1);
+    assert.equal(res.updatedLogs, 1);
+    assert.equal(requestedUrls.length, 2);
+    assert.match(requestedUrls[0], /2026-12-23T00:00:00\.000Z/);
+    assert.equal(updatedCalls.length, 1);
+    assert.deepEqual(updatedCalls[0].filter, { emailId: 'email-bounce-1' });
+    assert.equal(updatedCalls[0].update.$set.status, 'failed');
+    assert.equal(updatedCalls[0].update.$set.error.isBounce, true);
+    assert.equal(updatedCalls[0].update.$set.error.code, 'NDR_BOUNCE');
+    assert.equal(updatedCalls[0].update.$set.error.message, '550 5.1.1 Address does not exist');
+  } finally {
+    TenantUser.find = origUsersFind;
+    EmailLog.findOne = origLogFindOne;
+    EmailLog.updateOne = origLogUpdateOne;
+    graphClient.isConfigured = origIsConfigured;
+    graphClient.get = origGet;
   }
 });
