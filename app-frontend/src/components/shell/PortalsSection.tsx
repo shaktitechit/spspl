@@ -6,6 +6,7 @@ import {
   ExternalLink,
   Landmark,
   LayoutGrid,
+  Mail,
   Receipt,
   Shield,
   ShieldCheck,
@@ -22,6 +23,7 @@ import {
   LEAD_MANAGER_FRONTEND_URL,
   EXPENSE_FRONTEND_URL,
   HRMS_FRONTEND_URL,
+  EMAIL_FRONTEND_URL,
   OPMS_FRONTEND_URL,
   USER_MANAGER_FRONTEND_URL,
   WORK_PLANNER_FRONTEND_URL,
@@ -179,6 +181,14 @@ function resolvePortalDetails(
     storageKey = "shakti.hrms.session";
     icon = Users;
     iconBg = "bg-violet-600 text-white";
+  } else if (norm === "email" || norm === "email_portal") {
+    name = name || "Email Portal";
+    subtitle = "Micro-frontend";
+    description = "Email campaigns, tenant directory, and delivery tracking.";
+    getUrl = () => EMAIL_FRONTEND_URL;
+    storageKey = "shakti.email.session";
+    icon = Mail;
+    iconBg = "bg-sky-600 text-white";
   } else {
     if (!name) {
       name = `${norm

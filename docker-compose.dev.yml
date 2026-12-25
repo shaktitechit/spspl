@@ -332,6 +332,7 @@ services:
         NEXT_PUBLIC_LEAD_MANAGER_URL: ${NEXT_PUBLIC_LEAD_MANAGER_URL:-http://localhost:7010/dashboard}
         NEXT_PUBLIC_EXPENSE_URL: ${NEXT_PUBLIC_EXPENSE_URL:-http://localhost:7016/dashboard}
         NEXT_PUBLIC_HRMS_URL: ${NEXT_PUBLIC_HRMS_URL:-http://localhost:7022/dashboard}
+        NEXT_PUBLIC_EMAIL_URL: ${NEXT_PUBLIC_EMAIL_URL:-http://localhost:7024/dashboard}
         NEXT_PUBLIC_COMPANY_NAME: ${NEXT_PUBLIC_COMPANY_NAME:-}
         NEXT_PUBLIC_COMPANY_LOGO_URL: ${NEXT_PUBLIC_COMPANY_LOGO_URL:-}
     environment:
@@ -344,6 +345,7 @@ services:
       NEXT_PUBLIC_LEAD_MANAGER_URL: ${NEXT_PUBLIC_LEAD_MANAGER_URL:-http://localhost:7010/dashboard}
       NEXT_PUBLIC_EXPENSE_URL: ${NEXT_PUBLIC_EXPENSE_URL:-http://localhost:7016/dashboard}
       NEXT_PUBLIC_HRMS_URL: ${NEXT_PUBLIC_HRMS_URL:-http://localhost:7022/dashboard}
+      NEXT_PUBLIC_EMAIL_URL: ${NEXT_PUBLIC_EMAIL_URL:-http://localhost:7024/dashboard}
       NEXT_PUBLIC_COMPANY_NAME: ${NEXT_PUBLIC_COMPANY_NAME:-}
       NEXT_PUBLIC_COMPANY_LOGO_URL: ${NEXT_PUBLIC_COMPANY_LOGO_URL:-}
       AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-service:7003}

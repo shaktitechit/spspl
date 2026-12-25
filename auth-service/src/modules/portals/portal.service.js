@@ -33,6 +33,12 @@ const DEFAULT_PORTALS = [
     description: 'Users, departments, roles, and access control',
     access_roles: ['super_admin', 'admin'],
   },
+  {
+    name: 'Email Portal',
+    code: 'email',
+    description: 'Email campaigns, tenant directory, and delivery tracking',
+    access_roles: ['super_admin', 'admin', 'manager', 'coordinator', 'executive'],
+  },
 ];
 
 async function listPortals(query = {}) {

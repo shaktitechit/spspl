@@ -33,6 +33,10 @@ export const HRMS_FRONTEND_URL = (
   process.env.NEXT_PUBLIC_HRMS_URL || "http://localhost:7022/dashboard"
 ).replace(/\/+$/, "");
 
+export const EMAIL_FRONTEND_URL = (
+  process.env.NEXT_PUBLIC_EMAIL_URL || "http://localhost:7024/dashboard"
+).replace(/\/+$/, "");
+
 export function resolvePublicAssetUrl(path: string): string {
   if (!path) return "";
   if (/^https?:\/\//i.test(path)) return path;
