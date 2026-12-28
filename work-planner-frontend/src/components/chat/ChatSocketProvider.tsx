@@ -11,7 +11,7 @@ import React, {
 } from "react";
 import { io, type Socket } from "socket.io-client";
 import { toast } from "sonner";
-import { SOCKET_SERVICE_URL } from "@/lib/env";
+import { SOCKET_SERVICE_PATH, SOCKET_SERVICE_URL } from "@/lib/env";
 import { readSessionFromStorage } from "@/utils/authStorage";
 import {
   isChatSoundEnabled,
@@ -98,7 +98,7 @@ export function ChatSocketProvider({
     if (!activeToken || !resolvedUserId) return;
 
     const socket = io(SOCKET_SERVICE_URL, {
-      path: "/socket.io/",
+      path: SOCKET_SERVICE_PATH,
       transports: ["websocket"],
       withCredentials: true,
       auth: { token: activeToken },

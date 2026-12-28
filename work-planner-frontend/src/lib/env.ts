@@ -4,9 +4,6 @@ export const AUTH_SERVICE_URL =
 export const WORK_PLANNER_SERVICE_URL =
   process.env.NEXT_PUBLIC_WORK_PLANNER_SERVICE_URL || "";
 
-export const GEOLOCATION_SERVICE_URL =
-  process.env.NEXT_PUBLIC_GEOLOCATION_SERVICE_URL || "http://localhost:7024";
-
 export const PRODUCT_SERVICE_URL =
   process.env.NEXT_PUBLIC_PRODUCT_SERVICE_URL || "";
 
@@ -15,38 +12,6 @@ export const PARTY_SERVICE_URL =
 
 export const LEAD_MANAGER_SERVICE_URL =
   process.env.NEXT_PUBLIC_LEAD_MANAGER_SERVICE_URL || "";
-
-function resolvePublicServiceUrl(envUrl: string | undefined, localPort: number): string {
-  const trimmed = (envUrl || "").trim();
-  if (typeof window !== "undefined") {
-    const host = window.location.hostname;
-    const isLocalBrowser = host === "localhost" || host === "127.0.0.1";
-    if (!isLocalBrowser && (!trimmed || /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?/i.test(trimmed))) {
-      return window.location.origin;
-    }
-  }
-  return trimmed || `http://localhost:${localPort}`;
-}
-
-export const CHAT_SERVICE_URL = resolvePublicServiceUrl(
-  process.env.NEXT_PUBLIC_CHAT_SERVICE_URL,
-  7017
-);
-
-export const SOCKET_SERVICE_URL = resolvePublicServiceUrl(
-  process.env.NEXT_PUBLIC_SOCKET_SERVICE_URL,
-  7018
-);
-
-export const AUDIO_SERVICE_URL = resolvePublicServiceUrl(
-  process.env.NEXT_PUBLIC_AUDIO_SERVICE_URL,
-  7019
-);
-
-export const VIDEO_SERVICE_URL = resolvePublicServiceUrl(
-  process.env.NEXT_PUBLIC_VIDEO_SERVICE_URL,
-  7020
-);
 
 /**
  * Public backend origin for work planner service (`api-work-planner` / `api-opms`).
@@ -58,6 +23,39 @@ export function publicWorkPlannerApiOrigin(): string {
   if (envUrl) return envUrl.replace(/\/+$/, "");
   return "http://localhost:7007";
 }
+
+function resolveProxiedServiceUrl(envUrl: string | undefined): string {
+  const trimmed = (envUrl || "").trim();
+  if (trimmed) return trimmed.replace(/\/+$/, "");
+  return publicWorkPlannerApiOrigin();
+}
+
+export const GEOLOCATION_SERVICE_URL = resolveProxiedServiceUrl(
+  process.env.NEXT_PUBLIC_GEOLOCATION_SERVICE_URL
+);
+
+export const CHAT_SERVICE_URL = resolveProxiedServiceUrl(
+  process.env.NEXT_PUBLIC_CHAT_SERVICE_URL
+);
+
+export const SOCKET_SERVICE_URL = resolveProxiedServiceUrl(
+  process.env.NEXT_PUBLIC_SOCKET_SERVICE_URL
+);
+
+export const SOCKET_SERVICE_PATH = (
+  process.env.NEXT_PUBLIC_SOCKET_SERVICE_PATH ||
+  ((process.env.NEXT_PUBLIC_SOCKET_SERVICE_URL || "").trim()
+    ? "/socket.io/"
+    : "/chat-socket/socket.io")
+).replace(/\/+$/, "") + "/";
+
+export const AUDIO_SERVICE_URL = resolveProxiedServiceUrl(
+  process.env.NEXT_PUBLIC_AUDIO_SERVICE_URL
+);
+
+export const VIDEO_SERVICE_URL = resolveProxiedServiceUrl(
+  process.env.NEXT_PUBLIC_VIDEO_SERVICE_URL
+);
 
 /**
  * Public auth service origin.
