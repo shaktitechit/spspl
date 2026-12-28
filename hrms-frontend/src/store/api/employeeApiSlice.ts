@@ -54,6 +54,21 @@ export const employeeApiSlice = baseApi.injectEndpoints({
       }),
       providesTags: ["Employee"],
     }),
+    getOtherWorkspaceUsers: builder.query<
+      {
+        success: boolean;
+        data: Array<{
+          userId: string | null;
+          email: string | null;
+          workspaceId: string;
+          workspaceName: string;
+        }>;
+      },
+      string
+    >({
+      query: (workspaceId) => `/hrms/workspaces/${workspaceId}/employees/other-workspace-users`,
+      providesTags: ["Employee"],
+    }),
     getEmployee: builder.query<
       { success: boolean; data: Employee },
       { workspaceId: string; employeeId: string }
@@ -345,6 +360,7 @@ export const {
   useCreateDepartmentMutation,
   useDeleteDepartmentMutation,
   useGetEmployeesQuery,
+  useGetOtherWorkspaceUsersQuery,
   useGetEmployeeQuery,
   useImportFromAuthUsersMutation,
   useCreateEmployeeMutation,

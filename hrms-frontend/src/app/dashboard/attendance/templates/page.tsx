@@ -579,7 +579,7 @@ export default function AttendanceTemplatesPage() {
                             <span>Assign</span>
                           </button>
                         )}
-                        {t._id && assignedCount > 0 && templates.length > 1 && (
+                        {t._id && assignedCount > 0 && (
                           <button
                             type="button"
                             onClick={() =>
@@ -627,21 +627,19 @@ export default function AttendanceTemplatesPage() {
                             <span>
                               {emp.firstName} {emp.lastName}
                             </span>
-                            {templates.length > 1 && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setShiftingState({
-                                    employees: [emp],
-                                    currentTemplateId: t._id,
-                                  })
-                                }
-                                className="text-muted hover:text-primary cursor-pointer"
-                                title="Shift to another template"
-                              >
-                                <ArrowRightLeft className="h-3 w-3" />
-                              </button>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setShiftingState({
+                                  employees: [emp],
+                                  currentTemplateId: t._id,
+                                })
+                              }
+                              className="text-muted hover:text-primary cursor-pointer"
+                              title="Shift to another template"
+                            >
+                              <ArrowRightLeft className="h-3 w-3" />
+                            </button>
                             <button
                               type="button"
                               onClick={() => void handleUnassign(t._id!, emp)}

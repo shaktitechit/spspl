@@ -69,6 +69,11 @@ exports.shiftEmployeeWorkspace = asyncHandler(async (req, res) => {
   res.json({ success: true, data });
 });
 
+exports.listOtherWorkspaceUsers = asyncHandler(async (req, res) => {
+  const data = await employeeService.listOtherWorkspaceUsers(req.workspaceId);
+  res.json({ success: true, data });
+});
+
 exports.getEmployeeAttendance = asyncHandler(async (req, res) => {
   const data = await employeeService.getEmployeeAttendance(
     req.workspaceId,

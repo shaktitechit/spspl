@@ -12,6 +12,7 @@ router.delete('/departments/:departmentId', controller.deleteDepartment);
 
 // Employees within workspace
 router.get('/', controller.listEmployees);
+router.get('/other-workspace-users', controller.listOtherWorkspaceUsers);
 router.post('/', controller.createEmployee);
 router.post('/from-users', controller.importFromAuthUsers);
 router.get('/:employeeId', controller.getEmployee);

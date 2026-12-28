@@ -11,6 +11,7 @@ import {
   useDeleteEmployeeMutation,
   useGetDepartmentsQuery,
   useGetEmployeesQuery,
+  useGetOtherWorkspaceUsersQuery,
   useImportFromAuthUsersMutation,
   useUpdateEmployeeMutation,
 } from "@/store/api/employeeApiSlice";
@@ -61,11 +62,23 @@ export default function EmployeesPage() {
     { skip: !showAuthPicker }
   );
   const authUsers = authUsersRes?.data ?? [];
+  const { data: otherWsUsersRes } = useGetOtherWorkspaceUsersQuery(workspaceId || "", {
+    skip: !workspaceId || !showAuthPicker,
+  });
 
   const existingAuthUserIds = useMemo(
     () => new Set(employees.map((e) => e.userId).filter(Boolean) as string[]),
     [employees]
   );
+
+  const otherWsUserMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of otherWsUsersRes?.data ?? []) {
+      if (item.userId) map.set(`id:${item.userId}`, item.workspaceName);
+      if (item.email) map.set(`email:${item.email.toLowerCase()}`, item.workspaceName);
+    }
+    return map;
+  }, [otherWsUsersRes]);
 
   // Edit employee modal state
   const [editingEmp, setEditingEmp] = useState<Employee | null>(null);
@@ -334,12 +347,16 @@ export default function EmployeesPage() {
                 ) : (
                   authUsers.map((u) => {
                     const alreadyAdded = existingAuthUserIds.has(u._id);
+                    const otherWorkspaceName =
+                      otherWsUserMap.get(`id:${u._id}`) ||
+                      (u.email ? otherWsUserMap.get(`email:${u.email.toLowerCase()}`) : undefined);
+                    const isBlocked = alreadyAdded || Boolean(otherWorkspaceName);
                     const checked = selectedUserIds.includes(u._id);
                     return (
                       <label
                         key={u._id}
                         className={`flex items-center justify-between gap-3 px-4 py-2.5 text-xs ${
-                          alreadyAdded
+                          isBlocked
                             ? "opacity-50 cursor-not-allowed bg-surface-muted/30"
                             : "hover:bg-surface-muted/40 cursor-pointer"
                         }`}
@@ -347,7 +364,7 @@ export default function EmployeesPage() {
                         <div className="flex items-center gap-3 min-w-0">
                           <input
                             type="checkbox"
-                            disabled={alreadyAdded}
+                            disabled={isBlocked}
                             checked={checked}
                             onChange={() => toggleSelectUser(u._id)}
                             className="rounded border-border"
@@ -364,6 +381,11 @@ export default function EmployeesPage() {
                           {alreadyAdded && (
                             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-500">
                               <Check className="h-3 w-3" /> In Workspace
+                            </span>
+                          )}
+                          {!alreadyAdded && otherWorkspaceName && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-bold text-amber-500">
+                              In: {otherWorkspaceName}
                             </span>
                           )}
                         </div>
@@ -694,10 +716,11 @@ export default function EmployeesPage() {
                                 <button
                                   type="button"
                                   onClick={() => setShiftingEmp(emp)}
-                                  className="rounded-lg p-1.5 text-muted hover:bg-primary/10 hover:text-primary cursor-pointer"
+                                  className="inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] font-semibold text-muted hover:border-primary/50 hover:bg-primary/10 hover:text-primary cursor-pointer"
                                   title="Shift Workspace"
                                 >
-                                  <ArrowRightLeft className="h-3.5 w-3.5" />
+                                  <ArrowRightLeft className="h-3 w-3" />
+                                  <span>Shift</span>
                                 </button>
                               )}
                               <button

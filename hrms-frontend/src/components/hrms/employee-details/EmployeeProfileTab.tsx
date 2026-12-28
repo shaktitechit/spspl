@@ -221,16 +221,14 @@ export function EmployeeProfileTab({
                   <span className="font-semibold text-foreground">
                     {assignedTemplate.name} ({assignedTemplate.code})
                   </span>
-                  {templates.length > 1 && (
-                    <button
-                      type="button"
-                      onClick={() => setShowShiftTemplateModal(true)}
-                      className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-primary hover:text-primary-foreground transition cursor-pointer"
-                    >
-                      <ArrowRightLeft className="h-3 w-3" />
-                      <span>Shift Template</span>
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => setShowShiftTemplateModal(true)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-primary hover:text-primary-foreground transition cursor-pointer"
+                  >
+                    <ArrowRightLeft className="h-3 w-3" />
+                    <span>Shift Template</span>
+                  </button>
                 </div>
               ) : (
                 <select

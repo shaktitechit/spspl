@@ -937,12 +937,34 @@ async function shiftEmployeeWorkspace(workspaceId, employeeId, payload, user) {
   };
 }
 
+async function listOtherWorkspaceUsers(workspaceId) {
+  const otherEmps = await Employee.find({
+    workspaceId: { $ne: workspaceId },
+    status: { $in: ['active', 'on_leave'] },
+  })
+    .select('userId email workspaceId')
+    .lean();
+
+  if (otherEmps.length === 0) return [];
+  const wsIds = [...new Set(otherEmps.map((e) => String(e.workspaceId)))];
+  const wss = await Workspace.find({ _id: { $in: wsIds } }).select('name').lean();
+  const wsMap = new Map(wss.map((w) => [String(w._id), w.name]));
+
+  return otherEmps.map((e) => ({
+    userId: e.userId ? String(e.userId) : null,
+    email: e.email ? String(e.email).toLowerCase() : null,
+    workspaceId: String(e.workspaceId),
+    workspaceName: wsMap.get(String(e.workspaceId)) || String(e.workspaceId),
+  }));
+}
+
 module.exports = {
   listDepartments,
   createDepartment,
   updateDepartment,
   deleteDepartment,
   listEmployees,
+  listOtherWorkspaceUsers,
   getEmployeeById,
   createEmployee,
   importFromAuthUsers,
