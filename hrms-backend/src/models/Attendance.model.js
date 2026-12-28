@@ -39,6 +39,15 @@ const attendanceSchema = new mongoose.Schema(
         checkIn: { type: String, required: true },
         checkOut: { type: String, default: null },
         note: { type: String, trim: true, default: '' },
+        checkInSelfieUrl: { type: String, default: '' },
+        checkOutSelfieUrl: { type: String, default: '' },
+        latitude: { type: Number, default: null },
+        longitude: { type: Number, default: null },
+        locationAddress: { type: String, trim: true, default: '' },
+        outLatitude: { type: Number, default: null },
+        outLongitude: { type: Number, default: null },
+        outLocationAddress: { type: String, trim: true, default: '' },
+        geofenceName: { type: String, trim: true, default: '' },
       },
     ],
     breaks: [
@@ -51,6 +60,14 @@ const attendanceSchema = new mongoose.Schema(
           default: 'lunch',
         },
         note: { type: String, trim: true, default: '' },
+        startSelfieUrl: { type: String, default: '' },
+        endSelfieUrl: { type: String, default: '' },
+        latitude: { type: Number, default: null },
+        longitude: { type: Number, default: null },
+        locationAddress: { type: String, trim: true, default: '' },
+        endLatitude: { type: Number, default: null },
+        endLongitude: { type: Number, default: null },
+        endLocationAddress: { type: String, trim: true, default: '' },
       },
     ],
     breakMinutes: {
@@ -69,6 +86,21 @@ const attendanceSchema = new mongoose.Schema(
       min: 0,
     },
     overtimeAmount: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    lateMinutes: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    earlyOutMinutes: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    excessBreakMinutes: {
       type: Number,
       default: 0,
       min: 0,
@@ -105,7 +137,7 @@ const attendanceSchema = new mongoose.Schema(
     },
     source: {
       type: String,
-      enum: ['manual', 'web', 'biometric', 'import'],
+      enum: ['manual', 'web', 'mobile', 'biometric', 'import', 'auto_cutoff'],
       default: 'manual',
     },
     remarks: {

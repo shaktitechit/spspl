@@ -44,6 +44,42 @@ export type WorkspaceSettings = {
   payrollCycleDay: number;
 };
 
+export type OrganizationProfile = {
+  legalName?: string;
+  tradeName?: string;
+  industry?: string;
+  companySize?: string;
+  website?: string;
+  logoUrl?: string;
+  taxIds?: {
+    pan?: string;
+    tan?: string;
+    gstin?: string;
+    cin?: string;
+    pfNumber?: string;
+    esiNumber?: string;
+  };
+  registeredAddress?: {
+    line1?: string;
+    line2?: string;
+    city?: string;
+    state?: string;
+    postalCode?: string;
+    country?: string;
+  };
+  primaryContact?: {
+    name?: string;
+    email?: string;
+    phone?: string;
+    designation?: string;
+  };
+  signatory?: {
+    name?: string;
+    designation?: string;
+    signatureUrl?: string;
+  };
+};
+
 export type Workspace = {
   _id: string;
   name: string;
@@ -54,6 +90,7 @@ export type Workspace = {
   currency: string;
   status: "active" | "archived";
   settings: WorkspaceSettings;
+  organizationProfile?: OrganizationProfile;
   stats?: {
     activeEmployees: number;
     presentToday: number;
@@ -118,12 +155,44 @@ export type Department = {
   employeeCount?: number;
 };
 
+export type ShiftType = "fixed" | "rotational" | "open";
+
+export type ShiftBreakInterval = {
+  startTime: string;
+  endTime: string;
+};
+
+export type ShiftBreak = {
+  category: "shift_break" | "lunch" | "tea" | "personal" | "other";
+  payType: "unpaid" | "paid";
+  type: "intervals" | "duration";
+  durationMinutes?: number;
+  intervals: ShiftBreakInterval[];
+};
+
+export type ShiftRotationSlot = {
+  label: string;
+  startTime: string;
+  endTime: string;
+};
+
 export type Shift = {
   _id: string;
   workspaceId: string;
+  shiftType?: ShiftType;
   name: string;
+  code?: string;
   startTime: string;
   endTime: string;
+  bufferMinutes?: number;
+  bufferBeforeMinutes?: number;
+  bufferAfterMinutes?: number;
+  targetWorkMinutes?: number;
+  rotationConfig?: {
+    cycleDays: number;
+    slots: ShiftRotationSlot[];
+  };
+  breaks?: ShiftBreak[];
   graceMinutes: number;
   halfDayMinutes: number;
   fullDayMinutes: number;
@@ -154,7 +223,114 @@ export type Employee = {
     allowances: number;
     deductions: number;
   };
+  salaryTemplateId?: string | null;
+  attendanceTemplateId?: string | null;
+  liveTrackingEnabled?: boolean;
+  personal?: {
+    dob?: string;
+    gender?: string;
+    maritalStatus?: string;
+    bloodGroup?: string;
+    personalEmail?: string;
+    currentAddress?: string;
+    permanentAddress?: string;
+  };
+  emergencyContact?: {
+    name?: string;
+    relationship?: string;
+    phone?: string;
+  };
+  bankDetails?: {
+    accountHolderName?: string;
+    bankName?: string;
+    accountNumber?: string;
+    ifscCode?: string;
+    branch?: string;
+  };
+  statutoryIds?: {
+    pan?: string;
+    aadhaar?: string;
+    uan?: string;
+    esic?: string;
+  };
   notes?: string;
+};
+
+export type EmployeeDocument = {
+  _id: string;
+  workspaceId: string;
+  employeeId: string;
+  title: string;
+  category: "id_proof" | "offer_letter" | "contract" | "tax" | "education" | "other";
+  fileUrl?: string;
+  fileName?: string;
+  fileSize?: number;
+  mimeType?: string;
+  verified: boolean;
+  expiryDate?: string;
+  uploadedByName?: string;
+  notes?: string;
+  createdAt?: string;
+};
+
+export type EmployeeAsset = {
+  _id: string;
+  workspaceId: string;
+  employeeId: string;
+  assetName: string;
+  assetCode: string;
+  category: "laptop" | "mobile" | "access_card" | "vehicle" | "other";
+  serialNumber?: string;
+  assignedDate?: string;
+  returnDate?: string;
+  condition: "good" | "fair" | "damaged";
+  status: "assigned" | "returned" | "lost";
+  attachments?: Array<{
+    _id?: string;
+    fileName: string;
+    fileUrl: string;
+    fileSize?: number;
+    mimeType?: string;
+    uploadedAt?: string;
+  }>;
+  notes?: string;
+};
+
+export type EmployeeAuditLog = {
+  _id: string;
+  workspaceId: string;
+  employeeId: string;
+  action: string;
+  category: "profile" | "salary" | "attendance" | "leave" | "document" | "asset";
+  summary: string;
+  actorName?: string;
+  createdAt: string;
+};
+
+export type LocationMovementPoint = {
+  _id: string;
+  latitude: number;
+  longitude: number;
+  accuracy?: number | null;
+  speed?: number | null;
+  address?: string;
+  source: "web" | "mobile";
+  recordedAt: string;
+};
+
+export type EmployeeLiveLocation = {
+  employeeId: string;
+  userId?: string | null;
+  date?: string;
+  liveTrackingEnabled?: boolean;
+  trackingState?: "tracking" | "on_break" | "punched_out" | "offline";
+  status: string;
+  lastSeenAt?: string;
+  source: string;
+  latitude: number | null;
+  longitude: number | null;
+  address?: string;
+  movements?: LocationMovementPoint[];
 };
 
 export type AttendanceStatus =
@@ -191,6 +367,15 @@ export type PunchSession = {
   checkIn: string;
   checkOut?: string | null;
   note?: string;
+  checkInSelfieUrl?: string;
+  checkOutSelfieUrl?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  locationAddress?: string;
+  outLatitude?: number | null;
+  outLongitude?: number | null;
+  outLocationAddress?: string;
+  geofenceName?: string;
 };
 
 export type BreakSession = {
@@ -199,6 +384,14 @@ export type BreakSession = {
   endTime?: string | null;
   type: "lunch" | "tea" | "personal" | "other";
   note?: string;
+  startSelfieUrl?: string;
+  endSelfieUrl?: string;
+  latitude?: number | null;
+  longitude?: number | null;
+  locationAddress?: string;
+  endLatitude?: number | null;
+  endLongitude?: number | null;
+  endLocationAddress?: string;
 };
 
 export type AttendanceRecord = {
@@ -212,6 +405,9 @@ export type AttendanceRecord = {
   punches?: PunchSession[];
   breaks?: BreakSession[];
   breakMinutes?: number;
+  excessBreakMinutes?: number;
+  lateMinutes?: number;
+  earlyOutMinutes?: number;
   workMinutes: number;
   overtimeMinutes: number;
   overtimeAmount?: number;
@@ -221,7 +417,7 @@ export type AttendanceRecord = {
   onDuty?: boolean;
   dailyWorkEntry?: string;
   approvalStatus?: "approved" | "pending" | "rejected";
-  source: "manual" | "web" | "biometric" | "import";
+  source: "manual" | "web" | "mobile" | "biometric" | "import" | "auto_cutoff";
   remarks?: string;
   logs?: AttendanceLogEntry[];
 };
@@ -245,8 +441,16 @@ export type AttendanceTemplate = {
   name: string;
   code: string;
   mode: "manual" | "web" | "geofence" | "biometric";
+  enforceGeofence?: boolean;
+  geofenceIds?: string[];
+  requireSelfieOnCheckIn?: boolean;
+  requireSelfieOnCheckOut?: boolean;
   allowHolidayPunch: boolean;
   allowWeekOffPunch: boolean;
+  allowWebPunch?: boolean;
+  allowMobilePunch?: boolean;
+  defaultShiftId?: string | null;
+  weeklyOffTemplateId?: string;
   requireSelfie: boolean;
   isDefault: boolean;
   isActive: boolean;
@@ -272,6 +476,65 @@ export type AutomationRules = {
   overtimeThresholdMinutes: number;
   trackEarlyOvertime: boolean;
   autoMarkAbsentAfterCutoff: boolean;
+  cutoffTime?: string;
+  autoHalfDayOnShortHours?: boolean;
+  halfDayThresholdMinutes?: number;
+};
+
+export type EmailAutomationRuleKey =
+  | "lateArrivalAlert"
+  | "earlyOutAlert"
+  | "absentCutoffAlert"
+  | "breakExceededAlert"
+  | "overtimeLoggedAlert"
+  | "regularisationRequestAlert"
+  | "dailySummaryDigest";
+
+export type EmailRecipientType = "employee" | "manager" | "hr_admin" | "custom";
+
+export type EmailAutomationRuleConfig = {
+  enabled: boolean;
+  minLateMinutes?: number;
+  sendTime?: string;
+  includeAbsentList?: boolean;
+  includeLateList?: boolean;
+  includeOvertimeList?: boolean;
+  recipients: EmailRecipientType[];
+  customEmails: string[];
+  subjectTemplate: string;
+  bodyTemplate: string;
+};
+
+export type EmailAutomationRules = {
+  enabled: boolean;
+  templateName?: "company_letterhead" | "default";
+  senderName: string;
+  hrSenderName?: string;
+  hrSenderEmail?: string;
+  replyHandlerName?: string;
+  replyToEmail: string;
+  ccEmails: string[];
+  lateArrivalAlert: EmailAutomationRuleConfig;
+  earlyOutAlert: EmailAutomationRuleConfig;
+  absentCutoffAlert: EmailAutomationRuleConfig;
+  breakExceededAlert: EmailAutomationRuleConfig;
+  overtimeLoggedAlert: EmailAutomationRuleConfig;
+  regularisationRequestAlert: EmailAutomationRuleConfig;
+  dailySummaryDigest: EmailAutomationRuleConfig;
+};
+
+export type EmailAutomationLog = {
+  _id: string;
+  workspaceId: string;
+  employeeId?: { _id: string; name?: string; employeeCode?: string; email?: string } | string | null;
+  date: string;
+  ruleKey: EmailAutomationRuleKey;
+  recipientEmail: string;
+  subject: string;
+  templateName?: string;
+  status: "sent" | "failed" | "skipped";
+  error?: string;
+  triggeredAt: string;
 };
 
 export type WeeklyOffTemplate = {
@@ -280,6 +543,16 @@ export type WeeklyOffTemplate = {
   offDays: number[];
   alternateSaturdayRule: "none" | "2nd_4th" | "odd" | "even";
   isDefault: boolean;
+};
+
+export type GeofenceZone = {
+  _id?: string;
+  name: string;
+  address?: string;
+  latitude: number;
+  longitude: number;
+  radiusMeters: number;
+  isActive: boolean;
 };
 
 export type GeofenceSettings = {
@@ -298,8 +571,10 @@ export type AttendanceSettings = {
   automationRules: AutomationRules;
   weeklyOffTemplates: WeeklyOffTemplate[];
   geofence: GeofenceSettings;
+  geofences?: GeofenceZone[];
   fineRules: { perMinuteRate: number; fixedLateFine: number };
   overtimeRules: { perMinuteRate: number; multiplier: number };
+  emailAutomationRules?: EmailAutomationRules;
 };
 
 export type RegularisationRequest = {
@@ -331,6 +606,13 @@ export type LeaveType = {
   annualQuota: number;
   isPaid: boolean;
   isActive: boolean;
+  accrualType?: "annual" | "monthly";
+  carryForwardLimit?: number;
+  encashable?: boolean;
+  requiresApproval?: boolean;
+  minNoticeDays?: number;
+  maxConsecutiveDays?: number;
+  description?: string;
 };
 
 export type LeaveRequest = {
@@ -380,4 +662,98 @@ export type Payslip = {
   deductions: number;
   netPay: number;
   status: "draft" | "locked" | "paid";
+};
+
+export type SalaryComponent = {
+  _id: string;
+  workspaceId: string;
+  name: string;
+  code: string;
+  type: "earning" | "deduction" | "reimbursement";
+  category: "basic" | "hra" | "allowance" | "statutory" | "bonus" | "other";
+  calculationType: "fixed" | "percent_of_basic" | "percent_of_gross";
+  defaultValue: number;
+  isTaxable: boolean;
+  isStatutory: boolean;
+  showOnPayslip: boolean;
+  isActive: boolean;
+  description?: string;
+};
+
+export type SalaryRevisionApprover = {
+  level: number;
+  role: string;
+  approverUserId?: string;
+  approverName?: string;
+};
+
+export type SalaryRevisionPolicy = {
+  _id?: string;
+  workspaceId: string;
+  enabled: boolean;
+  requireApproval: boolean;
+  approvalLevels: SalaryRevisionApprover[];
+  effectiveDateRule: "immediate" | "next_month" | "custom";
+  autoApplyArrears: boolean;
+  minMonthsBetweenRevisions: number;
+  notifyEmployeeOnApproval: boolean;
+};
+
+export type SalaryRevisionRequest = {
+  _id: string;
+  workspaceId: string;
+  employeeId: Employee | string;
+  currentCtc: number;
+  proposedCtc: number;
+  effectiveFrom: string;
+  reason?: string;
+  status: "pending" | "approved" | "rejected";
+  approvedByName?: string;
+  reviewedAt?: string;
+  createdAt?: string;
+};
+
+export type SalaryTemplateItem = {
+  componentId: SalaryComponent | string;
+  calculationType: "fixed" | "percent_of_basic" | "percent_of_gross";
+  value: number;
+};
+
+export type SalaryTemplate = {
+  _id: string;
+  workspaceId: string;
+  name: string;
+  code: string;
+  description?: string;
+  ctcBasis: "monthly" | "annual";
+  items: SalaryTemplateItem[];
+  isDefault: boolean;
+  isActive: boolean;
+};
+
+export type PayslipConfig = {
+  _id?: string;
+  workspaceId: string;
+  templateStyle: "classic" | "modern" | "compact";
+  accentColor: string;
+  showCompanyLogo: boolean;
+  showCompanyAddress: boolean;
+  showTaxIds: {
+    pan: boolean;
+    tan: boolean;
+    gstin: boolean;
+  };
+  employeeFields: {
+    employeeCode: boolean;
+    department: boolean;
+    designation: boolean;
+    joiningDate: boolean;
+    bankAccount: boolean;
+    pan: boolean;
+    uan: boolean;
+  };
+  showAttendanceSummary: boolean;
+  showYtdColumns: boolean;
+  showSignatory: boolean;
+  footerNote: string;
 };

@@ -7,6 +7,7 @@ const app = require('./app');
 const { PORT } = require('./config/env');
 const db = require('./config/db');
 const { logger } = require('./utils/logger');
+const { startAttendanceAutomationJob } = require('./jobs/attendanceAutomation.job');
 
 async function startServer() {
   try {
@@ -17,6 +18,7 @@ async function startServer() {
 
     httpServer.listen(serverPort, () => {
       logger.info(`hrms-backend listening on port ${serverPort}`);
+      startAttendanceAutomationJob();
     });
   } catch (error) {
     logger.error('Failed to start hrms-backend server:', error);

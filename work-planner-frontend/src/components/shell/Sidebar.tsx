@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  CalendarClock,
   CalendarDays,
   CheckSquare,
   ChevronLeft,
@@ -28,6 +29,7 @@ import { isWpAdmin, isWpManager, isWpCoordinator, isWpElevated, readSessionFromS
 import { useGetHelpDeskStatsQuery } from "@/store/api/helpDeskApiSlice";
 import { useGetSeniorRemarksFeedQuery } from "@/store/api/workPlannerApiSlice";
 import { useGetConversationsQuery } from "@/store/api/chatApiSlice";
+import { useGetAttendanceEligibilityQuery } from "@/store/api/attendanceApiSlice";
 
 export function Sidebar({
   mobileNavOpen,
@@ -77,6 +79,10 @@ export function Sidebar({
   const { data: chatConversationsData } = useGetConversationsQuery(undefined, {
     skip: !activeUser,
   });
+  const { data: attendanceEligibility } = useGetAttendanceEligibilityQuery(undefined, {
+    skip: !activeUser,
+  });
+  const hasAttendanceWorkspace = Boolean(attendanceEligibility?.data?.hasWorkspace);
   const totalUnreadChatCount = (chatConversationsData?.items || []).reduce(
     (sum, c) => sum + (c.membership?.unreadCount || 0),
     0
@@ -94,6 +100,7 @@ export function Sidebar({
     (pathname.startsWith("/dashboard/plans") && !pathname.startsWith("/dashboard/plans/calendar")) ||
     pathname.startsWith("/dashboard/team-plans");
   const isCalendarActive = pathname.startsWith("/dashboard/plans/calendar");
+  const isAttendanceActive = pathname.startsWith("/dashboard/attendance");
   const isSeniorRemarksActive = pathname.startsWith("/dashboard/senior-remarks");
   const isExpensesActive = pathname.startsWith("/dashboard/expenses");
   const isAssignedUsersActive = pathname.startsWith("/dashboard/assigned-users");
@@ -246,6 +253,23 @@ export function Sidebar({
             <CalendarDays className={`h-4 w-4 shrink-0 ${isCalendarActive ? "text-primary" : ""}`} />
             {!desktopCollapsed && <span>Calendar View</span>}
           </Link>
+
+          {/* Attendance (Visible only if employee belongs to an HRMS workspace) */}
+          {hasAttendanceWorkspace && (
+            <Link
+              href="/dashboard/attendance"
+              onClick={() => setMobileNavOpen(false)}
+              className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
+                isAttendanceActive
+                  ? "bg-primary/15 border border-primary/30 text-primary font-bold shadow-xs"
+                  : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
+              }`}
+              title="Attendance"
+            >
+              <CalendarClock className={`h-4 w-4 shrink-0 ${isAttendanceActive ? "text-primary" : ""}`} />
+              {!desktopCollapsed && <span>Attendance</span>}
+            </Link>
+          )}
 
           {/* Team Chat */}
           <Link

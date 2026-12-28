@@ -9,6 +9,7 @@ const db = require('./config/db');
 const { registerModels, fixWorkPlanIndexes } = require('./data/mongoRegistry');
 const { logger } = require('./utils/logger');
 const { initProjectSocket } = require('./socket/projectSocket');
+const { chatSocketProxy } = require('./utils/serviceProxies');
 const corsOptions = require('./config/cors');
 
 async function startServer() {
@@ -37,6 +38,13 @@ async function startServer() {
 
     // Initialize real-time Project Chat & Collaboration sockets
     initProjectSocket(httpServer, corsOptions);
+
+    // Delegate /chat-socket/socket.io WebSocket upgrades to socket-service
+    httpServer.on('upgrade', (req, socket, head) => {
+      if (req.url && req.url.startsWith('/chat-socket/socket.io')) {
+        chatSocketProxy.upgrade(req, socket, head);
+      }
+    });
 
     httpServer.listen(serverPort, () => {
       logger.info(`work-planner-backend listening on port ${serverPort} (with Socket.IO enabled)`);

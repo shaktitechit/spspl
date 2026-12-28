@@ -11,6 +11,16 @@ exports.createLeaveType = asyncHandler(async (req, res) => {
   res.status(201).json({ success: true, data });
 });
 
+exports.updateLeaveType = asyncHandler(async (req, res) => {
+  const data = await leaveService.updateLeaveType(req.workspaceId, req.params.leaveTypeId, req.body);
+  res.json({ success: true, data });
+});
+
+exports.deleteLeaveType = asyncHandler(async (req, res) => {
+  await leaveService.deleteLeaveType(req.workspaceId, req.params.leaveTypeId);
+  res.json({ success: true, message: 'Leave type deleted' });
+});
+
 exports.listLeaveRequests = asyncHandler(async (req, res) => {
   const data = await leaveService.listLeaveRequests(req.workspaceId, req.query);
   res.json({ success: true, data });

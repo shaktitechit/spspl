@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { Building, Check, Pencil, Search, Trash2, UserPlus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { useActiveWorkspace } from "@/hooks/useActiveWorkspace";
@@ -645,9 +646,12 @@ export default function EmployeesPage() {
                             {emp.employeeCode}
                           </td>
                           <td className="px-4 py-3">
-                            <div className="font-semibold text-foreground">
+                            <Link
+                              href={`/dashboard/employees/${emp._id}`}
+                              className="font-semibold text-foreground hover:text-primary transition"
+                            >
                               {emp.firstName} {emp.lastName}
-                            </div>
+                            </Link>
                             <div className="text-[11px] text-muted">
                               {emp.designation || emp.email || "—"}
                             </div>

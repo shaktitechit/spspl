@@ -4,7 +4,11 @@ import type {
   AttendanceSettings,
   AttendanceStatus,
   AttendanceSummaryMetrics,
+  AutomationRules,
   BreakSession,
+  EmailAutomationLog,
+  EmailAutomationRuleKey,
+  EmailAutomationRules,
   Employee,
   Holiday,
   PunchSession,
@@ -71,7 +75,18 @@ export const attendanceApiSlice = baseApi.injectEndpoints({
         method: "POST",
         body,
       }),
-      invalidatesTags: ["Shift"],
+      invalidatesTags: ["Shift", "Roster"],
+    }),
+    updateShift: builder.mutation<
+      { success: boolean; data: Shift },
+      { workspaceId: string; shiftId: string; body: Partial<Shift> }
+    >({
+      query: ({ workspaceId, shiftId, body }) => ({
+        url: `/hrms/workspaces/${workspaceId}/attendance/shifts/${shiftId}`,
+        method: "PATCH",
+        body,
+      }),
+      invalidatesTags: ["Shift", "Roster", "Attendance"],
     }),
     deleteShift: builder.mutation<
       { success: boolean },
@@ -81,7 +96,7 @@ export const attendanceApiSlice = baseApi.injectEndpoints({
         url: `/hrms/workspaces/${workspaceId}/attendance/shifts/${shiftId}`,
         method: "DELETE",
       }),
-      invalidatesTags: ["Shift"],
+      invalidatesTags: ["Shift", "Roster", "Attendance"],
     }),
     getHolidays: builder.query<
       { success: boolean; data: Holiday[] },
@@ -99,6 +114,28 @@ export const attendanceApiSlice = baseApi.injectEndpoints({
     >({
       query: ({ workspaceId, body }) => ({
         url: `/hrms/workspaces/${workspaceId}/attendance/holidays`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Holiday", "Attendance"],
+    }),
+    updateHoliday: builder.mutation<
+      { success: boolean; data: Holiday },
+      { workspaceId: string; holidayId: string; body: Partial<Holiday> }
+    >({
+      query: ({ workspaceId, holidayId, body }) => ({
+        url: `/hrms/workspaces/${workspaceId}/attendance/holidays/${holidayId}`,
+        method: "PATCH",
+        body,
+      }),
+      invalidatesTags: ["Holiday", "Attendance"],
+    }),
+    bulkCreateHolidays: builder.mutation<
+      { success: boolean; data: { upsertedCount: number; skippedCount: number } },
+      { workspaceId: string; body: { holidays: Array<Partial<Holiday>> } }
+    >({
+      query: ({ workspaceId, body }) => ({
+        url: `/hrms/workspaces/${workspaceId}/attendance/holidays/bulk`,
         method: "POST",
         body,
       }),
@@ -204,7 +241,13 @@ export const attendanceApiSlice = baseApi.injectEndpoints({
     }),
     updateAttendanceSettings: builder.mutation<
       { success: boolean; data: AttendanceSettingsResponse },
-      { workspaceId: string; body: Partial<AttendanceSettings> }
+      {
+        workspaceId: string;
+        body: Partial<Omit<AttendanceSettings, "automationRules" | "emailAutomationRules">> & {
+          automationRules?: Partial<AutomationRules>;
+          emailAutomationRules?: Partial<EmailAutomationRules>;
+        };
+      }
     >({
       query: ({ workspaceId, body }) => ({
         url: `/hrms/workspaces/${workspaceId}/attendance/settings`,
@@ -357,6 +400,37 @@ export const attendanceApiSlice = baseApi.injectEndpoints({
       }),
       invalidatesTags: ["Attendance", "Workspace", "WorkspaceSummary"],
     }),
+    bulkUploadAttendance: builder.mutation<
+      {
+        success: boolean;
+        data: {
+          importedCount: number;
+          skippedCount: number;
+          errors: Array<{ row: number; reason: string }>;
+        };
+      },
+      {
+        workspaceId: string;
+        body: {
+          autoEvaluate?: boolean;
+          rows: Array<{
+            employeeCode: string;
+            date: string;
+            status?: string;
+            checkIn?: string;
+            checkOut?: string;
+            remarks?: string;
+          }>;
+        };
+      }
+    >({
+      query: ({ workspaceId, body }) => ({
+        url: `/hrms/workspaces/${workspaceId}/attendance/bulk-upload`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Attendance", "Workspace", "WorkspaceSummary"],
+    }),
     getMonthlyAttendanceSummary: builder.query<
       {
         success: boolean;
@@ -370,15 +444,90 @@ export const attendanceApiSlice = baseApi.injectEndpoints({
       }),
       providesTags: ["Attendance"],
     }),
+    searchGeoPlaces: builder.query<
+      { success: boolean; data: Array<{ placeId: string; description: string }> },
+      string
+    >({
+      query: (input) => ({
+        url: `/hrms/geolocation/places/autocomplete`,
+        params: { input },
+      }),
+    }),
+    getGeoPlaceDetails: builder.query<
+      {
+        success: boolean;
+        data: { latitude: number; longitude: number; formattedAddress?: string; name?: string };
+      },
+      string
+    >({
+      query: (placeId) => ({
+        url: `/hrms/geolocation/places/details`,
+        params: { placeId },
+      }),
+    }),
+    reverseGeocode: builder.mutation<
+      { success: boolean; data: { formattedAddress?: string } },
+      { latitude: number; longitude: number }
+    >({
+      query: (body) => ({
+        url: `/hrms/geolocation/reverse-geocode`,
+        method: "POST",
+        body,
+      }),
+    }),
+    assignTemplateToEmployees: builder.mutation<
+      { success: boolean; data: { updatedCount: number } },
+      { workspaceId: string; templateId: string; employeeIds: string[] }
+    >({
+      query: ({ workspaceId, templateId, employeeIds }) => ({
+        url: `/hrms/workspaces/${workspaceId}/attendance/templates/${templateId}/assign`,
+        method: "POST",
+        body: { employeeIds },
+      }),
+      invalidatesTags: ["Employee", "AttendanceSettings"],
+    }),
+    testEmailAutomation: builder.mutation<
+      { success: boolean; data: EmailAutomationLog | null },
+      { workspaceId: string; ruleKey: EmailAutomationRuleKey; testEmail: string }
+    >({
+      query: ({ workspaceId, ruleKey, testEmail }) => ({
+        url: `/hrms/workspaces/${workspaceId}/attendance/automation-rules/test-email`,
+        method: "POST",
+        body: { ruleKey, testEmail },
+      }),
+    }),
+    getEmailAutomationLogs: builder.query<
+      {
+        success: boolean;
+        data: {
+          logs: EmailAutomationLog[];
+          pagination: { page: number; limit: number; total: number; totalPages: number };
+        };
+      },
+      { workspaceId: string; page?: number; limit?: number; ruleKey?: string; status?: string }
+    >({
+      query: ({ workspaceId, page = 1, limit = 15, ruleKey, status }) => ({
+        url: `/hrms/workspaces/${workspaceId}/attendance/automation-rules/email-logs`,
+        params: {
+          page,
+          limit,
+          ...(ruleKey ? { ruleKey } : {}),
+          ...(status ? { status } : {}),
+        },
+      }),
+    }),
   }),
 });
 
 export const {
   useGetShiftsQuery,
   useCreateShiftMutation,
+  useUpdateShiftMutation,
   useDeleteShiftMutation,
   useGetHolidaysQuery,
   useCreateHolidayMutation,
+  useUpdateHolidayMutation,
+  useBulkCreateHolidaysMutation,
   useDeleteHolidayMutation,
   useGetRosterGridQuery,
   useAssignRosterCellMutation,
@@ -394,5 +543,12 @@ export const {
   useCreateRegularisationRequestMutation,
   useUpdateRegularisationStatusMutation,
   useBulkMarkAttendanceMutation,
+  useBulkUploadAttendanceMutation,
   useGetMonthlyAttendanceSummaryQuery,
+  useLazySearchGeoPlacesQuery,
+  useLazyGetGeoPlaceDetailsQuery,
+  useReverseGeocodeMutation,
+  useAssignTemplateToEmployeesMutation,
+  useTestEmailAutomationMutation,
+  useGetEmailAutomationLogsQuery,
 } = attendanceApiSlice;

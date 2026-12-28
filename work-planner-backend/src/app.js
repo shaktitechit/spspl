@@ -6,7 +6,7 @@ const express = require('express');
 const cors = require('cors');
 const corsOptions = require('./config/cors');
 const { JSON_BODY_LIMIT } = require('./config/env');
-const { authMiddleware } = require('./middlewares/auth.middleware');
+const { authMiddleware, requireAuth } = require('./middlewares/auth.middleware');
 const { errorMiddleware } = require('./middlewares/error.middleware');
 const { notFound } = require('./middlewares/notFound.middleware');
 
@@ -17,12 +17,18 @@ const { proxyToNotificationService } = require('./utils/proxyToNotificationServi
 const { proxyToMessageService } = require('./utils/proxyToMessageService');
 const { proxyToPartyService } = require('./utils/proxyToPartyService');
 const { proxyToLeadManagerService } = require('./utils/proxyToLeadManagerService');
+const { proxyToHrmsService } = require('./utils/proxyToHrmsService');
+const { mountServiceProxies } = require('./utils/serviceProxies');
 
 const powerAppRoutes = require('./modules/powerApp/powerApp.routes');
 
 const app = express();
 
 app.use(cors(corsOptions));
+
+// Streaming & multipart-safe service proxies must be mounted before body parsers
+mountServiceProxies(app);
+
 app.use(express.json({ limit: JSON_BODY_LIMIT || '50mb' }));
 app.use(express.urlencoded({ limit: JSON_BODY_LIMIT || '50mb', extended: true }));
 
@@ -113,6 +119,7 @@ app.use(
   proxyToPartyService
 );
 app.use('/api/leads', proxyToLeadManagerService);
+app.use('/api/attendance', requireAuth, proxyToHrmsService);
 app.use('/api/notifications', proxyToNotificationService);
 app.use('/api/push', proxyToNotificationService);
 app.use('/api/emails', proxyToMessageService);

@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Archive, Building2, Check, MapPin, Plus, Shield, Trash2, Users } from "lucide-react";
+import Link from "next/link";
+import { Archive, Building2, Check, ExternalLink, MapPin, Plus, Shield, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import {
   useCreateWorkspaceMutation,
@@ -353,7 +354,12 @@ export default function WorkspacesPage() {
                         <Building2 className="h-5 w-5" />
                       </div>
                       <div className="min-w-0">
-                        <h3 className="truncate text-sm font-bold text-foreground">{ws.name}</h3>
+                        <Link
+                          href={`/dashboard/workspaces/${ws._id}`}
+                          className="block truncate text-sm font-bold text-foreground hover:text-primary transition"
+                        >
+                          {ws.name}
+                        </Link>
                         <span className="inline-block rounded bg-surface-muted px-1.5 py-0.5 text-[10px] font-bold text-muted">
                           {ws.code}
                         </span>
@@ -412,6 +418,14 @@ export default function WorkspacesPage() {
                   )}
 
                   <div className="flex items-center gap-1">
+                    <Link
+                      href={`/dashboard/workspaces/${ws._id}`}
+                      className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted hover:bg-surface-muted hover:text-foreground transition"
+                      title="View workspace details"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span>Details</span>
+                    </Link>
                     <button
                       type="button"
                       onClick={() => setMembersWorkspace(ws)}

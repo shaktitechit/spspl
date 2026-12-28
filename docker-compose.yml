@@ -150,6 +150,11 @@ services:
       AUTH_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-auth-service:${AUTH_SERVICE_PORT:-7003}
       MESSAGE_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-message-service:${MESSAGE_SERVICE_PORT:-7011}
       NOTIFICATION_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-notification-service:${NOTIFICATION_SERVICE_PORT:-7012}
+      GEOLOCATION_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-geolocation-service:${GEOLOCATION_SERVICE_PORT:-7024}
+      CHAT_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-chat-service:${CHAT_SERVICE_PORT:-7017}
+      SOCKET_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-socket-service:${SOCKET_SERVICE_PORT:-7018}
+      AUDIO_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-audio-service:${AUDIO_SERVICE_PORT:-7019}
+      VIDEO_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-video-service:${VIDEO_SERVICE_PORT:-7020}
       POWER_APP_BASE_URL: ${POWER_APP_BASE_URL:-http://host.docker.internal:5001}
       POWER_APP_API_KEY: ${POWER_APP_API_KEY:-}
     depends_on:
@@ -231,6 +236,9 @@ services:
       PORT: ${EXPENSE_BACKEND_PORT:-7015}
       AUTH_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-auth-service:${AUTH_SERVICE_PORT:-7003}
       NOTIFICATION_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-notification-service:${NOTIFICATION_SERVICE_PORT:-7012}
+      UPLOAD_DIR: /app/uploads
+    volumes:
+      - hrms_uploads:/app/uploads
     depends_on:
       auth-service:
         condition: service_healthy
@@ -536,6 +544,9 @@ services:
       PARTY_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-party-service:${PARTY_SERVICE_PORT:-7006}
       MESSAGE_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-message-service:${MESSAGE_SERVICE_PORT:-7011}
       NOTIFICATION_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-notification-service:${NOTIFICATION_SERVICE_PORT:-7012}
+      UPLOAD_DIR: /app/uploads
+    volumes:
+      - hrms_uploads:/app/uploads
     depends_on:
       redis:
         condition: service_healthy
@@ -800,6 +811,9 @@ services:
       AUTH_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-auth-service:${AUTH_SERVICE_PORT:-7003}
       MESSAGE_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-message-service:${MESSAGE_SERVICE_PORT:-7011}
       NOTIFICATION_SERVICE_URL: http://${COMPOSE_PROJECT_NAME:-opms}-notification-service:${NOTIFICATION_SERVICE_PORT:-7012}
+      UPLOAD_DIR: /app/uploads
+    volumes:
+      - hrms_uploads:/app/uploads
     depends_on:
       auth-service:
         condition: service_healthy
@@ -839,6 +853,7 @@ services:
 
 volumes:
   redis_data:
+  hrms_uploads:
 
 networks:
   default:

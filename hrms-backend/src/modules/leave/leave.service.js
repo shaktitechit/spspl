@@ -36,7 +36,61 @@ async function createLeaveType(workspaceId, payload) {
     code,
     annualQuota: Number(payload?.annualQuota ?? 12),
     isPaid: payload?.isPaid !== undefined ? Boolean(payload.isPaid) : true,
+    accrualType: payload?.accrualType === 'monthly' ? 'monthly' : 'annual',
+    carryForwardLimit: Number(payload?.carryForwardLimit ?? 0),
+    encashable: Boolean(payload?.encashable),
+    requiresApproval:
+      payload?.requiresApproval !== undefined ? Boolean(payload.requiresApproval) : true,
+    minNoticeDays: Number(payload?.minNoticeDays ?? 0),
+    maxConsecutiveDays: Number(payload?.maxConsecutiveDays ?? 0),
+    description: String(payload?.description || '').trim(),
   });
+}
+
+async function updateLeaveType(workspaceId, leaveTypeId, payload) {
+  const lt = await LeaveType.findOne({ _id: leaveTypeId, workspaceId });
+  if (!lt) throw new ApiError(404, 'Leave type not found');
+
+  if (payload?.code !== undefined) {
+    const nextCode = String(payload.code).trim().toUpperCase();
+    if (nextCode && nextCode !== lt.code) {
+      const dup = await LeaveType.findOne({
+        workspaceId,
+        code: nextCode,
+        _id: { $ne: lt._id },
+      });
+      if (dup) throw new ApiError(409, `Leave type code "${nextCode}" already exists`);
+      lt.code = nextCode;
+    }
+  }
+  if (payload?.name !== undefined) lt.name = String(payload.name).trim();
+  if (payload?.annualQuota !== undefined) lt.annualQuota = Number(payload.annualQuota);
+  if (payload?.isPaid !== undefined) lt.isPaid = Boolean(payload.isPaid);
+  if (payload?.isActive !== undefined) lt.isActive = Boolean(payload.isActive);
+  if (payload?.accrualType !== undefined) {
+    lt.accrualType = payload.accrualType === 'monthly' ? 'monthly' : 'annual';
+  }
+  if (payload?.carryForwardLimit !== undefined) {
+    lt.carryForwardLimit = Number(payload.carryForwardLimit);
+  }
+  if (payload?.encashable !== undefined) lt.encashable = Boolean(payload.encashable);
+  if (payload?.requiresApproval !== undefined) {
+    lt.requiresApproval = Boolean(payload.requiresApproval);
+  }
+  if (payload?.minNoticeDays !== undefined) lt.minNoticeDays = Number(payload.minNoticeDays);
+  if (payload?.maxConsecutiveDays !== undefined) {
+    lt.maxConsecutiveDays = Number(payload.maxConsecutiveDays);
+  }
+  if (payload?.description !== undefined) lt.description = String(payload.description).trim();
+
+  await lt.save();
+  return lt;
+}
+
+async function deleteLeaveType(workspaceId, leaveTypeId) {
+  const deleted = await LeaveType.findOneAndDelete({ _id: leaveTypeId, workspaceId });
+  if (!deleted) throw new ApiError(404, 'Leave type not found');
+  return deleted;
 }
 
 async function listLeaveRequests(workspaceId, query = {}) {
@@ -122,6 +176,18 @@ async function updateLeaveStatus(workspaceId, requestId, payload, user) {
       }));
       await Attendance.bulkWrite(ops);
     }
+  } else if (status === 'cancelled') {
+    // Revert auto-created on_leave attendance records that have no punches
+    const dates = enumerateDates(reqDoc.startDate, reqDoc.endDate);
+    if (dates.length > 0) {
+      await Attendance.deleteMany({
+        workspaceId,
+        employeeId: reqDoc.employeeId,
+        date: { $in: dates },
+        status: 'on_leave',
+        punches: { $size: 0 },
+      });
+    }
   }
 
   return LeaveRequest.findById(reqDoc._id)
@@ -133,6 +199,8 @@ async function updateLeaveStatus(workspaceId, requestId, payload, user) {
 module.exports = {
   listLeaveTypes,
   createLeaveType,
+  updateLeaveType,
+  deleteLeaveType,
   listLeaveRequests,
   createLeaveRequest,
   updateLeaveStatus,

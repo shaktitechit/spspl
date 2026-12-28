@@ -13,8 +13,10 @@ const { requireHrmsAccess } = require('./middlewares/hrmsAuth.middleware');
 const { errorMiddleware } = require('./middlewares/error.middleware');
 const { notFound } = require('./middlewares/notFound.middleware');
 const { proxyToNotificationService } = require('./utils/proxyToNotificationService');
+const { UPLOAD_DIR } = require('./utils/fileStorage');
 const authRoutes = require('./modules/auth/auth.routes');
 const hrmsRoutes = require('./modules/hrms/hrms.routes');
+const employeeAttendanceRoutes = require('./modules/employeeAttendance/employeeAttendance.routes');
 
 const app = express();
 
@@ -39,8 +41,11 @@ app.get(['/api/company-info', '/api/company-info/'], async (_req, res) => {
   }
 });
 
+app.use('/uploads', express.static(UPLOAD_DIR));
+app.use('/api/hrms/uploads', express.static(UPLOAD_DIR));
 app.use('/api/auth', authRoutes);
 app.use('/api/hrms', hrmsRoutes);
+app.use('/api/employee-attendance', employeeAttendanceRoutes);
 app.use('/api/notifications', requireAuth, requireHrmsAccess, proxyToNotificationService);
 app.use('/api/push', requireAuth, requireHrmsAccess, proxyToNotificationService);
 

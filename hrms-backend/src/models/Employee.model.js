@@ -89,6 +89,47 @@ const employeeSchema = new mongoose.Schema(
       allowances: { type: Number, default: 0, min: 0 },
       deductions: { type: Number, default: 0, min: 0 },
     },
+    salaryTemplateId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'SalaryTemplate',
+      default: null,
+    },
+    attendanceTemplateId: {
+      type: String,
+      trim: true,
+      default: null,
+    },
+    liveTrackingEnabled: {
+      type: Boolean,
+      default: false,
+    },
+    personal: {
+      dob: { type: String, trim: true, default: '' },
+      gender: { type: String, trim: true, default: '' },
+      maritalStatus: { type: String, trim: true, default: '' },
+      bloodGroup: { type: String, trim: true, default: '' },
+      personalEmail: { type: String, trim: true, lowercase: true, default: '' },
+      currentAddress: { type: String, trim: true, default: '' },
+      permanentAddress: { type: String, trim: true, default: '' },
+    },
+    emergencyContact: {
+      name: { type: String, trim: true, default: '' },
+      relationship: { type: String, trim: true, default: '' },
+      phone: { type: String, trim: true, default: '' },
+    },
+    bankDetails: {
+      accountHolderName: { type: String, trim: true, default: '' },
+      bankName: { type: String, trim: true, default: '' },
+      accountNumber: { type: String, trim: true, default: '' },
+      ifscCode: { type: String, trim: true, uppercase: true, default: '' },
+      branch: { type: String, trim: true, default: '' },
+    },
+    statutoryIds: {
+      pan: { type: String, trim: true, uppercase: true, default: '' },
+      aadhaar: { type: String, trim: true, default: '' },
+      uan: { type: String, trim: true, default: '' },
+      esic: { type: String, trim: true, default: '' },
+    },
     notes: {
       type: String,
       trim: true,

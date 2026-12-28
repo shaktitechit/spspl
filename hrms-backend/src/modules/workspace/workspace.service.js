@@ -134,6 +134,25 @@ async function updateWorkspace(workspace, payload) {
       ...payload.settings,
     };
   }
+  if (payload.organizationProfile && typeof payload.organizationProfile === 'object') {
+    const cur = workspace.organizationProfile?.toObject
+      ? workspace.organizationProfile.toObject()
+      : workspace.organizationProfile || {};
+    workspace.organizationProfile = {
+      ...cur,
+      ...payload.organizationProfile,
+      taxIds: { ...(cur.taxIds || {}), ...(payload.organizationProfile.taxIds || {}) },
+      registeredAddress: {
+        ...(cur.registeredAddress || {}),
+        ...(payload.organizationProfile.registeredAddress || {}),
+      },
+      primaryContact: {
+        ...(cur.primaryContact || {}),
+        ...(payload.organizationProfile.primaryContact || {}),
+      },
+      signatory: { ...(cur.signatory || {}), ...(payload.organizationProfile.signatory || {}) },
+    };
+  }
   await workspace.save();
   return workspace;
 }

@@ -78,6 +78,7 @@ export const baseApi = createApi({
     "UserNotes",
     "HelpDesk",
     "UserEmailPreferences",
+    "EmployeeAttendance",
   ],
   endpoints: () => ({}),
 });

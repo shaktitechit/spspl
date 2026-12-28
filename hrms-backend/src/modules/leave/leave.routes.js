@@ -5,6 +5,8 @@ const router = express.Router({ mergeParams: true });
 
 router.get('/types', controller.listLeaveTypes);
 router.post('/types', controller.createLeaveType);
+router.patch('/types/:leaveTypeId', controller.updateLeaveType);
+router.delete('/types/:leaveTypeId', controller.deleteLeaveType);
 
 router.get('/requests', controller.listLeaveRequests);
 router.post('/requests', controller.createLeaveRequest);

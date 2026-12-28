@@ -34,6 +34,39 @@ const leaveTypeSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    accrualType: {
+      type: String,
+      enum: ['annual', 'monthly'],
+      default: 'annual',
+    },
+    carryForwardLimit: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    encashable: {
+      type: Boolean,
+      default: false,
+    },
+    requiresApproval: {
+      type: Boolean,
+      default: true,
+    },
+    minNoticeDays: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    maxConsecutiveDays: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    description: {
+      type: String,
+      trim: true,
+      default: '',
+    },
   },
   { timestamps: true }
 );

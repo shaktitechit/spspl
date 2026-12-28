@@ -19,6 +19,27 @@ export const leaveApiSlice = baseApi.injectEndpoints({
       }),
       invalidatesTags: ["Leave"],
     }),
+    updateLeaveType: builder.mutation<
+      { success: boolean; data: LeaveType },
+      { workspaceId: string; leaveTypeId: string; body: Partial<LeaveType> }
+    >({
+      query: ({ workspaceId, leaveTypeId, body }) => ({
+        url: `/hrms/workspaces/${workspaceId}/leaves/types/${leaveTypeId}`,
+        method: "PATCH",
+        body,
+      }),
+      invalidatesTags: ["Leave"],
+    }),
+    deleteLeaveType: builder.mutation<
+      { success: boolean },
+      { workspaceId: string; leaveTypeId: string }
+    >({
+      query: ({ workspaceId, leaveTypeId }) => ({
+        url: `/hrms/workspaces/${workspaceId}/leaves/types/${leaveTypeId}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: ["Leave"],
+    }),
     getLeaveRequests: builder.query<
       { success: boolean; data: LeaveRequest[] },
       { workspaceId: string; status?: string }
@@ -70,6 +91,8 @@ export const leaveApiSlice = baseApi.injectEndpoints({
 export const {
   useGetLeaveTypesQuery,
   useCreateLeaveTypeMutation,
+  useUpdateLeaveTypeMutation,
+  useDeleteLeaveTypeMutation,
   useGetLeaveRequestsQuery,
   useCreateLeaveRequestMutation,
   useUpdateLeaveStatusMutation,

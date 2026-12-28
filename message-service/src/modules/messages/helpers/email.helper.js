@@ -69,7 +69,7 @@ async function getCompanyInfoFromAuthService() {
  * @param {string} [from] - From email.
  * @returns {Promise<object>} Send status result.
  */
-async function sendEmail(recipient, subject, textBody, htmlBody, attachments = [], cc = [], from = null, emailType = null) {
+async function sendEmail(recipient, subject, textBody, htmlBody, attachments = [], cc = [], from = null, emailType = null, replyTo = null) {
   return unifiedEmailService.send({
     from,
     to: recipient,
@@ -78,6 +78,7 @@ async function sendEmail(recipient, subject, textBody, htmlBody, attachments = [
     html: htmlBody,
     attachments,
     cc,
+    replyTo,
     emailType,
   });
 }
@@ -243,7 +244,8 @@ async function sendTemplateEmail(recipient, templateName, templateData = {}, att
     ? cc
     : mergedData.cc || [];
   const finalFrom = from || mergedData.from;
-  return sendEmail(recipient, subject, textBody, htmlBody, finalAttachments, finalCc, finalFrom, emailType);
+  const finalReplyTo = mergedData.replyTo || null;
+  return sendEmail(recipient, subject, textBody, htmlBody, finalAttachments, finalCc, finalFrom, emailType, finalReplyTo);
 }
 
 module.exports = {

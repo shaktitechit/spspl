@@ -5,6 +5,8 @@ const Holiday = require('../../models/Holiday.model');
 const Roster = require('../../models/Roster.model');
 const RegularisationRequest = require('../../models/RegularisationRequest.model');
 const { getOrCreateSettings } = require('./attendanceSettings.service');
+const { triggerRuleEmail } = require('./emailAutomation.service');
+const { evaluateAttendanceRules } = require('./attendanceRuleEngine');
 const { ApiError } = require('../../utils/ApiError');
 
 function isValidIsoDate(d) {
@@ -160,15 +162,57 @@ async function createShift(workspaceId, payload) {
   }
   return Shift.create({
     workspaceId,
+    shiftType: payload?.shiftType || 'fixed',
     name,
+    code: String(payload?.code || 'S').trim().toUpperCase(),
     startTime: payload?.startTime || '09:30',
     endTime: payload?.endTime || '18:30',
+    bufferMinutes: Number(payload?.bufferMinutes ?? 0),
+    bufferBeforeMinutes: Number(payload?.bufferBeforeMinutes ?? 0),
+    bufferAfterMinutes: Number(payload?.bufferAfterMinutes ?? 0),
+    targetWorkMinutes: Number(payload?.targetWorkMinutes ?? 480),
+    rotationConfig: payload?.rotationConfig || { cycleDays: 7, slots: [] },
+    breaks: Array.isArray(payload?.breaks) ? payload.breaks : [],
     graceMinutes: Number(payload?.graceMinutes ?? 15),
     halfDayMinutes: Number(payload?.halfDayMinutes ?? 240),
     fullDayMinutes: Number(payload?.fullDayMinutes ?? 480),
     weeklyOffDays: Array.isArray(payload?.weeklyOffDays) ? payload.weeklyOffDays : [0],
     isDefault: Boolean(payload?.isDefault),
   });
+}
+
+async function updateShift(workspaceId, shiftId, payload) {
+  const shift = await Shift.findOne({ _id: shiftId, workspaceId });
+  if (!shift) throw new ApiError(404, 'Shift not found');
+  if (payload?.isDefault) {
+    await Shift.updateMany({ workspaceId, _id: { $ne: shiftId } }, { $set: { isDefault: false } });
+  }
+  const fields = [
+    'shiftType',
+    'name',
+    'code',
+    'startTime',
+    'endTime',
+    'bufferMinutes',
+    'bufferBeforeMinutes',
+    'bufferAfterMinutes',
+    'targetWorkMinutes',
+    'rotationConfig',
+    'breaks',
+    'graceMinutes',
+    'halfDayMinutes',
+    'fullDayMinutes',
+    'weeklyOffDays',
+    'isDefault',
+    'isActive',
+  ];
+  for (const f of fields) {
+    if (payload[f] !== undefined) {
+      shift[f] = payload[f];
+    }
+  }
+  await shift.save();
+  return shift;
 }
 
 async function deleteShift(workspaceId, shiftId) {
@@ -198,6 +242,51 @@ async function createHoliday(workspaceId, payload) {
     { $set: { name, type: payload?.type || 'public' } },
     { upsert: true, new: true, setDefaultsOnInsert: true }
   );
+}
+
+async function updateHoliday(workspaceId, holidayId, payload) {
+  const holiday = await Holiday.findOne({ _id: holidayId, workspaceId });
+  if (!holiday) throw new ApiError(404, 'Holiday not found');
+  if (payload?.date !== undefined) {
+    if (!isValidIsoDate(payload.date)) {
+      throw new ApiError(400, 'Valid date (YYYY-MM-DD) is required');
+    }
+    holiday.date = payload.date;
+  }
+  if (payload?.name !== undefined) {
+    const name = String(payload.name).trim();
+    if (!name) throw new ApiError(400, 'Holiday name is required');
+    holiday.name = name;
+  }
+  if (payload?.type !== undefined) {
+    holiday.type = payload.type === 'optional' ? 'optional' : 'public';
+  }
+  await holiday.save();
+  return holiday;
+}
+
+async function bulkCreateHolidays(workspaceId, payload) {
+  const items = Array.isArray(payload?.holidays) ? payload.holidays : [];
+  if (items.length === 0) throw new ApiError(400, 'At least one holiday is required');
+
+  let upsertedCount = 0;
+  let skippedCount = 0;
+  for (const item of items) {
+    const date = String(item?.date || '').trim();
+    const name = String(item?.name || '').trim();
+    const type = String(item?.type || 'public').trim().toLowerCase() === 'optional' ? 'optional' : 'public';
+    if (!isValidIsoDate(date) || !name) {
+      skippedCount += 1;
+      continue;
+    }
+    await Holiday.findOneAndUpdate(
+      { workspaceId, date },
+      { $set: { name, type } },
+      { upsert: true, new: true, setDefaultsOnInsert: true }
+    );
+    upsertedCount += 1;
+  }
+  return { upsertedCount, skippedCount };
 }
 
 async function deleteHoliday(workspaceId, holidayId) {
@@ -287,7 +376,15 @@ async function bulkAssignRoster(workspaceId, payload, user) {
   if (dates.length === 0) throw new ApiError(400, 'Invalid date range');
 
   let targetEmpIds = Array.isArray(employeeIds) ? employeeIds.filter(Boolean) : [];
-  if (targetEmpIds.length === 0) {
+  if (targetEmpIds.length > 0) {
+    const validEmps = await Employee.find({
+      _id: { $in: targetEmpIds },
+      workspaceId,
+    })
+      .select('_id')
+      .lean();
+    targetEmpIds = validEmps.map((e) => e._id);
+  } else {
     const empFilter = { workspaceId, status: { $in: ['active', 'on_leave'] } };
     if (department && department !== 'all') {
       empFilter.department = new RegExp(`^${String(department).trim()}$`, 'i');
@@ -537,7 +634,7 @@ async function markAttendance(workspaceId, payload, user) {
       : existing?.punches || [];
   const resolvedBreaks = breaks !== undefined ? breaks : existing?.breaks || [];
 
-  const evaluated = evaluateStatusAndMinutes({
+  const evaluated = evaluateAttendanceRules({
     checkIn: resolvedCheckIn,
     checkOut: resolvedCheckOut,
     punches: resolvedPunches,
@@ -555,12 +652,25 @@ async function markAttendance(workspaceId, payload, user) {
     punches: evaluated.punches,
     breaks: evaluated.breaks,
     breakMinutes: evaluated.breakMinutes,
+    excessBreakMinutes: evaluated.excessBreakMinutes,
+    lateMinutes: evaluated.lateMinutes,
+    earlyOutMinutes: evaluated.earlyOutMinutes,
     workMinutes:
       payload.workMinutes !== undefined ? Number(payload.workMinutes) : evaluated.workMinutes,
     overtimeMinutes:
       overtimeMinutes !== undefined
         ? Number(overtimeMinutes)
-        : existing?.overtimeMinutes ?? evaluated.overtimeMinutes,
+        : evaluated.overtimeMinutes,
+    overtimeAmount:
+      overtimeAmount !== undefined
+        ? Number(overtimeAmount)
+        : evaluated.overtimeAmount,
+    fineMinutes:
+      fineMinutes !== undefined ? Number(fineMinutes) : evaluated.fineMinutes,
+    fineAmount:
+      fineAmount !== undefined ? Number(fineAmount) : evaluated.fineAmount,
+    fineReason:
+      fineReason !== undefined ? String(fineReason).trim() : evaluated.fineReason,
     source: source || existing?.source || 'manual',
     markedBy: {
       userId: String(user?._id || user?.id || ''),
@@ -569,10 +679,6 @@ async function markAttendance(workspaceId, payload, user) {
   };
 
   if (remarks !== undefined) updateFields.remarks = String(remarks).trim();
-  if (fineMinutes !== undefined) updateFields.fineMinutes = Number(fineMinutes);
-  if (fineAmount !== undefined) updateFields.fineAmount = Number(fineAmount);
-  if (fineReason !== undefined) updateFields.fineReason = String(fineReason).trim();
-  if (overtimeAmount !== undefined) updateFields.overtimeAmount = Number(overtimeAmount);
   if (onDuty !== undefined) updateFields.onDuty = Boolean(onDuty);
   if (dailyWorkEntry !== undefined) updateFields.dailyWorkEntry = String(dailyWorkEntry).trim();
   if (approvalStatus !== undefined) updateFields.approvalStatus = approvalStatus;
@@ -582,10 +688,10 @@ async function markAttendance(workspaceId, payload, user) {
     byUserId: String(user?._id || user?.id || ''),
     byName: user?.name || '',
     at: new Date(),
-    note: remarks || fineReason || dailyWorkEntry || '',
+    note: remarks || updateFields.fineReason || dailyWorkEntry || '',
   };
 
-  return Attendance.findOneAndUpdate(
+  const saved = await Attendance.findOneAndUpdate(
     { workspaceId, employeeId, date },
     {
       $set: updateFields,
@@ -593,6 +699,44 @@ async function markAttendance(workspaceId, payload, user) {
     },
     { upsert: true, new: true, setDefaultsOnInsert: true }
   );
+
+  if (evaluated.lateMinutes > 0) {
+    triggerRuleEmail({
+      workspaceId,
+      employeeId,
+      date,
+      ruleKey: 'lateArrivalAlert',
+      context: {
+        shiftName: shift?.name || 'Shift',
+        punchTime: evaluated.firstCheckIn || '',
+        lateMinutes: evaluated.lateMinutes,
+      },
+    });
+  }
+  if (evaluated.earlyOutMinutes > 0) {
+    triggerRuleEmail({
+      workspaceId,
+      employeeId,
+      date,
+      ruleKey: 'earlyOutAlert',
+      context: {
+        shiftName: shift?.name || 'Shift',
+        punchTime: evaluated.lastCheckOut || '',
+        earlyOutMinutes: evaluated.earlyOutMinutes,
+      },
+    });
+  }
+  if (updateFields.overtimeMinutes > 0) {
+    triggerRuleEmail({
+      workspaceId,
+      employeeId,
+      date,
+      ruleKey: 'overtimeLoggedAlert',
+      context: { overtimeMinutes: updateFields.overtimeMinutes },
+    });
+  }
+
+  return saved;
 }
 
 async function bulkMarkAttendance(workspaceId, payload, user) {
@@ -646,6 +790,134 @@ async function bulkMarkAttendance(workspaceId, payload, user) {
     matchedCount: result.matchedCount,
     modifiedCount: result.modifiedCount,
     upsertedCount: result.upsertedCount,
+  };
+}
+
+const VALID_STATUSES = new Set([
+  'present',
+  'absent',
+  'half_day',
+  'late',
+  'on_leave',
+  'holiday',
+  'weekend',
+]);
+
+async function bulkUploadAttendance(workspaceId, payload, user) {
+  const { rows, autoEvaluate = true } = payload || {};
+  if (!Array.isArray(rows) || rows.length === 0) {
+    throw new ApiError(400, 'rows array is required');
+  }
+
+  const [employees, settings] = await Promise.all([
+    Employee.find({ workspaceId }).populate('shiftId').lean(),
+    getOrCreateSettings(workspaceId),
+  ]);
+
+  const byCode = new Map();
+  const byId = new Map();
+  for (const emp of employees) {
+    if (emp.employeeCode) byCode.set(String(emp.employeeCode).trim().toUpperCase(), emp);
+    byId.set(String(emp._id), emp);
+  }
+
+  const markedBy = {
+    userId: String(user?._id || user?.id || ''),
+    name: user?.name || '',
+  };
+
+  const errors = [];
+  const ops = [];
+
+  for (let i = 0; i < rows.length; i += 1) {
+    const r = rows[i] || {};
+    const rowNum = i + 1;
+    const date = String(r.date || '').trim();
+    if (!isValidIsoDate(date)) {
+      errors.push({ row: rowNum, reason: `Invalid date "${r.date || ''}" (expected YYYY-MM-DD)` });
+      continue;
+    }
+
+    const emp =
+      (r.employeeId && byId.get(String(r.employeeId))) ||
+      (r.employeeCode && byCode.get(String(r.employeeCode).trim().toUpperCase()));
+
+    if (!emp) {
+      errors.push({
+        row: rowNum,
+        reason: `Employee "${r.employeeCode || r.employeeId || ''}" not found in workspace`,
+      });
+      continue;
+    }
+
+    const rawStatus = String(r.status || 'present').trim().toLowerCase();
+    const explicitStatus = VALID_STATUSES.has(rawStatus) ? rawStatus : 'present';
+    const checkIn = r.checkIn ? String(r.checkIn).trim() : null;
+    const checkOut = r.checkOut ? String(r.checkOut).trim() : null;
+    const punches = checkIn ? [{ checkIn, checkOut }] : [];
+
+    const { shift } = await resolveEffectiveShift(workspaceId, emp, date);
+    const shouldAutoEval = Boolean(autoEvaluate) && Boolean(checkIn) && explicitStatus !== 'absent' && explicitStatus !== 'on_leave';
+    const evaluated = evaluateAttendanceRules({
+      checkIn,
+      checkOut,
+      punches,
+      breaks: [],
+      shift,
+      settings,
+      explicitStatus,
+      autoEvaluate: shouldAutoEval,
+    });
+
+    const remarks = String(r.remarks || '').trim();
+
+    ops.push({
+      updateOne: {
+        filter: { workspaceId, employeeId: emp._id, date },
+        update: {
+          $set: {
+            status: evaluated.status,
+            checkIn: evaluated.firstCheckIn,
+            checkOut: evaluated.lastCheckOut,
+            punches: evaluated.punches,
+            breakMinutes: evaluated.breakMinutes,
+            excessBreakMinutes: evaluated.excessBreakMinutes,
+            lateMinutes: evaluated.lateMinutes,
+            earlyOutMinutes: evaluated.earlyOutMinutes,
+            workMinutes: evaluated.workMinutes,
+            overtimeMinutes: evaluated.overtimeMinutes,
+            overtimeAmount: evaluated.overtimeAmount,
+            fineMinutes: evaluated.fineMinutes,
+            fineAmount: evaluated.fineAmount,
+            fineReason: evaluated.fineReason,
+            approvalStatus: 'approved',
+            source: 'import',
+            remarks,
+            markedBy,
+          },
+          $push: {
+            logs: {
+              action: `Bulk imported (${evaluated.status})`,
+              byUserId: markedBy.userId,
+              byName: markedBy.name,
+              at: new Date(),
+              note: remarks || 'Back-dated attendance CSV import',
+            },
+          },
+        },
+        upsert: true,
+      },
+    });
+  }
+
+  if (ops.length > 0) {
+    await Attendance.bulkWrite(ops);
+  }
+
+  return {
+    importedCount: ops.length,
+    skippedCount: errors.length,
+    errors,
   };
 }
 
@@ -752,6 +1024,14 @@ async function updateRegularisationStatus(workspaceId, requestId, payload, user)
     );
   }
 
+  triggerRuleEmail({
+    workspaceId,
+    employeeId: doc.employeeId,
+    date: doc.date,
+    ruleKey: 'regularisationRequestAlert',
+    context: { status },
+  });
+
   return RegularisationRequest.findById(doc._id)
     .populate('employeeId', 'employeeCode firstName lastName department')
     .lean();
@@ -854,9 +1134,12 @@ async function getMonthlySummary(workspaceId, month, year) {
 module.exports = {
   listShifts,
   createShift,
+  updateShift,
   deleteShift,
   listHolidays,
   createHoliday,
+  updateHoliday,
+  bulkCreateHolidays,
   deleteHoliday,
   getRosterGrid,
   assignRosterCell,
@@ -865,6 +1148,7 @@ module.exports = {
   getDailyAttendance,
   markAttendance,
   bulkMarkAttendance,
+  bulkUploadAttendance,
   getPendingApprovals,
   updateAttendanceApproval,
   listRegularisationRequests,

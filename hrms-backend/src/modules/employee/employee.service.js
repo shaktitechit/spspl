@@ -1,8 +1,36 @@
 const Employee = require('../../models/Employee.model');
 const Department = require('../../models/Department.model');
 const Shift = require('../../models/Shift.model');
+const Attendance = require('../../models/Attendance.model');
+const Payslip = require('../../models/Payslip.model');
+const SalaryRevisionRequest = require('../../models/SalaryRevisionRequest.model');
+const LeaveType = require('../../models/LeaveType.model');
+const LeaveRequest = require('../../models/LeaveRequest.model');
+const EmployeeDocument = require('../../models/EmployeeDocument.model');
+const EmployeeAsset = require('../../models/EmployeeAsset.model');
+const EmployeeAuditLog = require('../../models/EmployeeAuditLog.model');
+const EmployeeLocationLog = require('../../models/EmployeeLocationLog.model');
+const Workspace = require('../../models/Workspace.model');
 const directoryService = require('../directory/directory.service');
+const { saveBufferToDisk, deleteFileFromDisk } = require('../../utils/fileStorage');
 const { ApiError } = require('../../utils/ApiError');
+
+async function recordAudit(workspaceId, employeeId, { action, category, summary, user, metadata }) {
+  try {
+    await EmployeeAuditLog.create({
+      workspaceId,
+      employeeId,
+      action,
+      category: category || 'profile',
+      summary,
+      actorUserId: String(user?._id || user?.id || ''),
+      actorName: user?.name || 'Admin',
+      metadata: metadata || {},
+    });
+  } catch {
+    // non-fatal audit write
+  }
+}
 
 function splitFullName(fullName) {
   const parts = String(fullName || '')
@@ -276,6 +304,25 @@ async function updateEmployee(workspaceId, employeeId, payload) {
   if (payload.reportingManagerId !== undefined)
     emp.reportingManagerId = payload.reportingManagerId || null;
   if (payload.joiningDate !== undefined) emp.joiningDate = new Date(payload.joiningDate);
+  if (payload.salaryTemplateId !== undefined) emp.salaryTemplateId = payload.salaryTemplateId || null;
+  if (payload.attendanceTemplateId !== undefined) {
+    emp.attendanceTemplateId = payload.attendanceTemplateId || null;
+  }
+  if (payload.liveTrackingEnabled !== undefined) {
+    emp.liveTrackingEnabled = Boolean(payload.liveTrackingEnabled);
+  }
+  if (payload.personal && typeof payload.personal === 'object') {
+    emp.personal = { ...(emp.personal?.toObject ? emp.personal.toObject() : emp.personal || {}), ...payload.personal };
+  }
+  if (payload.emergencyContact && typeof payload.emergencyContact === 'object') {
+    emp.emergencyContact = { ...(emp.emergencyContact?.toObject ? emp.emergencyContact.toObject() : emp.emergencyContact || {}), ...payload.emergencyContact };
+  }
+  if (payload.bankDetails && typeof payload.bankDetails === 'object') {
+    emp.bankDetails = { ...(emp.bankDetails?.toObject ? emp.bankDetails.toObject() : emp.bankDetails || {}), ...payload.bankDetails };
+  }
+  if (payload.statutoryIds && typeof payload.statutoryIds === 'object') {
+    emp.statutoryIds = { ...(emp.statutoryIds?.toObject ? emp.statutoryIds.toObject() : emp.statutoryIds || {}), ...payload.statutoryIds };
+  }
   if (payload.salaryStructure && typeof payload.salaryStructure === 'object') {
     emp.salaryStructure = {
       basic: Number(payload.salaryStructure.basic ?? emp.salaryStructure?.basic ?? 0),
@@ -299,6 +346,345 @@ async function deleteEmployee(workspaceId, employeeId) {
   return deleted;
 }
 
+async function getEmployeeAttendance(workspaceId, employeeId, { month, year } = {}) {
+  const now = new Date();
+  const m = Number(month) || now.getMonth() + 1;
+  const y = Number(year) || now.getFullYear();
+  const prefix = `${y}-${String(m).padStart(2, '0')}`;
+
+  const records = await Attendance.find({
+    workspaceId,
+    employeeId,
+    date: { $regex: `^${prefix}` },
+  })
+    .sort({ date: -1 })
+    .lean();
+
+  const summary = {
+    month: m,
+    year: y,
+    totalMarked: records.length,
+    present: records.filter((r) => r.status === 'present').length,
+    late: records.filter((r) => r.status === 'late').length,
+    halfDay: records.filter((r) => r.status === 'half_day').length,
+    absent: records.filter((r) => r.status === 'absent').length,
+    onLeave: records.filter((r) => r.status === 'on_leave').length,
+    workMinutes: records.reduce((s, r) => s + (r.workMinutes || 0), 0),
+    overtimeMinutes: records.reduce((s, r) => s + (r.overtimeMinutes || 0), 0),
+  };
+
+  return { summary, records };
+}
+
+async function getEmployeeSalaryOverview(workspaceId, employeeId) {
+  const [employee, payslips, revisions] = await Promise.all([
+    Employee.findOne({ _id: employeeId, workspaceId }).lean(),
+    Payslip.find({ workspaceId, employeeId }).sort({ year: -1, month: -1 }).limit(12).lean(),
+    SalaryRevisionRequest.find({ workspaceId, employeeId }).sort({ createdAt: -1 }).lean(),
+  ]);
+  if (!employee) throw new ApiError(404, 'Employee not found');
+  return {
+    salaryStructure: employee.salaryStructure || { basic: 0, hra: 0, allowances: 0, deductions: 0 },
+    latestPayslip: payslips[0] || null,
+    payslips,
+    revisions,
+  };
+}
+
+async function getEmployeeYtdStatement(workspaceId, employeeId, { year } = {}) {
+  const y = Number(year) || new Date().getFullYear();
+  const payslips = await Payslip.find({ workspaceId, employeeId, year: y })
+    .sort({ month: 1 })
+    .lean();
+
+  const totals = payslips.reduce(
+    (acc, p) => ({
+      basic: acc.basic + (p.basic || 0),
+      hra: acc.hra + (p.hra || 0),
+      allowances: acc.allowances + (p.allowances || 0),
+      grossPay: acc.grossPay + (p.grossPay || 0),
+      deductions: acc.deductions + (p.deductions || 0),
+      netPay: acc.netPay + (p.netPay || 0),
+      payableDays: acc.payableDays + (p.payableDays || 0),
+    }),
+    { basic: 0, hra: 0, allowances: 0, grossPay: 0, deductions: 0, netPay: 0, payableDays: 0 }
+  );
+
+  return { year: y, totals, monthly: payslips };
+}
+
+async function getEmployeeLeaves(workspaceId, employeeId) {
+  const [leaveTypes, requests] = await Promise.all([
+    LeaveType.find({ workspaceId, isActive: true }).lean(),
+    LeaveRequest.find({ workspaceId, employeeId })
+      .populate('leaveTypeId', 'name code isPaid')
+      .sort({ createdAt: -1 })
+      .lean(),
+  ]);
+
+  const usedByType = new Map();
+  for (const r of requests) {
+    if (r.status === 'approved') {
+      const tid = String(r.leaveTypeId?._id || r.leaveTypeId);
+      usedByType.set(tid, (usedByType.get(tid) || 0) + (r.days || 0));
+    }
+  }
+
+  const balances = leaveTypes.map((lt) => {
+    const used = usedByType.get(String(lt._id)) || 0;
+    return {
+      leaveTypeId: lt._id,
+      name: lt.name,
+      code: lt.code,
+      isPaid: lt.isPaid,
+      annualQuota: lt.annualQuota,
+      used,
+      remaining: Math.max(0, (lt.annualQuota || 0) - used),
+    };
+  });
+
+  return { balances, requests };
+}
+
+async function uploadEmployeeFile(workspaceId, employeeId, file, folder = 'documents') {
+  if (!file) throw new ApiError(400, 'File is required');
+  return saveBufferToDisk({
+    workspaceId,
+    employeeId,
+    folder: folder === 'assets' ? 'assets' : 'documents',
+    originalName: file.originalname,
+    buffer: file.buffer,
+    mimeType: file.mimetype,
+  });
+}
+
+async function listEmployeeDocuments(workspaceId, employeeId) {
+  return EmployeeDocument.find({ workspaceId, employeeId }).sort({ createdAt: -1 }).lean();
+}
+
+async function addEmployeeDocument(workspaceId, employeeId, payload, user, file = null) {
+  if (!payload?.title) throw new ApiError(400, 'Document title is required');
+
+  let fileMeta = {};
+  if (file) {
+    fileMeta = await saveBufferToDisk({
+      workspaceId,
+      employeeId,
+      folder: 'documents',
+      originalName: file.originalname,
+      buffer: file.buffer,
+      mimeType: file.mimetype,
+    });
+  }
+
+  const doc = await EmployeeDocument.create({
+    ...payload,
+    ...fileMeta,
+    verified: payload?.verified === true || payload?.verified === 'true',
+    workspaceId,
+    employeeId,
+    uploadedByName: user?.name || 'Admin',
+  });
+  await recordAudit(workspaceId, employeeId, {
+    action: 'document_added',
+    category: 'document',
+    summary: `Added document "${doc.title}" (${doc.category})`,
+    user,
+  });
+  return doc;
+}
+
+async function updateEmployeeDocument(workspaceId, employeeId, docId, payload, user) {
+  const doc = await EmployeeDocument.findOneAndUpdate(
+    { _id: docId, workspaceId, employeeId },
+    { $set: payload },
+    { new: true }
+  );
+  if (!doc) throw new ApiError(404, 'Document not found');
+  await recordAudit(workspaceId, employeeId, {
+    action: 'document_updated',
+    category: 'document',
+    summary: `Updated document "${doc.title}"`,
+    user,
+  });
+  return doc;
+}
+
+async function deleteEmployeeDocument(workspaceId, employeeId, docId, user) {
+  const doc = await EmployeeDocument.findOneAndDelete({ _id: docId, workspaceId, employeeId });
+  if (!doc) throw new ApiError(404, 'Document not found');
+  await deleteFileFromDisk(doc.filePath || doc.fileUrl);
+  await recordAudit(workspaceId, employeeId, {
+    action: 'document_deleted',
+    category: 'document',
+    summary: `Removed document "${doc.title}"`,
+    user,
+  });
+}
+
+async function listEmployeeAssets(workspaceId, employeeId) {
+  return EmployeeAsset.find({ workspaceId, employeeId }).sort({ createdAt: -1 }).lean();
+}
+
+async function addEmployeeAsset(workspaceId, employeeId, payload, user, files = []) {
+  if (!payload?.assetName || !payload?.assetCode) {
+    throw new ApiError(400, 'Asset name and code are required');
+  }
+
+  const attachments = [];
+  if (Array.isArray(files) && files.length > 0) {
+    for (const f of files) {
+      const saved = await saveBufferToDisk({
+        workspaceId,
+        employeeId,
+        folder: 'assets',
+        originalName: f.originalname,
+        buffer: f.buffer,
+        mimeType: f.mimetype,
+      });
+      attachments.push(saved);
+    }
+  }
+
+  const asset = await EmployeeAsset.create({
+    ...payload,
+    ...(attachments.length > 0 ? { attachments } : {}),
+    workspaceId,
+    employeeId,
+  });
+  await recordAudit(workspaceId, employeeId, {
+    action: 'asset_assigned',
+    category: 'asset',
+    summary: `Assigned asset "${asset.assetName}" (${asset.assetCode})`,
+    user,
+  });
+  return asset;
+}
+
+async function updateEmployeeAsset(workspaceId, employeeId, assetId, payload, user, files = []) {
+  const existing = await EmployeeAsset.findOne({ _id: assetId, workspaceId, employeeId });
+  if (!existing) throw new ApiError(404, 'Asset not found');
+
+  const newAttachments = [];
+  if (Array.isArray(files) && files.length > 0) {
+    for (const f of files) {
+      const saved = await saveBufferToDisk({
+        workspaceId,
+        employeeId,
+        folder: 'assets',
+        originalName: f.originalname,
+        buffer: f.buffer,
+        mimeType: f.mimetype,
+      });
+      newAttachments.push(saved);
+    }
+  }
+
+  const updateOps = { $set: payload };
+  if (newAttachments.length > 0) {
+    updateOps.$push = { attachments: { $each: newAttachments } };
+  }
+
+  const asset = await EmployeeAsset.findOneAndUpdate(
+    { _id: assetId, workspaceId, employeeId },
+    updateOps,
+    { new: true }
+  );
+  await recordAudit(workspaceId, employeeId, {
+    action: 'asset_updated',
+    category: 'asset',
+    summary: `Updated asset "${asset.assetName}" (${asset.status})`,
+    user,
+  });
+  return asset;
+}
+
+async function deleteEmployeeAsset(workspaceId, employeeId, assetId, user) {
+  const asset = await EmployeeAsset.findOneAndDelete({ _id: assetId, workspaceId, employeeId });
+  if (!asset) throw new ApiError(404, 'Asset not found');
+  if (Array.isArray(asset.attachments)) {
+    for (const att of asset.attachments) {
+      await deleteFileFromDisk(att.filePath || att.fileUrl);
+    }
+  }
+  await recordAudit(workspaceId, employeeId, {
+    action: 'asset_removed',
+    category: 'asset',
+    summary: `Removed asset "${asset.assetName}"`,
+    user,
+  });
+}
+
+async function getEmployeeLiveLocation(workspaceId, employeeId, { date } = {}) {
+  const [emp, workspace] = await Promise.all([
+    Employee.findOne({ _id: employeeId, workspaceId }).lean(),
+    Workspace.findById(workspaceId).select('timezone').lean(),
+  ]);
+  if (!emp) throw new ApiError(404, 'Employee not found');
+
+  let targetDate = date;
+  if (!targetDate) {
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: workspace?.timezone || 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+      }).formatToParts(new Date());
+      const get = (t) => parts.find((p) => p.type === t)?.value || '00';
+      targetDate = `${get('year')}-${get('month')}-${get('day')}`;
+    } catch {
+      targetDate = new Date().toISOString().slice(0, 10);
+    }
+  }
+
+  const [todayAttendance, movements] = await Promise.all([
+    Attendance.findOne({ workspaceId, employeeId, date: targetDate }).lean(),
+    EmployeeLocationLog.find({ workspaceId, employeeId, date: targetDate })
+      .sort({ recordedAt: 1 })
+      .limit(500)
+      .lean(),
+  ]);
+
+  const punches = todayAttendance?.punches || [];
+  const breaks = todayAttendance?.breaks || [];
+  const isPunchedIn = punches.some((p) => p.checkIn && !p.checkOut);
+  const isOnBreak = breaks.some((b) => b.startTime && !b.endTime);
+
+  let trackingState = 'offline';
+  if (isPunchedIn && isOnBreak) trackingState = 'on_break';
+  else if (isPunchedIn) trackingState = 'tracking';
+  else if (punches.length > 0 || todayAttendance?.checkOut) trackingState = 'punched_out';
+
+  const latestMove = movements.length > 0 ? movements[movements.length - 1] : null;
+  const lastPunch = punches.length > 0 ? punches[punches.length - 1] : null;
+
+  return {
+    employeeId: emp._id,
+    userId: emp.userId || null,
+    date: targetDate,
+    liveTrackingEnabled: Boolean(emp.liveTrackingEnabled),
+    trackingState,
+    status: trackingState === 'tracking' ? 'checked_in' : trackingState,
+    lastSeenAt: latestMove?.recordedAt || todayAttendance?.updatedAt || emp.updatedAt,
+    source: latestMove?.source || todayAttendance?.source || 'manual',
+    latitude: latestMove?.latitude ?? lastPunch?.outLatitude ?? lastPunch?.latitude ?? null,
+    longitude: latestMove?.longitude ?? lastPunch?.outLongitude ?? lastPunch?.longitude ?? null,
+    address:
+      latestMove?.address ||
+      lastPunch?.outLocationAddress ||
+      lastPunch?.locationAddress ||
+      '',
+    movements,
+  };
+}
+
+async function getEmployeeAuditLogs(workspaceId, employeeId, { category } = {}) {
+  const filter = { workspaceId, employeeId };
+  if (category && category !== 'all') filter.category = category;
+  return EmployeeAuditLog.find(filter).sort({ createdAt: -1 }).limit(100).lean();
+}
+
 module.exports = {
   listDepartments,
   createDepartment,
@@ -310,4 +696,20 @@ module.exports = {
   importFromAuthUsers,
   updateEmployee,
   deleteEmployee,
+  recordAudit,
+  getEmployeeAttendance,
+  getEmployeeSalaryOverview,
+  getEmployeeYtdStatement,
+  getEmployeeLeaves,
+  uploadEmployeeFile,
+  listEmployeeDocuments,
+  addEmployeeDocument,
+  updateEmployeeDocument,
+  deleteEmployeeDocument,
+  listEmployeeAssets,
+  addEmployeeAsset,
+  updateEmployeeAsset,
+  deleteEmployeeAsset,
+  getEmployeeLiveLocation,
+  getEmployeeAuditLogs,
 };

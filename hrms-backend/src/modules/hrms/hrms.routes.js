@@ -14,6 +14,8 @@ const employeeRoutes = require('../employee/employee.routes');
 const attendanceRoutes = require('../attendance/attendance.routes');
 const leaveRoutes = require('../leave/leave.routes');
 const payrollRoutes = require('../payroll/payroll.routes');
+const salaryRoutes = require('../salary/salary.routes');
+const geolocationRoutes = require('../geolocation/geolocation.routes');
 
 const router = express.Router();
 
@@ -43,6 +45,8 @@ router.get(
 
 // Auth-service directory proxy (users & departments)
 router.use('/directory', directoryRoutes);
+// Geolocation-service proxy (places & reverse geocode)
+router.use('/geolocation', geolocationRoutes);
 
 // Workspace management & workspace-scoped HRMS modules
 router.use('/workspaces', workspaceRoutes);
@@ -50,5 +54,6 @@ router.use('/workspaces/:workspaceId/employees', resolveWorkspaceContext, employ
 router.use('/workspaces/:workspaceId/attendance', resolveWorkspaceContext, attendanceRoutes);
 router.use('/workspaces/:workspaceId/leaves', resolveWorkspaceContext, leaveRoutes);
 router.use('/workspaces/:workspaceId/payroll', resolveWorkspaceContext, payrollRoutes);
+router.use('/workspaces/:workspaceId/salary', resolveWorkspaceContext, salaryRoutes);
 
 module.exports = router;

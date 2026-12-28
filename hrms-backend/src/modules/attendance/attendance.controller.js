@@ -22,6 +22,11 @@ exports.createShift = asyncHandler(async (req, res) => {
   res.status(201).json({ success: true, data });
 });
 
+exports.updateShift = asyncHandler(async (req, res) => {
+  const data = await attendanceService.updateShift(req.workspaceId, req.params.shiftId, req.body);
+  res.json({ success: true, data });
+});
+
 exports.deleteShift = asyncHandler(async (req, res) => {
   await attendanceService.deleteShift(req.workspaceId, req.params.shiftId);
   res.json({ success: true, message: 'Shift deleted' });
@@ -34,6 +39,16 @@ exports.listHolidays = asyncHandler(async (req, res) => {
 
 exports.createHoliday = asyncHandler(async (req, res) => {
   const data = await attendanceService.createHoliday(req.workspaceId, req.body);
+  res.status(201).json({ success: true, data });
+});
+
+exports.updateHoliday = asyncHandler(async (req, res) => {
+  const data = await attendanceService.updateHoliday(req.workspaceId, req.params.holidayId, req.body);
+  res.json({ success: true, data });
+});
+
+exports.bulkCreateHolidays = asyncHandler(async (req, res) => {
+  const data = await attendanceService.bulkCreateHolidays(req.workspaceId, req.body);
   res.status(201).json({ success: true, data });
 });
 
@@ -67,6 +82,16 @@ exports.copyRosterWeek = asyncHandler(async (req, res) => {
   res.json({ success: true, data });
 });
 
+exports.assignTemplateToEmployees = asyncHandler(async (req, res) => {
+  const attendanceSettingsService = require('./attendanceSettings.service');
+  const data = await attendanceSettingsService.assignTemplateToEmployees(
+    req.workspaceId,
+    req.params.templateId,
+    req.body?.employeeIds
+  );
+  res.json({ success: true, data });
+});
+
 exports.getDailyAttendance = asyncHandler(async (req, res) => {
   const data = await attendanceService.getDailyAttendance(req.workspaceId, req.query.date, {
     department: req.query.department,
@@ -81,6 +106,11 @@ exports.markAttendance = asyncHandler(async (req, res) => {
 
 exports.bulkMarkAttendance = asyncHandler(async (req, res) => {
   const data = await attendanceService.bulkMarkAttendance(req.workspaceId, req.body, req.user);
+  res.json({ success: true, data });
+});
+
+exports.bulkUploadAttendance = asyncHandler(async (req, res) => {
+  const data = await attendanceService.bulkUploadAttendance(req.workspaceId, req.body, req.user);
   res.json({ success: true, data });
 });
 
@@ -137,4 +167,21 @@ exports.exportDailyCsv = asyncHandler(async (req, res) => {
   res.setHeader('Content-Type', 'text/csv');
   res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
   res.send(csv);
+});
+
+exports.testEmailAutomation = asyncHandler(async (req, res) => {
+  const emailAutomationService = require('./emailAutomation.service');
+  const data = await emailAutomationService.sendTestEmail(req.workspaceId, req.body);
+  res.json({ success: true, data });
+});
+
+exports.getEmailAutomationLogs = asyncHandler(async (req, res) => {
+  const emailAutomationService = require('./emailAutomation.service');
+  const data = await emailAutomationService.getEmailLogs(req.workspaceId, {
+    page: req.query.page,
+    limit: req.query.limit,
+    ruleKey: req.query.ruleKey,
+    status: req.query.status,
+  });
+  res.json({ success: true, data });
 });
