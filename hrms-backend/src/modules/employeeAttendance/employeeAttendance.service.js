@@ -10,6 +10,7 @@ const LeaveType = require('../../models/LeaveType.model');
 const LeaveRequest = require('../../models/LeaveRequest.model');
 const RegularisationRequest = require('../../models/RegularisationRequest.model');
 const EmployeeLocationLog = require('../../models/EmployeeLocationLog.model');
+const { isWeeklyOffDate } = require('../../utils/weeklyOff');
 const { ApiError } = require('../../utils/ApiError');
 const { triggerRuleEmail } = require('../attendance/emailAutomation.service');
 const { evaluateAttendanceRules } = require('../attendance/attendanceRuleEngine');
@@ -134,12 +135,13 @@ async function resolveEmployeeContext(user, workspaceId) {
 }
 
 async function resolveTodaySchedule(workspace, employee, date) {
-  const [roster, holiday, defaultShift] = await Promise.all([
+  const [roster, holiday, defaultShift, settings] = await Promise.all([
     Roster.findOne({ workspaceId: workspace._id, employeeId: employee._id, date })
       .populate('shiftId')
       .lean(),
     Holiday.findOne({ workspaceId: workspace._id, date }).lean(),
     Shift.findOne({ workspaceId: workspace._id, isDefault: true }).lean(),
+    AttendanceSettings.findOne({ workspaceId: workspace._id }).lean(),
   ]);
 
   const effectiveShift = roster?.shiftId || employee.shiftId || defaultShift || null;
@@ -148,7 +150,7 @@ async function resolveTodaySchedule(workspace, employee, date) {
     dayType = 'holiday';
   } else if (roster?.dayType) {
     dayType = roster.dayType;
-  } else if (effectiveShift?.weeklyOffDays?.includes(new Date(`${date}T00:00:00Z`).getUTCDay())) {
+  } else if (isWeeklyOffDate(date, { employee, settings, shift: effectiveShift })) {
     dayType = 'week_off';
   }
 
@@ -828,7 +830,7 @@ async function getMyRoster(user, { workspaceId, startDate, endDate, clientTimezo
     cur.setUTCDate(cur.getUTCDate() + 1);
   }
 
-  const [rosters, holidays, defaultShift] = await Promise.all([
+  const [rosters, holidays, defaultShift, settings, approvedLeaves] = await Promise.all([
     Roster.find({
       workspaceId: workspace._id,
       employeeId: employee._id,
@@ -841,20 +843,42 @@ async function getMyRoster(user, { workspaceId, startDate, endDate, clientTimezo
       date: { $gte: start, $lte: end },
     }).lean(),
     Shift.findOne({ workspaceId: workspace._id, isDefault: true }).lean(),
+    AttendanceSettings.findOne({ workspaceId: workspace._id }).lean(),
+    LeaveRequest.find({
+      workspaceId: workspace._id,
+      employeeId: employee._id,
+      status: 'approved',
+      startDate: { $lte: end },
+      endDate: { $gte: start },
+    })
+      .populate('leaveTypeId', 'name code')
+      .lean(),
   ]);
 
   const rosterMap = new Map(rosters.map((r) => [r.date, r]));
   const holidayMap = new Map(holidays.map((h) => [h.date, h]));
+  const leaveMap = new Map();
+  for (const lr of approvedLeaves) {
+    const c = new Date(`${lr.startDate}T00:00:00Z`);
+    const e = new Date(`${lr.endDate}T00:00:00Z`);
+    while (c <= e) {
+      const iso = c.toISOString().slice(0, 10);
+      if (iso >= start && iso <= end) leaveMap.set(iso, lr);
+      c.setUTCDate(c.getUTCDate() + 1);
+    }
+  }
   const fallbackShift = empShift || defaultShift || null;
 
   const days = dates.map((d) => {
     const r = rosterMap.get(d);
     const h = holidayMap.get(d) || null;
+    const lv = leaveMap.get(d) || null;
     const shift = r?.shiftId || fallbackShift;
     let dayType = 'working';
-    if (h) dayType = 'holiday';
+    if (lv) dayType = 'on_leave';
+    else if (h) dayType = 'holiday';
     else if (r?.dayType) dayType = r.dayType;
-    else if (shift?.weeklyOffDays?.includes(new Date(`${d}T00:00:00Z`).getUTCDay())) {
+    else if (isWeeklyOffDate(d, { employee, settings, shift })) {
       dayType = 'week_off';
     }
     return {
@@ -862,6 +886,12 @@ async function getMyRoster(user, { workspaceId, startDate, endDate, clientTimezo
       dayType,
       shift,
       holiday: h,
+      leave: lv
+        ? {
+            name: lv.leaveTypeId?.name || 'Approved Leave',
+            code: lv.leaveTypeId?.code || '',
+          }
+        : null,
       notes: r?.notes || '',
     };
   });

@@ -342,15 +342,19 @@ export type AttendanceStatus =
   | "holiday"
   | "weekend";
 
-export type RosterDayType = "working" | "week_off" | "holiday";
+export type RosterDayType = "working" | "week_off" | "holiday" | "on_leave";
 
 export type RosterEntry = {
-  _id: string;
-  workspaceId: string;
-  employeeId: string;
+  _id?: string;
+  workspaceId?: string;
+  employeeId?: string;
   date: string;
-  shiftId: Shift | string | null;
+  shiftId?: Shift | string | null;
   dayType: RosterDayType;
+  holidayName?: string;
+  leaveName?: string;
+  leaveCode?: string;
+  autoSource?: "leave" | "holiday" | "weekly_policy" | "roster" | "default";
   notes?: string;
 };
 

@@ -4,7 +4,9 @@ const Shift = require('../../models/Shift.model');
 const Holiday = require('../../models/Holiday.model');
 const Roster = require('../../models/Roster.model');
 const RegularisationRequest = require('../../models/RegularisationRequest.model');
+const LeaveRequest = require('../../models/LeaveRequest.model');
 const { getOrCreateSettings } = require('./attendanceSettings.service');
+const { isWeeklyOffDate } = require('../../utils/weeklyOff');
 const { triggerRuleEmail } = require('./emailAutomation.service');
 const { evaluateAttendanceRules } = require('./attendanceRuleEngine');
 const { ApiError } = require('../../utils/ApiError');
@@ -308,16 +310,42 @@ async function getRosterGrid(workspaceId, { startDate, endDate, department } = {
     empFilter.department = new RegExp(`^${String(department).trim()}$`, 'i');
   }
 
-  const [employees, rosterEntries, holidays] = await Promise.all([
-    Employee.find(empFilter)
-      .populate('shiftId', 'name startTime endTime')
-      .sort({ employeeCode: 1 })
-      .lean(),
-    Roster.find({ workspaceId, date: { $gte: startDate, $lte: endDate } })
-      .populate('shiftId', 'name startTime endTime')
-      .lean(),
-    Holiday.find({ workspaceId, date: { $gte: startDate, $lte: endDate } }).lean(),
-  ]);
+  const [employees, rosterEntries, holidays, settings, approvedLeaves, defaultShift] =
+    await Promise.all([
+      Employee.find(empFilter)
+        .populate('shiftId', 'name startTime endTime weeklyOffDays')
+        .sort({ employeeCode: 1 })
+        .lean(),
+      Roster.find({ workspaceId, date: { $gte: startDate, $lte: endDate } })
+        .populate('shiftId', 'name startTime endTime weeklyOffDays')
+        .lean(),
+      Holiday.find({ workspaceId, date: { $gte: startDate, $lte: endDate } }).lean(),
+      getOrCreateSettings(workspaceId),
+      LeaveRequest.find({
+        workspaceId,
+        status: 'approved',
+        startDate: { $lte: endDate },
+        endDate: { $gte: startDate },
+      })
+        .populate('leaveTypeId', 'name code')
+        .lean(),
+      Shift.findOne({ workspaceId, isDefault: true }).lean(),
+    ]);
+
+  const holidayMap = new Map(holidays.map((h) => [h.date, h]));
+
+  const leaveMapByEmp = new Map();
+  for (const lr of approvedLeaves) {
+    const empKey = String(lr.employeeId);
+    if (!leaveMapByEmp.has(empKey)) leaveMapByEmp.set(empKey, new Map());
+    const empLeaves = leaveMapByEmp.get(empKey);
+    const lDates = enumerateDates(lr.startDate, lr.endDate, 62);
+    for (const ld of lDates) {
+      if (ld >= startDate && ld <= endDate) {
+        empLeaves.set(ld, lr);
+      }
+    }
+  }
 
   const rosterByEmp = new Map();
   for (const entry of rosterEntries) {
@@ -326,10 +354,60 @@ async function getRosterGrid(workspaceId, { startDate, endDate, department } = {
     rosterByEmp.get(key)[entry.date] = entry;
   }
 
-  const rows = employees.map((emp) => ({
-    employee: emp,
-    days: rosterByEmp.get(String(emp._id)) || {},
-  }));
+  const rows = employees.map((emp) => {
+    const empKey = String(emp._id);
+    const explicitDays = rosterByEmp.get(empKey) || {};
+    const empLeaves = leaveMapByEmp.get(empKey);
+    const fallbackShift = emp.shiftId || defaultShift || null;
+
+    const days = {};
+    for (const d of dates) {
+      const explicit = explicitDays[d];
+      const hol = holidayMap.get(d);
+      const leave = empLeaves?.get(d);
+      const effectiveShift = explicit?.shiftId || fallbackShift;
+
+      if (leave) {
+        days[d] = {
+          ...(explicit || {}),
+          date: d,
+          dayType: 'on_leave',
+          leaveName: leave.leaveTypeId?.name || 'Approved Leave',
+          leaveCode: leave.leaveTypeId?.code || '',
+          autoSource: 'leave',
+        };
+      } else if (hol) {
+        days[d] = {
+          ...(explicit || {}),
+          date: d,
+          dayType: 'holiday',
+          holidayName: hol.name,
+          autoSource: 'holiday',
+        };
+      } else if (explicit) {
+        days[d] = { ...explicit, autoSource: 'roster' };
+      } else if (isWeeklyOffDate(d, { employee: emp, settings, shift: effectiveShift })) {
+        days[d] = {
+          date: d,
+          dayType: 'week_off',
+          shiftId: null,
+          autoSource: 'weekly_policy',
+        };
+      } else {
+        days[d] = {
+          date: d,
+          dayType: 'working',
+          shiftId: fallbackShift,
+          autoSource: 'default',
+        };
+      }
+    }
+
+    return {
+      employee: emp,
+      days,
+    };
+  });
 
   return { startDate, endDate, dates, holidays, rows };
 }

@@ -128,9 +128,10 @@ export type TodayAttendanceStatus = {
 
 export type EmployeeRosterDay = {
   date: string;
-  dayType: "working" | "week_off" | "holiday";
+  dayType: "working" | "week_off" | "holiday" | "on_leave";
   shift: TodayAttendanceStatus["shift"];
   holiday: { _id: string; name: string; type: string } | null;
+  leave?: { name: string; code: string } | null;
   notes?: string;
 };
 

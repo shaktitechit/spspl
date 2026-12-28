@@ -1290,6 +1290,20 @@ export default function ShiftsRostersPage() {
                           {rosterDates.map((d) => {
                             const cell = days[d];
                             const dayType: RosterDayType = cell?.dayType || "working";
+
+                            if (dayType === "on_leave") {
+                              return (
+                                <td key={d} className="px-1.5 py-2 text-center">
+                                  <div
+                                    title={cell?.leaveName || "Approved Leave"}
+                                    className="w-full min-w-[96px] rounded-lg border border-blue-500/30 bg-blue-500/15 px-2 py-1 text-[10px] font-bold text-blue-500"
+                                  >
+                                    {cell?.leaveCode ? `Leave (${cell.leaveCode})` : "On Leave"}
+                                  </div>
+                                </td>
+                              );
+                            }
+
                             const currentShiftId =
                               typeof cell?.shiftId === "object" && cell.shiftId
                                 ? cell.shiftId._id
@@ -1307,6 +1321,13 @@ export default function ShiftsRostersPage() {
                               <td key={d} className="px-1.5 py-2 text-center">
                                 <select
                                   value={selectVal}
+                                  title={
+                                    dayType === "holiday"
+                                      ? cell?.holidayName || "Holiday"
+                                      : cell?.autoSource === "weekly_policy"
+                                      ? "Weekly Holiday Policy"
+                                      : ""
+                                  }
                                   onChange={async (e) => {
                                     if (!workspaceId) return;
                                     const v = e.target.value;
@@ -1341,7 +1362,9 @@ export default function ShiftsRostersPage() {
                                     </option>
                                   ))}
                                   <option value="__WEEK_OFF__">Week Off</option>
-                                  <option value="__HOLIDAY__">Holiday</option>
+                                  <option value="__HOLIDAY__">
+                                    {cell?.holidayName ? `Holiday (${cell.holidayName})` : "Holiday"}
+                                  </option>
                                 </select>
                               </td>
                             );

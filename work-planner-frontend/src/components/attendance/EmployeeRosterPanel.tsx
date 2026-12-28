@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CalendarDays, ChevronLeft, ChevronRight } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, RefreshCw } from "lucide-react";
 import { useGetMyRosterQuery } from "@/store/api/attendanceApiSlice";
 
 function addDaysIso(iso: string, delta: number) {
@@ -22,7 +22,10 @@ export function EmployeeRosterPanel({ workspaceId }: { workspaceId: string }) {
   const [startDate, setStartDate] = useState(currentMondayIso);
   const endDate = addDaysIso(startDate, 6);
 
-  const { data, isLoading } = useGetMyRosterQuery({ workspaceId, startDate, endDate });
+  const { data, isLoading, isFetching, refetch } = useGetMyRosterQuery(
+    { workspaceId, startDate, endDate },
+    { pollingInterval: 15000, refetchOnFocus: true, refetchOnReconnect: true }
+  );
   const days = data?.data.days ?? [];
 
   return (
@@ -32,24 +35,35 @@ export function EmployeeRosterPanel({ workspaceId }: { workspaceId: string }) {
           <CalendarDays className="h-4 w-4 text-primary" />
           <h3 className="text-sm font-bold text-foreground">My Weekly Roster</h3>
         </div>
-        <div className="inline-flex items-center gap-1 rounded-xl border border-border bg-background px-2 py-1 text-xs font-semibold">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            onClick={() => setStartDate((s) => addDaysIso(s, -7))}
-            className="rounded-lg p-1 text-muted hover:bg-surface-muted cursor-pointer"
+            onClick={() => refetch()}
+            disabled={isFetching}
+            className="inline-flex items-center gap-1 rounded-xl border border-border bg-background px-2.5 py-1.5 text-xs font-semibold text-muted hover:text-foreground cursor-pointer"
           >
-            <ChevronLeft className="h-4 w-4" />
+            <RefreshCw className={`h-3 w-3 ${isFetching ? "animate-spin" : ""}`} />
+            <span>Refresh</span>
           </button>
-          <span className="px-2">
-            {startDate} – {endDate}
-          </span>
-          <button
-            type="button"
-            onClick={() => setStartDate((s) => addDaysIso(s, 7))}
-            className="rounded-lg p-1 text-muted hover:bg-surface-muted cursor-pointer"
-          >
-            <ChevronRight className="h-4 w-4" />
-          </button>
+          <div className="inline-flex items-center gap-1 rounded-xl border border-border bg-background px-2 py-1 text-xs font-semibold">
+            <button
+              type="button"
+              onClick={() => setStartDate((s) => addDaysIso(s, -7))}
+              className="rounded-lg p-1 text-muted hover:bg-surface-muted cursor-pointer"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <span className="px-2">
+              {startDate} – {endDate}
+            </span>
+            <button
+              type="button"
+              onClick={() => setStartDate((s) => addDaysIso(s, 7))}
+              className="rounded-lg p-1 text-muted hover:bg-surface-muted cursor-pointer"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -61,7 +75,9 @@ export function EmployeeRosterPanel({ workspaceId }: { workspaceId: string }) {
             <div
               key={d.date}
               className={`rounded-xl border p-3 text-xs space-y-1.5 ${
-                d.dayType === "holiday"
+                d.dayType === "on_leave"
+                  ? "border-blue-500/30 bg-blue-500/10"
+                  : d.dayType === "holiday"
                   ? "border-amber-500/30 bg-amber-500/10"
                   : d.dayType === "week_off"
                   ? "border-border bg-surface-muted/50"
@@ -73,7 +89,16 @@ export function EmployeeRosterPanel({ workspaceId }: { workspaceId: string }) {
               </div>
               <div className="text-[11px] text-muted">{d.date}</div>
               <div className="pt-1 font-semibold">
-                {d.dayType === "holiday" ? (
+                {d.dayType === "on_leave" ? (
+                  <span className="text-blue-500">
+                    On Leave
+                    {d.leave?.name && (
+                      <span className="block text-[10px] font-normal text-muted">
+                        {d.leave.name}
+                      </span>
+                    )}
+                  </span>
+                ) : d.dayType === "holiday" ? (
                   <span className="text-amber-500">{d.holiday?.name || "Holiday"}</span>
                 ) : d.dayType === "week_off" ? (
                   <span className="text-muted">Week Off</span>
