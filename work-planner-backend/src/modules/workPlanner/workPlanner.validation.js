@@ -228,17 +228,8 @@ function assertExpenseCreate(body) {
     throw new ApiError(400, 'amount must be a non-negative number');
   }
   const category = String(body.category || '').trim();
-  if (!EXPENSE_CATEGORIES.includes(category)) {
-    throw new ApiError(400, `category must be one of: ${EXPENSE_CATEGORIES.join(', ')}`);
-  }
-  if (category === 'Travel') {
-    const sub = String(body.sub_category || '').trim();
-    if (!TRAVEL_SUB_CATEGORIES.includes(sub)) {
-      throw new ApiError(
-        400,
-        `sub_category must be one of: ${TRAVEL_SUB_CATEGORIES.join(', ')} when category is Travel`,
-      );
-    }
+  if (!category) {
+    throw new ApiError(400, 'category is required');
   }
   const mode = String(body.payment_mode || '').trim();
   if (!EXPENSE_PAYMENT_MODES.includes(mode)) {
@@ -251,12 +242,6 @@ function assertExpenseCreate(body) {
     if (isNaN(Date.parse(body.bill_date))) {
       throw new ApiError(400, 'Invalid bill_date format');
     }
-  }
-  const hasAttachments =
-    Boolean(body.receipt_attachment) ||
-    (Array.isArray(body.attachments) && body.attachments.length > 0);
-  if (amount > 200 && !hasAttachments) {
-    throw new ApiError(400, 'Document upload is required for expenses greater than ₹200');
   }
   if (body.receipt_attachment) {
     assertObjectId(body.receipt_attachment, 'receipt_attachment');
@@ -271,20 +256,6 @@ function assertExpenseCreate(body) {
   }
   if (body.end_reading_image) {
     assertObjectId(body.end_reading_image, 'end_reading_image');
-  }
-  const subCat = String(body.sub_category || '').trim();
-  if (category === 'Travel' && (subCat === 'Private Bike' || subCat === 'Private Car')) {
-    const start = Number(body.start_reading);
-    const closing = Number(body.closing_reading);
-    if (!Number.isFinite(start) || start < 0) {
-      throw new ApiError(400, `start_reading is required for ${subCat} expenses`);
-    }
-    if (!Number.isFinite(closing) || closing < 0) {
-      throw new ApiError(400, `closing_reading is required for ${subCat} expenses`);
-    }
-    if (closing < start) {
-      throw new ApiError(400, 'closing_reading must be greater than or equal to start_reading');
-    }
   }
 }
 
@@ -303,26 +274,8 @@ function assertExpenseUpdate(body) {
   }
   if (body.category !== undefined) {
     const category = String(body.category || '').trim();
-    if (!EXPENSE_CATEGORIES.includes(category)) {
-      throw new ApiError(400, `category must be one of: ${EXPENSE_CATEGORIES.join(', ')}`);
-    }
-    if (category === 'Travel') {
-      const sub = String(body.sub_category || '').trim();
-      if (!TRAVEL_SUB_CATEGORIES.includes(sub)) {
-        throw new ApiError(
-          400,
-          `sub_category must be one of: ${TRAVEL_SUB_CATEGORIES.join(', ')} when category is Travel`,
-        );
-      }
-    }
-  }
-  if (body.sub_category !== undefined && body.sub_category !== null && body.sub_category !== '') {
-    const sub = String(body.sub_category).trim();
-    if (!TRAVEL_SUB_CATEGORIES.includes(sub)) {
-      throw new ApiError(
-        400,
-        `sub_category must be one of: ${TRAVEL_SUB_CATEGORIES.join(', ')}`,
-      );
+    if (!category) {
+      throw new ApiError(400, 'category cannot be empty');
     }
   }
   if (body.payment_mode !== undefined) {

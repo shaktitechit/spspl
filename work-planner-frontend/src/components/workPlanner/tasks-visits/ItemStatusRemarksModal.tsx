@@ -22,8 +22,9 @@ import { DayEndRichEditor } from "../day-end/DayEndRichEditor";
 import { formatDateTime, formatLocalityCity, getVisitLocationDisplay, stripHtml } from "../shared/workPlanUtils";
 import { readSessionFromStorage, isWpElevated, roleLabel } from "@/utils/authStorage";
 import { resolvePublicAssetUrl, withFileAccessToken } from "@/lib/env";
+import { getPlaceDetails, reverseGeocodeCoords, searchPlaces } from "@/lib/geolocationApi";
 import type { AuthorityRemarkItem, WorkPlanVisitRecord } from "@/types/workPlanner";
-import { useUploadWorkPlanAttachmentMutation } from "@/store/api/workPlannerApiSlice";
+import { useGetUserSettingsQuery, useUploadWorkPlanAttachmentMutation } from "@/store/api/workPlannerApiSlice";
 import { toast } from "sonner";
 
 export type WorkflowStatus =
@@ -81,6 +82,7 @@ export interface ItemStatusRemarksModalProps {
     lat?: number;
     lng?: number;
     address?: string;
+    locationSource?: "gps" | "manual_override";
   }) => Promise<void> | void;
 }
 
@@ -138,6 +140,15 @@ export function ItemStatusRemarksModal({
   const [geoLng, setGeoLng] = useState<number | null>(null);
   const [geoAddressStr, setGeoAddressStr] = useState<string>("");
   const [geoTimeStr, setGeoTimeStr] = useState<string>("");
+  const [placeQuery, setPlaceQuery] = useState("");
+  const [placeResults, setPlaceResults] = useState<
+    Array<{ place_id: string; description: string; main_text: string; secondary_text: string }>
+  >([]);
+
+  const { data: userSettingsData } = useGetUserSettingsQuery(currentUserId, {
+    skip: !open || !currentUserId || isSeniorViewing,
+  });
+  const effectivePolicies: Record<string, any> = (userSettingsData as any)?.effectivePolicies || {};
   const [uploadAttachmentMut, { isLoading: isUploadingSelfie }] = useUploadWorkPlanAttachmentMutation();
   const [visitAnswers, setVisitAnswers] = useState<Record<keyof CompleteVisitAnswers, boolean | null>>({
     meeting_with_doctor: null,
@@ -271,6 +282,28 @@ export function ItemStatusRemarksModal({
             }
           : undefined;
 
+      // My Scope Geolocation & Selfie Policy Enforcement
+      const isCheckInAction = isVisit && selectedStatus === "checked_in";
+      const isCheckOutAction = isVisit && (selectedStatus === "checked_out" || selectedStatus === "completed");
+      if (!isSeniorViewing && isVisit) {
+        if (isCheckInAction && effectivePolicies.visitCheckInGeolocationRequired && (geoLat === null || geoLng === null)) {
+          toast.error("Live GPS geolocation is required by your policy for Field Visit Check-In.");
+          return;
+        }
+        if (isCheckOutAction && effectivePolicies.visitCheckOutGeolocationRequired && (geoLat === null || geoLng === null)) {
+          toast.error("Live GPS geolocation is required by your policy for Field Visit Check-Out.");
+          return;
+        }
+        if (isCheckInAction && effectivePolicies.visitCheckInSelfieRequired && !selfieFile && !visitRecord?.check_in_selfie_url) {
+          toast.error("Live selfie is required by your policy for Field Visit Check-In.");
+          return;
+        }
+        if (isCheckOutAction && effectivePolicies.visitCheckOutSelfieRequired && !selfieFile && !visitRecord?.check_out_selfie_url) {
+          toast.error("Live selfie is required by your policy for Field Visit Check-Out.");
+          return;
+        }
+      }
+
       let uploadedSelfieUrl: string | undefined = undefined;
       if (selfieFile) {
         try {
@@ -288,9 +321,10 @@ export function ItemStatusRemarksModal({
         remarks: remarks.trim() || (elevatedRole ? `Status updated by ${currentRoleName}` : ""),
         visitAnswers: finalAnswers,
         selfieUrl: uploadedSelfieUrl,
-        lat: geoLat || undefined,
-        lng: geoLng || undefined,
-        address: geoAddressStr || undefined,
+        lat: geoLat ?? undefined,
+        lng: geoLng ?? undefined,
+        address: geoAddressStr.trim() || undefined,
+        locationSource: isSeniorViewing ? "manual_override" : "gps",
       });
     } catch (err: any) {
       toast.error(err?.message || "Failed to update status & remarks");
@@ -695,9 +729,145 @@ export function ItemStatusRemarksModal({
                     );
                   }
 
-                  // Junior View: Allow Selfie Capture/Upload + Preview
+                  // Senior / Admin Scope: Manual Location Search + Picture Upload
+                  if (isSeniorViewing) {
+                    return (
+                      <div className="space-y-3">
+                        <div className="space-y-2 rounded-xl border border-border bg-card p-3">
+                          <label className="text-[11px] font-bold text-foreground flex items-center gap-1.5">
+                            <MapPin className="h-3.5 w-3.5 text-primary" />
+                            Manual Check-In / Check-Out Location (Admin / Senior)
+                          </label>
+                          <div className="flex gap-2">
+                            <input
+                              type="text"
+                              value={placeQuery}
+                              onChange={(e) => setPlaceQuery(e.target.value)}
+                              placeholder="Search Google Places or enter address..."
+                              className="flex-1 rounded-lg border border-border bg-surface-muted px-3 py-1.5 text-xs text-foreground outline-none focus:border-primary"
+                            />
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const list = await searchPlaces(placeQuery);
+                                setPlaceResults(list);
+                              }}
+                              className="rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground hover:opacity-90 cursor-pointer"
+                            >
+                              Search
+                            </button>
+                          </div>
+                          {placeResults.length > 0 && (
+                            <div className="max-h-36 overflow-y-auto divide-y divide-border rounded-lg border border-border bg-surface-muted">
+                              {placeResults.map((p) => (
+                                <button
+                                  key={p.place_id}
+                                  type="button"
+                                  onClick={async () => {
+                                    const details = await getPlaceDetails(p.place_id);
+                                    if (details) {
+                                      setGeoLat(details.lat);
+                                      setGeoLng(details.lng);
+                                      setGeoAddressStr(details.formatted_address);
+                                      setPlaceQuery(details.formatted_address);
+                                      setPlaceResults([]);
+                                    }
+                                  }}
+                                  className="w-full text-left px-3 py-2 text-xs hover:bg-card transition cursor-pointer"
+                                >
+                                  <div className="font-semibold text-foreground">{p.main_text}</div>
+                                  <div className="text-[10px] text-muted">{p.secondary_text}</div>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          <input
+                            type="text"
+                            value={geoAddressStr}
+                            onChange={(e) => setGeoAddressStr(e.target.value)}
+                            placeholder="Selected or manual address..."
+                            className="w-full rounded-lg border border-border bg-surface-muted px-3 py-1.5 text-xs text-foreground outline-none focus:border-primary"
+                          />
+                        </div>
+
+                        {selfiePreview ? (
+                          <div className="flex flex-col items-center gap-2">
+                            <img src={selfiePreview} alt="Uploaded proof" className="w-44 h-36 rounded-xl object-cover border border-primary" />
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setSelfieFile(null);
+                                setSelfiePreview(null);
+                              }}
+                              className="text-[11px] font-semibold text-rose-500 hover:underline cursor-pointer"
+                            >
+                              Remove Photo
+                            </button>
+                          </div>
+                        ) : (
+                          <label className="flex flex-col items-center justify-center p-4 border-2 border-dashed border-border hover:border-primary rounded-xl cursor-pointer bg-card hover:bg-surface-muted transition gap-1.5 text-center">
+                            <Camera className="h-6 w-6 text-primary" />
+                            <span className="text-xs font-bold text-foreground">Upload Check-In / Check-Out Picture</span>
+                            <span className="text-[10px] text-muted">Pick image from device (Manual Admin / Senior upload)</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(e) => {
+                                const file = e.target.files?.[0];
+                                if (!file) return;
+                                setSelfieFile(file);
+                                setSelfiePreview(URL.createObjectURL(file));
+                              }}
+                            />
+                          </label>
+                        )}
+                      </div>
+                    );
+                  }
+
+                  // My Scope: Live Selfie + GPS Capture via geolocation-service
                   return (
                     <div className="space-y-3">
+                      {(selectedStatus === "checked_in" || selectedStatus === "completed" || selectedStatus === "checked_out") && (
+                        <div className="flex items-center justify-between rounded-xl border border-border bg-card px-3 py-2 text-xs">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <MapPin className="h-4 w-4 text-sky-500 shrink-0" />
+                            <span className="truncate text-foreground font-medium">
+                              {geoAddressStr
+                                ? geoAddressStr
+                                : geoLat !== null && geoLng !== null
+                                  ? `Lat: ${geoLat.toFixed(4)}, Lng: ${geoLng.toFixed(4)}`
+                                  : "GPS location not captured yet"}
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              if (!navigator.geolocation) {
+                                toast.error("Geolocation not supported by this browser");
+                                return;
+                              }
+                              navigator.geolocation.getCurrentPosition(
+                                (pos) => {
+                                  const lat = pos.coords.latitude;
+                                  const lng = pos.coords.longitude;
+                                  setGeoLat(lat);
+                                  setGeoLng(lng);
+                                  void reverseGeocodeCoords(lat, lng).then((geo) => {
+                                    if (geo?.formatted_address) setGeoAddressStr(geo.formatted_address);
+                                  });
+                                },
+                                () => toast.error("Unable to capture GPS location"),
+                                { enableHighAccuracy: true, timeout: 8000 }
+                              );
+                            }}
+                            className="shrink-0 rounded-lg bg-sky-500/10 px-2.5 py-1 text-[11px] font-bold text-sky-600 hover:bg-sky-500/20 cursor-pointer"
+                          >
+                            Capture GPS
+                          </button>
+                        </div>
+                      )}
                       {selfiePreview ? (
                         <div className="flex flex-col items-center gap-2">
                           <div className="relative group w-48 h-44 rounded-xl overflow-hidden border border-primary shadow-sm bg-black">
@@ -740,14 +910,11 @@ export function ItemStatusRemarksModal({
                                     const lng = pos.coords.longitude;
                                     setGeoLat(lat);
                                     setGeoLng(lng);
-                                    fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}`)
-                                      .then((res) => res.json())
-                                      .then((data) => {
-                                        if (data?.display_name) {
-                                          setGeoAddressStr(data.display_name);
-                                        }
-                                      })
-                                      .catch(() => {});
+                                    void reverseGeocodeCoords(lat, lng).then((geo) => {
+                                      if (geo?.formatted_address) {
+                                        setGeoAddressStr(geo.formatted_address);
+                                      }
+                                    });
                                   },
                                   (err) => console.log("Geo error", err),
                                   { enableHighAccuracy: true, timeout: 5000 }

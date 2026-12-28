@@ -93,7 +93,7 @@ function findHrmsPortalEntry(
     ? uAny.portal_access
     : [];
 
-  return (
+  const entry =
     (portals.find((p: unknown) => {
       if (!p || typeof p !== "object") return false;
       const pObj = p as Record<string, unknown>;
@@ -106,8 +106,17 @@ function findHrmsPortalEntry(
             (portalField as Record<string, unknown>).portal_code
           : portalField);
       return normalizeRole(code) === HRMS_PORTAL_CODE;
-    }) as Record<string, unknown> | undefined) || null
-  );
+    }) as Record<string, unknown> | undefined) || null;
+  if (!entry) return null;
+  const rawDevices = entry.allowed_devices;
+  if (
+    Array.isArray(rawDevices) &&
+    rawDevices.length > 0 &&
+    !rawDevices.some((d: unknown) => String(d || "").trim().toLowerCase() === "web")
+  ) {
+    return null;
+  }
+  return entry;
 }
 
 /** Check 1: User has `hrms` portal access. */

@@ -201,6 +201,10 @@ export default function ProfilePage() {
                   const accessRoles = Array.isArray(p.access_roles)
                     ? p.access_roles
                     : [];
+                  const allowedDevices =
+                    Array.isArray(p.allowed_devices) && p.allowed_devices.length > 0
+                      ? p.allowed_devices
+                      : ["web", "mobile_app"];
                   return (
                     <div
                       key={`${code}-${idx}`}
@@ -226,6 +230,16 @@ export default function ProfilePage() {
                           ))}
                         </div>
                       ) : null}
+                      <div className="flex flex-wrap gap-1 pt-1 border-t border-border/40">
+                        {allowedDevices.map((dev) => (
+                          <span
+                            key={dev}
+                            className="rounded-md border border-border bg-card text-muted text-[10px] font-semibold px-2 py-0.5"
+                          >
+                            {dev === "mobile_app" ? "Mobile App" : "Web"}
+                          </span>
+                        ))}
+                      </div>
                     </div>
                   );
                 })}

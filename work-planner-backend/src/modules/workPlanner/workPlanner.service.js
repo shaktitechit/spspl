@@ -1113,11 +1113,21 @@ async function create(body, user) {
 }
 
 async function update(id, body, user) {
-  const { WorkPlan } = getModels();
+  const { WorkPlan, WorkPlanVisit } = getModels();
   const plan = await WorkPlan.findOne({ _id: id, deletedAt: null });
   if (!plan) throw new ApiError(404, 'Work plan not found');
 
   await assertCanEditStructure(plan, user);
+  if (!isAdminDept(user) && !isWpElevated(user)) {
+    const hasCheckedOut = await WorkPlanVisit.exists({
+      work_plan: id,
+      deletedAt: null,
+      status: { $in: ['checked_out', 'completed'] },
+    });
+    if (hasCheckedOut) {
+      throw new ApiError(400, 'Work plan cannot be edited after visit check-out');
+    }
+  }
 
   if (body.plan_date !== undefined) {
     await assertValidPlanDateForUser(body.plan_date, user);
@@ -1265,6 +1275,16 @@ async function remove(id, user) {
   }
   if (plan.status === 'completed' && plan.plan_type !== 'Leave' && !isAdminDept(user) && !isWpElevated(user)) {
     throw new ApiError(400, 'Completed work plans cannot be deleted');
+  }
+  if (!isAdminDept(user) && !isWpElevated(user)) {
+    const hasCheckedOut = await WorkPlanVisit.exists({
+      work_plan: id,
+      deletedAt: null,
+      status: { $in: ['checked_out', 'completed'] },
+    });
+    if (hasCheckedOut) {
+      throw new ApiError(400, 'Work plan cannot be deleted after visit check-out');
+    }
   }
 
   const now = new Date();
@@ -1943,7 +1963,10 @@ async function updateVisit(planId, visitId, body, user) {
   if (!visit) throw new ApiError(404, 'Visit not found');
 
   const admin = isAdminDept(user);
-  if (!admin && !isWpElevated(user) && !['created', 'pending', 'in_progress', 'rescheduled', 'checked_in', 'completed', 'skipped', 'cancelled'].includes(visit.status)) {
+  if (!admin && !isWpElevated(user) && ['checked_out', 'completed'].includes(visit.status)) {
+    throw new ApiError(400, 'Checked-out or completed visits cannot be edited');
+  }
+  if (!admin && !isWpElevated(user) && !['created', 'pending', 'in_progress', 'rescheduled', 'checked_in', 'skipped', 'cancelled'].includes(visit.status)) {
     throw new ApiError(400, `Cannot edit a visit in status "${visit.status}"`);
   }
 
@@ -2218,8 +2241,19 @@ async function checkIn(planId, visitId, body = {}, user) {
   const plan = await WorkPlan.findOne({ _id: planId, deletedAt: null });
   if (!plan) throw new ApiError(404, 'Work plan not found');
   await assertCanView(plan, user);
-  if (!isOwner(plan, user) && !isAdminDept(user)) {
-    throw new ApiError(403, 'Only the plan owner can check in');
+  const ownerActing = isOwner(plan, user);
+  const isManualOverride = body.location_source === 'manual_override' && !ownerActing;
+  if (!ownerActing && !isAdminDept(user) && !isWpElevated(user)) {
+    throw new ApiError(403, 'Only the plan owner or a senior manager/admin can check in');
+  }
+  if (ownerActing && !isManualOverride) {
+    const effective = await portalSettingsService.getEffectiveSettingsForUser(plan.sales_user);
+    if (effective?.visitCheckInGeolocationRequired && (lat === null || lng === null) && !address) {
+      throw new ApiError(400, 'Geolocation is required by your policy for Field Visit Check-In');
+    }
+    if (effective?.visitCheckInSelfieRequired && !selfieUrl) {
+      throw new ApiError(400, 'Live selfie is required by your policy for Field Visit Check-In');
+    }
   }
   if (!['planned', 'approved', 'draft'].includes(plan.status)) {
     throw new ApiError(400, 'Visits can only be executed on planned work plans');
@@ -2272,8 +2306,19 @@ async function checkOut(planId, visitId, body = {}, user) {
   const plan = await WorkPlan.findOne({ _id: planId, deletedAt: null });
   if (!plan) throw new ApiError(404, 'Work plan not found');
   await assertCanView(plan, user);
-  if (!isOwner(plan, user) && !isAdminDept(user)) {
-    throw new ApiError(403, 'Only the plan owner can check out');
+  const ownerActing = isOwner(plan, user);
+  const isManualOverride = body.location_source === 'manual_override' && !ownerActing;
+  if (!ownerActing && !isAdminDept(user) && !isWpElevated(user)) {
+    throw new ApiError(403, 'Only the plan owner or a senior manager/admin can check out');
+  }
+  if (ownerActing && !isManualOverride) {
+    const effective = await portalSettingsService.getEffectiveSettingsForUser(plan.sales_user);
+    if (effective?.visitCheckOutGeolocationRequired && (lat === null || lng === null) && !address) {
+      throw new ApiError(400, 'Geolocation is required by your policy for Field Visit Check-Out');
+    }
+    if (effective?.visitCheckOutSelfieRequired && !selfieUrl) {
+      throw new ApiError(400, 'Live selfie is required by your policy for Field Visit Check-Out');
+    }
   }
   if (!['planned', 'approved', 'draft'].includes(plan.status)) {
     throw new ApiError(400, 'Visits can only be executed on planned work plans');
@@ -2281,7 +2326,7 @@ async function checkOut(planId, visitId, body = {}, user) {
 
   const visit = await WorkPlanVisit.findOne({ _id: visitId, work_plan: planId, deletedAt: null });
   if (!visit) throw new ApiError(404, 'Visit not found');
-  if (visit.status !== 'checked_in') {
+  if (!['checked_in', 'checked_out'].includes(visit.status)) {
     throw new ApiError(400, 'Visit must be checked in before check out');
   }
 
@@ -2323,6 +2368,18 @@ async function completeVisit(planId, visitId, body, user) {
       meeting_with_engineer: Boolean(body?.meeting_with_engineer),
       new_product_introduced: Boolean(body?.new_product_introduced),
       order_received: Boolean(body?.order_received),
+      ...(body?.visit_question_template ? { visit_question_template: asObjectId(body.visit_question_template) || null } : {}),
+      ...(Array.isArray(body?.custom_question_answers)
+        ? {
+            custom_question_answers: body.custom_question_answers.map((a) => ({
+              question_id: String(a.question_id || ''),
+              label: String(a.label || ''),
+              input_type: String(a.input_type || 'boolean'),
+              expected_answer: a.expected_answer != null ? String(a.expected_answer) : '',
+              answer: a.answer,
+            })),
+          }
+        : {}),
       ...(selfieUrl ? { outcome_selfie_url: selfieUrl, check_out_selfie_url: selfieUrl } : {}),
       ...(lat !== null ? { check_out_lat: lat } : {}),
       ...(lng !== null ? { check_out_lng: lng } : {}),
@@ -2339,7 +2396,7 @@ async function completeVisit(planId, visitId, body, user) {
 
   const visit = await WorkPlanVisit.findOne({ _id: visitId, work_plan: planId, deletedAt: null });
   if (!visit) throw new ApiError(404, 'Visit not found');
-  if (!isAdminDept(user) && !isWpElevated(user) && !['created', 'pending', 'in_progress', 'checked_in', 'rescheduled', 'completed', 'skipped', 'cancelled'].includes(visit.status)) {
+  if (!isAdminDept(user) && !isWpElevated(user) && !['created', 'pending', 'in_progress', 'checked_in', 'checked_out', 'rescheduled', 'completed', 'skipped', 'cancelled'].includes(visit.status)) {
     throw new ApiError(400, `Cannot complete a visit in status "${visit.status}"`);
   }
 
@@ -2356,6 +2413,18 @@ async function completeVisit(planId, visitId, body, user) {
   visit.meeting_with_engineer = Boolean(body.meeting_with_engineer);
   visit.new_product_introduced = Boolean(body.new_product_introduced);
   visit.order_received = Boolean(body.order_received);
+  if (body.visit_question_template) {
+    visit.visit_question_template = asObjectId(body.visit_question_template) || null;
+  }
+  if (Array.isArray(body.custom_question_answers)) {
+    visit.custom_question_answers = body.custom_question_answers.map((a) => ({
+      question_id: String(a.question_id || ''),
+      label: String(a.label || ''),
+      input_type: String(a.input_type || 'boolean'),
+      expected_answer: a.expected_answer != null ? String(a.expected_answer) : '',
+      answer: a.answer,
+    }));
+  }
   if (selfieUrl) {
     visit.outcome_selfie_url = selfieUrl;
     visit.check_out_selfie_url = selfieUrl;
@@ -2696,25 +2765,36 @@ function applyExpenseFields(expense, body, { isCreate = false, fuelRateTwoWheele
   if (isCreate || body.expense_date !== undefined) {
     expense.expense_date = startOfDay(body.expense_date);
   }
+  if (isCreate || body.expense_type !== undefined) {
+    expense.expense_type = body.expense_type ? String(body.expense_type).trim() : undefined;
+  }
   if (isCreate || body.category !== undefined) {
     expense.category = String(body.category).trim();
   }
   if (isCreate || body.category !== undefined || body.sub_category !== undefined) {
-    if (expense.category === 'Travel') {
-      const sub = String(body.sub_category || expense.sub_category || '').trim();
-      if (!TRAVEL_SUB_CATEGORIES.includes(sub)) {
-        throw new ApiError(
-          400,
-          `sub_category must be one of: ${TRAVEL_SUB_CATEGORIES.join(', ')} when category is Travel`,
-        );
-      }
-      expense.sub_category = sub;
-    } else {
-      expense.sub_category = undefined;
-    }
+    const sub = String(body.sub_category ?? expense.sub_category ?? '').trim();
+    expense.sub_category = sub || undefined;
+  }
+  if (Array.isArray(body.custom_field_values)) {
+    expense.custom_field_values = body.custom_field_values.map((f) => ({
+      field_id: String(f.field_id || '').trim(),
+      label: String(f.label || '').trim(),
+      input_type: String(f.input_type || 'text').trim(),
+      value: f.value,
+    }));
   }
   if (isCreate || body.amount !== undefined) {
     expense.amount = Number(body.amount);
+  }
+  if (body.quantity !== undefined && body.quantity !== null && body.quantity !== '') {
+    expense.quantity = Math.max(0, Number(body.quantity) || 0);
+  } else if (body.quantity === null) {
+    expense.quantity = undefined;
+  }
+  if (body.unit_rate !== undefined && body.unit_rate !== null && body.unit_rate !== '') {
+    expense.unit_rate = Math.max(0, Number(body.unit_rate) || 0);
+  } else if (body.unit_rate === null) {
+    expense.unit_rate = undefined;
   }
   if (isCreate || body.payment_mode !== undefined) {
     expense.payment_mode = String(body.payment_mode).trim();
@@ -2763,22 +2843,38 @@ function applyExpenseFields(expense, body, { isCreate = false, fuelRateTwoWheele
   const isPrivateVehicle = isPrivateBike || isPrivateCar;
 
   if (isPrivateVehicle) {
-    if (isCreate || body.start_reading !== undefined) {
+    const vehicleRate = isPrivateCar
+      ? Number(fuelRateFourWheelerPerKm ?? 6.0)
+      : Number(fuelRateTwoWheelerPerKm ?? 3.5);
+    if (body.start_reading !== undefined && body.start_reading !== null && body.start_reading !== '') {
       expense.start_reading = Number(body.start_reading);
+    } else if (body.start_reading === null || (body.total_km !== undefined && body.start_reading === undefined)) {
+      expense.start_reading = undefined;
     }
-    if (isCreate || body.closing_reading !== undefined) {
+    if (body.closing_reading !== undefined && body.closing_reading !== null && body.closing_reading !== '') {
       expense.closing_reading = Number(body.closing_reading);
+    } else if (body.closing_reading === null || (body.total_km !== undefined && body.closing_reading === undefined)) {
+      expense.closing_reading = undefined;
     }
     const start = Number(expense.start_reading);
     const closing = Number(expense.closing_reading);
-    if (Number.isFinite(start) && Number.isFinite(closing) && closing >= start) {
+    if (
+      expense.start_reading != null &&
+      expense.closing_reading != null &&
+      Number.isFinite(start) &&
+      Number.isFinite(closing) &&
+      closing >= start
+    ) {
       expense.total_km = Math.round((closing - start) * 100) / 100;
-      const vehicleRate = isPrivateCar
-        ? Number(fuelRateFourWheelerPerKm ?? 6.0)
-        : Number(fuelRateTwoWheelerPerKm ?? 3.5);
       expense.rate_per_km = vehicleRate;
-      // Auto-calculate amount at configured rupees per km (2W / 4W)
       expense.amount = Math.round(expense.total_km * vehicleRate * 100) / 100;
+    } else if (body.total_km !== undefined && body.total_km !== null && body.total_km !== '') {
+      const kmVal = Number(body.total_km);
+      if (Number.isFinite(kmVal) && kmVal >= 0) {
+        expense.total_km = Math.round(kmVal * 100) / 100;
+        expense.rate_per_km = vehicleRate;
+        expense.amount = Math.round(expense.total_km * vehicleRate * 100) / 100;
+      }
     }
     if (body.start_reading_image !== undefined) {
       expense.start_reading_image =
@@ -2806,19 +2902,37 @@ function applyExpenseFields(expense, body, { isCreate = false, fuelRateTwoWheele
   }
 }
 
-function assertPrivateBikeExpense(expense) {
+function assertPrivateBikeExpense(expense, matchedRule = null) {
   if (
     expense.category !== 'Travel' ||
     (expense.sub_category !== 'Private Bike' && expense.sub_category !== 'Private Car')
   ) {
     return;
   }
+  const mode = String(matchedRule?.mileage_input_type || 'meter_reading');
+  const hasReadings =
+    expense.start_reading != null &&
+    expense.closing_reading != null &&
+    Number.isFinite(Number(expense.start_reading)) &&
+    Number.isFinite(Number(expense.closing_reading));
+  const hasDirectKm =
+    expense.total_km != null &&
+    Number.isFinite(Number(expense.total_km)) &&
+    Number(expense.total_km) >= 0;
+
+  if (mode === 'direct_km' || (mode === 'both' && !hasReadings && hasDirectKm)) {
+    if (!hasDirectKm) {
+      throw new ApiError(400, `total_km is required for ${expense.sub_category} expenses`);
+    }
+    return;
+  }
+
   const start = Number(expense.start_reading);
   const closing = Number(expense.closing_reading);
-  if (!Number.isFinite(start) || start < 0) {
+  if (expense.start_reading == null || !Number.isFinite(start) || start < 0) {
     throw new ApiError(400, `start_reading is required for ${expense.sub_category} expenses`);
   }
-  if (!Number.isFinite(closing) || closing < 0) {
+  if (expense.closing_reading == null || !Number.isFinite(closing) || closing < 0) {
     throw new ApiError(400, `closing_reading is required for ${expense.sub_category} expenses`);
   }
   if (closing < start) {
@@ -3095,7 +3209,9 @@ async function addExpense(planId, body, user) {
   if (!plan) throw new ApiError(404, 'Work plan not found');
   await assertCanManageExpense(plan, user);
 
-  const settings = await portalSettingsService.getEffectiveSettingsForUser(plan.sales_user || userId(user));
+  const baseSettings = await portalSettingsService.getEffectiveSettingsForUser(plan.sales_user || userId(user));
+  const { template: expTpl } = await getEffectiveExpenseTemplateForUser(plan.sales_user || userId(user));
+  const settings = mergeExpenseTemplateLimitsIntoPolicies(baseSettings, expTpl);
 
   // 4. Expense submission allowed back days window
   const windowDays = Math.max(1, Number(settings.expenseSubmissionWindowDays ?? 3));
@@ -3140,7 +3256,46 @@ async function addExpense(planId, body, user) {
       `Expense amount (₹${expense.amount}) exceeds your daily spending limit of ₹${dailyLimit}.`,
     );
   }
-  assertPrivateBikeExpense(expense);
+  const matchedRule = await assertExpenseTemplatePolicy(expense, plan.sales_user || userId(user), user);
+  if (
+    matchedRule &&
+    matchedRule.input_type === 'mileage' &&
+    !(expense.category === 'Travel' && (expense.sub_category === 'Private Bike' || expense.sub_category === 'Private Car'))
+  ) {
+    const rate = Number(matchedRule.rate_per_km || settings.fuelRateTwoWheelerPerKm || 3.5);
+    const start = Number(expense.start_reading);
+    const closing = Number(expense.closing_reading);
+    if (
+      expense.start_reading != null &&
+      expense.closing_reading != null &&
+      Number.isFinite(start) &&
+      Number.isFinite(closing) &&
+      closing >= start
+    ) {
+      expense.total_km = Math.round((closing - start) * 100) / 100;
+      expense.rate_per_km = rate;
+      expense.amount = Math.round(expense.total_km * rate * 100) / 100;
+    } else if (expense.total_km != null && Number.isFinite(Number(expense.total_km)) && Number(expense.total_km) >= 0) {
+      expense.rate_per_km = rate;
+      expense.amount = Math.round(Number(expense.total_km) * rate * 100) / 100;
+    }
+  }
+  if (
+    matchedRule &&
+    ['per_day', 'quantity'].includes(String(matchedRule.input_type || '')) &&
+    matchedRule.auto_calculate !== false
+  ) {
+    const qty = Number(expense.quantity);
+    const rate =
+      !isWpElevated(user) && Number(matchedRule.unit_rate) > 0
+        ? Number(matchedRule.unit_rate)
+        : Number(expense.unit_rate ?? matchedRule.unit_rate ?? 0);
+    if (Number.isFinite(qty) && qty >= 0 && Number.isFinite(rate) && rate > 0) {
+      expense.unit_rate = rate;
+      expense.amount = Math.round(qty * rate * 100) / 100;
+    }
+  }
+  assertPrivateBikeExpense(expense, matchedRule);
   assertSalesExpenseReceipt(expense, user, settings.receiptRequiredThresholdAmount);
   await expense.save();
 
@@ -3166,7 +3321,9 @@ async function updateExpense(planId, expenseId, body, user) {
   if (!expense) throw new ApiError(404, 'Expense not found');
   await assertCanEditExpense(expense, plan, user);
 
-  const settings = await portalSettingsService.getEffectiveSettingsForUser(plan.sales_user || userId(user));
+  const baseSettings = await portalSettingsService.getEffectiveSettingsForUser(plan.sales_user || userId(user));
+  const { template: expTpl } = await getEffectiveExpenseTemplateForUser(plan.sales_user || userId(user));
+  const settings = mergeExpenseTemplateLimitsIntoPolicies(baseSettings, expTpl);
 
   if (body.work_plan_visit !== undefined) {
     expense.work_plan_visit = await resolveExpenseVisit(
@@ -3194,7 +3351,46 @@ async function updateExpense(planId, expenseId, body, user) {
       `Expense amount (₹${expense.amount}) exceeds your daily spending limit of ₹${dailyLimit}.`,
     );
   }
-  assertPrivateBikeExpense(expense);
+  const matchedRule = await assertExpenseTemplatePolicy(expense, plan.sales_user || userId(user), user);
+  if (
+    matchedRule &&
+    matchedRule.input_type === 'mileage' &&
+    !(expense.category === 'Travel' && (expense.sub_category === 'Private Bike' || expense.sub_category === 'Private Car'))
+  ) {
+    const rate = Number(matchedRule.rate_per_km || settings.fuelRateTwoWheelerPerKm || 3.5);
+    const start = Number(expense.start_reading);
+    const closing = Number(expense.closing_reading);
+    if (
+      expense.start_reading != null &&
+      expense.closing_reading != null &&
+      Number.isFinite(start) &&
+      Number.isFinite(closing) &&
+      closing >= start
+    ) {
+      expense.total_km = Math.round((closing - start) * 100) / 100;
+      expense.rate_per_km = rate;
+      expense.amount = Math.round(expense.total_km * rate * 100) / 100;
+    } else if (expense.total_km != null && Number.isFinite(Number(expense.total_km)) && Number(expense.total_km) >= 0) {
+      expense.rate_per_km = rate;
+      expense.amount = Math.round(Number(expense.total_km) * rate * 100) / 100;
+    }
+  }
+  if (
+    matchedRule &&
+    ['per_day', 'quantity'].includes(String(matchedRule.input_type || '')) &&
+    matchedRule.auto_calculate !== false
+  ) {
+    const qty = Number(expense.quantity);
+    const rate =
+      !isWpElevated(user) && Number(matchedRule.unit_rate) > 0
+        ? Number(matchedRule.unit_rate)
+        : Number(expense.unit_rate ?? matchedRule.unit_rate ?? 0);
+    if (Number.isFinite(qty) && qty >= 0 && Number.isFinite(rate) && rate > 0) {
+      expense.unit_rate = rate;
+      expense.amount = Math.round(qty * rate * 100) / 100;
+    }
+  }
+  assertPrivateBikeExpense(expense, matchedRule);
   assertSalesExpenseReceipt(expense, user, settings.receiptRequiredThresholdAmount);
   expense.updated_by = userId(user);
   await expense.save();
@@ -3928,6 +4124,9 @@ async function updateWork(planId, workId, body, user) {
 
   const work = await WorkPlanWork.findOne({ _id: workId, work_plan: planId, deletedAt: null });
   if (!work) throw new ApiError(404, 'Work task not found');
+  if (String(work.status || '').toLowerCase() === 'completed') {
+    throw new ApiError(400, 'Completed tasks cannot be edited');
+  }
 
   if (body.title !== undefined) work.title = body.title.trim();
   if (body.description !== undefined) work.description = body.description?.trim() || undefined;
@@ -4012,6 +4211,9 @@ async function removeWork(planId, workId, user) {
 
   const work = await WorkPlanWork.findOne({ _id: workId, work_plan: planId, deletedAt: null });
   if (!work) throw new ApiError(404, 'Work task not found');
+  if (String(work.status || '').toLowerCase() === 'completed') {
+    throw new ApiError(400, 'Completed tasks cannot be deleted');
+  }
 
   const admin = isAdminDept(user);
   const elevated = isWpElevated(user);
@@ -4077,6 +4279,9 @@ async function rollbackWork(planId, workId, user) {
 
   const work = await WorkPlanWork.findOne({ _id: workId, work_plan: planId, deletedAt: null });
   if (!work) throw new ApiError(404, 'Work task not found');
+  if (String(work.status || '').toLowerCase() === 'completed') {
+    throw new ApiError(400, 'Completed tasks cannot be deleted');
+  }
 
   const admin = isAdminDept(user);
   const elevated = isWpElevated(user);
@@ -4089,6 +4294,9 @@ async function rollbackWork(planId, workId, user) {
 
   if (!work.is_from_previous_plan && !work.previous_work_plan) {
     throw new ApiError(400, 'This task was not rolled over from a previous plan and cannot be rolled back');
+  }
+  if (!['created', 'pending', 'in_progress'].includes(String(work.status || '').toLowerCase())) {
+    throw new ApiError(400, 'Only created, pending, or in-progress tasks from a previous work plan can be rolled back');
   }
 
   let prevPlanId = work.previous_work_plan;
@@ -4145,8 +4353,351 @@ async function rollbackWork(planId, workId, user) {
   return getWithVisits(planId);
 }
 
+const DEFAULT_VISIT_QUESTIONS = [
+  { _id: 'meeting_with_doctor', label: 'Meeting with doctor?', input_type: 'boolean', options: [], expected_answer: 'Yes', required: true, order: 0 },
+  { _id: 'meeting_with_purchase', label: 'Meeting with purchase?', input_type: 'boolean', options: [], expected_answer: 'Yes', required: true, order: 1 },
+  { _id: 'meeting_with_finance', label: 'Meeting with finance?', input_type: 'boolean', options: [], expected_answer: 'Yes', required: true, order: 2 },
+  { _id: 'meeting_with_engineer', label: 'Meeting with engineer/technician?', input_type: 'boolean', options: [], expected_answer: 'Yes', required: true, order: 3 },
+  { _id: 'new_product_introduced', label: 'New product introduced?', input_type: 'boolean', options: [], expected_answer: 'Yes', required: true, order: 4 },
+  { _id: 'order_received', label: 'Order received?', input_type: 'boolean', options: [], expected_answer: 'Yes', required: true, order: 5 },
+];
+
+function sanitizeTemplateQuestions(raw = []) {
+  if (!Array.isArray(raw)) return [];
+  return raw
+    .filter((q) => q && String(q.label || '').trim())
+    .map((q, idx) => ({
+      ...(q._id && mongoose.Types.ObjectId.isValid(q._id) ? { _id: q._id } : {}),
+      label: String(q.label).trim(),
+      input_type: ['boolean', 'text', 'number', 'select', 'date'].includes(q.input_type)
+        ? q.input_type
+        : 'boolean',
+      options: Array.isArray(q.options)
+        ? q.options.map((o) => String(o).trim()).filter(Boolean)
+        : [],
+      expected_answer: q.expected_answer != null ? String(q.expected_answer).trim() : '',
+      required: q.required !== false,
+      order: q.order != null ? Number(q.order) : idx,
+    }));
+}
+
+async function listVisitQuestionTemplates() {
+  const { VisitQuestionTemplate } = getModels();
+  return VisitQuestionTemplate.find({ is_active: { $ne: false } })
+    .sort({ is_default: -1, updatedAt: -1 })
+    .lean();
+}
+
+async function createVisitQuestionTemplate(payload = {}, currentUser) {
+  const { VisitQuestionTemplate } = getModels();
+  const name = String(payload.name || '').trim();
+  if (!name) throw new ApiError(400, 'Template name is required');
+  const questions = sanitizeTemplateQuestions(payload.questions);
+  if (questions.length === 0) throw new ApiError(400, 'At least one question is required');
+
+  if (payload.is_default) {
+    await VisitQuestionTemplate.updateMany({ is_default: true }, { $set: { is_default: false } });
+  }
+  const doc = await VisitQuestionTemplate.create({
+    name,
+    description: String(payload.description || '').trim(),
+    is_default: Boolean(payload.is_default),
+    questions,
+    created_by: userId(currentUser),
+    updated_by: userId(currentUser),
+  });
+  return doc.toObject();
+}
+
+async function updateVisitQuestionTemplate(templateId, payload = {}, currentUser) {
+  const { VisitQuestionTemplate } = getModels();
+  const tid = asObjectId(templateId);
+  if (!tid) throw new ApiError(400, 'Invalid template ID');
+  const doc = await VisitQuestionTemplate.findById(tid);
+  if (!doc || doc.is_active === false) throw new ApiError(404, 'Visit question template not found');
+
+  if (payload.name !== undefined) {
+    const name = String(payload.name).trim();
+    if (!name) throw new ApiError(400, 'Template name cannot be empty');
+    doc.name = name;
+  }
+  if (payload.description !== undefined) doc.description = String(payload.description || '').trim();
+  if (Array.isArray(payload.questions)) {
+    const questions = sanitizeTemplateQuestions(payload.questions);
+    if (questions.length === 0) throw new ApiError(400, 'At least one question is required');
+    doc.questions = questions;
+  }
+  if (payload.is_default !== undefined) {
+    if (payload.is_default) {
+      await VisitQuestionTemplate.updateMany({ _id: { $ne: tid }, is_default: true }, { $set: { is_default: false } });
+    }
+    doc.is_default = Boolean(payload.is_default);
+  }
+  doc.updated_by = userId(currentUser);
+  await doc.save();
+  return doc.toObject();
+}
+
+async function deleteVisitQuestionTemplate(templateId, currentUser) {
+  const { VisitQuestionTemplate, UserWorkPlannerSettings } = getModels();
+  const tid = asObjectId(templateId);
+  if (!tid) throw new ApiError(400, 'Invalid template ID');
+  await VisitQuestionTemplate.findByIdAndUpdate(tid, {
+    $set: { is_active: false, is_default: false, updated_by: userId(currentUser) },
+  });
+  await UserWorkPlannerSettings.updateMany(
+    { visit_question_template: tid },
+    { $set: { visit_question_template: null } }
+  );
+  return { deleted: true, _id: String(tid) };
+}
+
+const VALID_EXPENSE_INPUT_TYPES = new Set(['amount', 'mileage', 'per_day', 'quantity']);
+const VALID_EXPENSE_CUSTOM_FIELD_TYPES = new Set(['text', 'number', 'boolean', 'select', 'date']);
+const VALID_EXPENSE_PAYMENT_MODES = new Set(['', 'Cash', 'UPI', 'Card', 'Bank Transfer', 'Company Card']);
+
+function sanitizeExpenseTemplateRules(rules = []) {
+  if (!Array.isArray(rules)) return [];
+  return rules
+    .filter((r) => r && String(r.label || '').trim())
+    .map((r, idx) => {
+      const cat = String(r.category || '').trim() || 'Travel';
+      const subCats = Array.isArray(r.sub_categories)
+        ? r.sub_categories.map((s) => String(s || '').trim()).filter(Boolean)
+        : String(r.sub_category || '')
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean);
+      const customFields = Array.isArray(r.custom_fields)
+        ? r.custom_fields
+            .filter((f) => f && String(f.label || '').trim())
+            .map((f) => ({
+              label: String(f.label).trim(),
+              input_type: VALID_EXPENSE_CUSTOM_FIELD_TYPES.has(String(f.input_type))
+                ? String(f.input_type)
+                : 'text',
+              options: Array.isArray(f.options)
+                ? f.options.map((o) => String(o || '').trim()).filter(Boolean)
+                : [],
+              example: String(f.example || '').trim(),
+              required: Boolean(f.required),
+            }))
+        : [];
+      return {
+        label: String(r.label).trim(),
+        expense_type: String(r.expense_type || 'Reimbursement').trim() || 'Reimbursement',
+        category: cat,
+        sub_category: String(r.sub_category || subCats[0] || '').trim(),
+        sub_categories: subCats,
+        input_type: VALID_EXPENSE_INPUT_TYPES.has(String(r.input_type))
+          ? String(r.input_type)
+          : 'amount',
+        mileage_input_type: ['meter_reading', 'direct_km', 'both'].includes(String(r.mileage_input_type))
+          ? String(r.mileage_input_type)
+          : 'meter_reading',
+        example: String(r.example || '').trim(),
+        custom_fields: customFields,
+        max_amount: Math.max(0, Number(r.max_amount) || 0),
+        rate_per_km: Math.max(0, Number(r.rate_per_km) || 0),
+        unit_rate: Math.max(0, Number(r.unit_rate) || 0),
+        auto_calculate: r.auto_calculate !== false,
+        default_payment_mode: VALID_EXPENSE_PAYMENT_MODES.has(String(r.default_payment_mode || ''))
+          ? String(r.default_payment_mode || '')
+          : '',
+        receipt_required: Boolean(r.receipt_required),
+        notes: String(r.notes || '').trim(),
+        order: Number.isFinite(Number(r.order)) ? Number(r.order) : idx,
+      };
+    });
+}
+
+async function listExpenseTemplates() {
+  const { ExpenseTemplate } = getModels();
+  return ExpenseTemplate.find({ is_active: { $ne: false } })
+    .sort({ is_default: -1, updatedAt: -1 })
+    .lean();
+}
+
+async function createExpenseTemplate(payload = {}, currentUser) {
+  const { ExpenseTemplate } = getModels();
+  const name = String(payload.name || '').trim();
+  if (!name) throw new ApiError(400, 'Template name is required');
+  const rules = sanitizeExpenseTemplateRules(payload.rules);
+  if (rules.length === 0) throw new ApiError(400, 'At least one expense rule is required');
+
+  if (payload.is_default) {
+    await ExpenseTemplate.updateMany({ is_default: true }, { $set: { is_default: false } });
+  }
+  const doc = await ExpenseTemplate.create({
+    name,
+    description: String(payload.description || '').trim(),
+    is_default: Boolean(payload.is_default),
+    daily_outstation_limit: payload.daily_outstation_limit !== undefined ? Math.max(0, Number(payload.daily_outstation_limit) || 0) : 600,
+    fuel_rate_two_wheeler_per_km: payload.fuel_rate_two_wheeler_per_km !== undefined ? Math.max(0, Number(payload.fuel_rate_two_wheeler_per_km) || 0) : 3.5,
+    fuel_rate_four_wheeler_per_km: payload.fuel_rate_four_wheeler_per_km !== undefined ? Math.max(0, Number(payload.fuel_rate_four_wheeler_per_km) || 0) : 6.0,
+    receipt_required_threshold_amount: payload.receipt_required_threshold_amount !== undefined ? Math.max(0, Number(payload.receipt_required_threshold_amount) || 0) : 200,
+    expense_submission_window_days: payload.expense_submission_window_days !== undefined ? Math.max(0, Number(payload.expense_submission_window_days) || 0) : 3,
+    two_level_approval_required: Boolean(payload.two_level_approval_required),
+    rules,
+    created_by: userId(currentUser),
+    updated_by: userId(currentUser),
+  });
+  return doc.toObject();
+}
+
+async function updateExpenseTemplate(templateId, payload = {}, currentUser) {
+  const { ExpenseTemplate } = getModels();
+  const tid = asObjectId(templateId);
+  if (!tid) throw new ApiError(400, 'Invalid template ID');
+  const doc = await ExpenseTemplate.findById(tid);
+  if (!doc || doc.is_active === false) throw new ApiError(404, 'Expense template not found');
+
+  if (payload.name !== undefined) {
+    const name = String(payload.name).trim();
+    if (!name) throw new ApiError(400, 'Template name cannot be empty');
+    doc.name = name;
+  }
+  if (payload.description !== undefined) doc.description = String(payload.description || '').trim();
+  if (Array.isArray(payload.rules)) {
+    const rules = sanitizeExpenseTemplateRules(payload.rules);
+    if (rules.length === 0) throw new ApiError(400, 'At least one expense rule is required');
+    doc.rules = rules;
+  }
+  if (payload.is_default !== undefined) {
+    if (payload.is_default) {
+      await ExpenseTemplate.updateMany({ _id: { $ne: tid }, is_default: true }, { $set: { is_default: false } });
+    }
+    doc.is_default = Boolean(payload.is_default);
+  }
+  if (payload.daily_outstation_limit !== undefined) doc.daily_outstation_limit = Math.max(0, Number(payload.daily_outstation_limit) || 0);
+  if (payload.fuel_rate_two_wheeler_per_km !== undefined) doc.fuel_rate_two_wheeler_per_km = Math.max(0, Number(payload.fuel_rate_two_wheeler_per_km) || 0);
+  if (payload.fuel_rate_four_wheeler_per_km !== undefined) doc.fuel_rate_four_wheeler_per_km = Math.max(0, Number(payload.fuel_rate_four_wheeler_per_km) || 0);
+  if (payload.receipt_required_threshold_amount !== undefined) doc.receipt_required_threshold_amount = Math.max(0, Number(payload.receipt_required_threshold_amount) || 0);
+  if (payload.expense_submission_window_days !== undefined) doc.expense_submission_window_days = Math.max(0, Number(payload.expense_submission_window_days) || 0);
+  if (payload.two_level_approval_required !== undefined) doc.two_level_approval_required = Boolean(payload.two_level_approval_required);
+  doc.updated_by = userId(currentUser);
+  await doc.save();
+  return doc.toObject();
+}
+
+async function deleteExpenseTemplate(templateId, currentUser) {
+  const { ExpenseTemplate, UserWorkPlannerSettings } = getModels();
+  const tid = asObjectId(templateId);
+  if (!tid) throw new ApiError(400, 'Invalid template ID');
+  await ExpenseTemplate.findByIdAndUpdate(tid, {
+    $set: { is_active: false, is_default: false, updated_by: userId(currentUser) },
+  });
+  await UserWorkPlannerSettings.updateMany(
+    { expense_template: tid },
+    { $set: { expense_template: null } }
+  );
+  return { deleted: true, _id: String(tid) };
+}
+
+function mergeExpenseTemplateLimitsIntoPolicies(basePolicies = {}, expenseTemplate = null) {
+  if (!expenseTemplate) return basePolicies;
+  return {
+    ...basePolicies,
+    ...(expenseTemplate.daily_outstation_limit !== undefined
+      ? { dailyOutstationAllowanceLimit: Number(expenseTemplate.daily_outstation_limit) }
+      : {}),
+    ...(expenseTemplate.fuel_rate_two_wheeler_per_km !== undefined
+      ? { fuelRateTwoWheelerPerKm: Number(expenseTemplate.fuel_rate_two_wheeler_per_km) }
+      : {}),
+    ...(expenseTemplate.fuel_rate_four_wheeler_per_km !== undefined
+      ? { fuelRateFourWheelerPerKm: Number(expenseTemplate.fuel_rate_four_wheeler_per_km) }
+      : {}),
+    ...(expenseTemplate.receipt_required_threshold_amount !== undefined
+      ? { receiptRequiredThresholdAmount: Number(expenseTemplate.receipt_required_threshold_amount) }
+      : {}),
+    ...(expenseTemplate.expense_submission_window_days !== undefined
+      ? { expenseSubmissionWindowDays: Number(expenseTemplate.expense_submission_window_days) }
+      : {}),
+    ...(expenseTemplate.two_level_approval_required !== undefined
+      ? { twoLevelApprovalRequired: Boolean(expenseTemplate.two_level_approval_required) }
+      : {}),
+  };
+}
+
+async function getEffectiveExpenseTemplateForUser(targetUserId) {
+  const { UserWorkPlannerSettings, ExpenseTemplate } = getModels();
+  const uid = asObjectId(targetUserId);
+  if (!uid || !ExpenseTemplate) return { template: null, rules: [] };
+  const settings = await UserWorkPlannerSettings.findOne({ user: uid })
+    .populate('expense_template')
+    .lean();
+  const tpl =
+    settings?.expense_template && settings.expense_template.is_active !== false
+      ? settings.expense_template
+      : await ExpenseTemplate.findOne({ is_default: true, is_active: { $ne: false } }).lean();
+  return {
+    template: tpl || null,
+    rules: Array.isArray(tpl?.rules) ? tpl.rules : [],
+  };
+}
+
+async function findMatchedExpenseRuleForUser(expense, targetUserId) {
+  const { rules } = await getEffectiveExpenseTemplateForUser(targetUserId);
+  if (!rules.length) return null;
+  const cat = String(expense.category || '');
+  const sub = String(expense.sub_category || '').toLowerCase();
+  return (
+    rules.find(
+      (r) =>
+        r.category === cat &&
+        sub &&
+        ((Array.isArray(r.sub_categories) &&
+          r.sub_categories.some((s) => String(s || '').toLowerCase() === sub)) ||
+          (r.sub_category && String(r.sub_category).toLowerCase() === sub))
+    ) ||
+    rules.find((r) => r.category === cat) ||
+    null
+  );
+}
+
+async function assertExpenseTemplatePolicy(expense, targetUserId, currentUser) {
+  const matched = await findMatchedExpenseRuleForUser(expense, targetUserId);
+  if (isWpElevated(currentUser) || isAdminDept(currentUser)) return matched;
+  if (!matched) return null;
+  const cat = String(expense.category || '');
+
+  if (Number(matched.max_amount) > 0 && Number(expense.amount) > Number(matched.max_amount)) {
+    throw new ApiError(
+      400,
+      `Expense amount (₹${expense.amount}) exceeds your Expense Template limit of ₹${matched.max_amount} for ${matched.label || cat}.`
+    );
+  }
+  const hasReceipt =
+    Boolean(expense.receipt_attachment) ||
+    (Array.isArray(expense.attachments) && expense.attachments.length > 0);
+  if (matched.receipt_required && !hasReceipt) {
+    throw new ApiError(
+      400,
+      `Receipt attachment is required for ${matched.label || cat} per your Expense Template.`
+    );
+  }
+  if (Array.isArray(matched.custom_fields)) {
+    const provided = Array.isArray(expense.custom_field_values) ? expense.custom_field_values : [];
+    for (const cf of matched.custom_fields) {
+      if (!cf.required) continue;
+      const found = provided.find(
+        (p) =>
+          (cf._id && String(p.field_id) === String(cf._id)) ||
+          String(p.label || '').toLowerCase() === String(cf.label || '').toLowerCase()
+      );
+      const val = found?.value;
+      const empty =
+        val === undefined || val === null || (typeof val === 'string' && !val.trim());
+      if (empty) {
+        throw new ApiError(400, `${cf.label} is required for ${matched.label || cat}`);
+      }
+    }
+  }
+  return matched;
+}
+
 async function getUserSettings(targetUserId, currentUser) {
-  const { UserWorkPlannerSettings } = getModels();
+  const { UserWorkPlannerSettings, VisitQuestionTemplate, ExpenseTemplate } = getModels();
   const uid = asObjectId(targetUserId);
   if (!uid) {
     throw new ApiError(400, 'Invalid user ID');
@@ -4159,9 +4710,33 @@ async function getUserSettings(targetUserId, currentUser) {
   let settings = await UserWorkPlannerSettings.findOne({ user: uid })
     .populate('assigned_manager', 'name email department')
     .populate('plan_type_settings.assigned_manager', 'name email department')
+    .populate('visit_question_template')
+    .populate('expense_template')
     .lean();
 
   const effectivePolicies = await portalSettingsService.getEffectiveSettingsForUser(targetUserId);
+  const assignedTemplate =
+    settings?.visit_question_template && settings.visit_question_template.is_active !== false
+      ? settings.visit_question_template
+      : await VisitQuestionTemplate.findOne({ is_default: true, is_active: { $ne: false } }).lean();
+  const effectiveVisitQuestions =
+    Array.isArray(assignedTemplate?.questions) && assignedTemplate.questions.length > 0
+      ? assignedTemplate.questions
+      : DEFAULT_VISIT_QUESTIONS;
+
+  const assignedExpenseTemplate =
+    settings?.expense_template && settings.expense_template.is_active !== false
+      ? settings.expense_template
+      : ExpenseTemplate
+        ? await ExpenseTemplate.findOne({ is_default: true, is_active: { $ne: false } }).lean()
+        : null;
+  const effectiveExpenseRules = Array.isArray(assignedExpenseTemplate?.rules)
+    ? assignedExpenseTemplate.rules
+    : [];
+  const mergedEffectivePolicies = mergeExpenseTemplateLimitsIntoPolicies(
+    effectivePolicies,
+    assignedExpenseTemplate
+  );
 
   if (!settings) {
     return {
@@ -4172,9 +4747,15 @@ async function getUserSettings(targetUserId, currentUser) {
       ccEmails: [],
       planTypeSettings: {},
       customWorkTemplates: [],
+      visitQuestionTemplateId: assignedTemplate?._id ? String(assignedTemplate._id) : '',
+      visitQuestionTemplate: assignedTemplate || null,
+      effectiveVisitQuestions,
+      expenseTemplateId: assignedExpenseTemplate?._id ? String(assignedExpenseTemplate._id) : '',
+      expenseTemplate: assignedExpenseTemplate || null,
+      effectiveExpenseRules,
       useCustomPolicies: false,
       policyOverrides: {},
-      effectivePolicies,
+      effectivePolicies: mergedEffectivePolicies,
     };
   }
 
@@ -4212,7 +4793,13 @@ async function getUserSettings(targetUserId, currentUser) {
     })),
     useCustomPolicies: Boolean(settings.use_custom_policies),
     policyOverrides: settings.policy_overrides || {},
-    effectivePolicies,
+    effectivePolicies: mergedEffectivePolicies,
+    visitQuestionTemplateId: assignedTemplate?._id ? String(assignedTemplate._id) : '',
+    visitQuestionTemplate: assignedTemplate || null,
+    effectiveVisitQuestions,
+    expenseTemplateId: assignedExpenseTemplate?._id ? String(assignedExpenseTemplate._id) : '',
+    expenseTemplate: assignedExpenseTemplate || null,
+    effectiveExpenseRules,
     updatedAt: settings.updatedAt,
   };
 }
@@ -4267,6 +4854,16 @@ async function updateUserSettings(targetUserId, payload, currentUser) {
 
   if (payload.useCustomPolicies !== undefined) {
     updateFields.use_custom_policies = Boolean(payload.useCustomPolicies);
+  }
+  if (payload.visitQuestionTemplateId !== undefined) {
+    updateFields.visit_question_template = payload.visitQuestionTemplateId
+      ? asObjectId(payload.visitQuestionTemplateId) || null
+      : null;
+  }
+  if (payload.expenseTemplateId !== undefined) {
+    updateFields.expense_template = payload.expenseTemplateId
+      ? asObjectId(payload.expenseTemplateId) || null
+      : null;
   }
   if (payload.policyOverrides && typeof payload.policyOverrides === 'object') {
     const cleanOverrides = {};
@@ -5494,6 +6091,14 @@ module.exports = {
   getDayEndDraft,
   getUserSettings,
   updateUserSettings,
+  listVisitQuestionTemplates,
+  createVisitQuestionTemplate,
+  updateVisitQuestionTemplate,
+  deleteVisitQuestionTemplate,
+  listExpenseTemplates,
+  createExpenseTemplate,
+  updateExpenseTemplate,
+  deleteExpenseTemplate,
   getEligibleManagers,
   addWorkPlanAuthorityRemark,
   addVisitAuthorityRemark,

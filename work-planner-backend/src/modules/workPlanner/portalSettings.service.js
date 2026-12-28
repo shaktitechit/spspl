@@ -69,8 +69,19 @@ async function getEffectiveSettings() {
       dailyOutstationAllowanceLimit: 600,
       expenseSubmissionWindowDays: 3,
       receiptRequiredThresholdAmount: 200,
-      twoLevelApprovalRequired: false,
-      blockExpenseWithoutApprovedPlan: false,
+      mandatoryGpsCheckIn: true,
+      geofenceToleranceMeters: 500,
+      mandatoryVisitPhoto: false,
+      minVisitDurationMinutes: 15,
+      allowOfflineVisitLogging: true,
+      attendanceGeolocationRequired: false,
+      visitCheckInGeolocationRequired: false,
+      visitCheckOutGeolocationRequired: false,
+      liveTrackingEnabled: false,
+      liveTrackingIntervalSeconds: 60,
+      attendanceSelfieRequired: false,
+      visitCheckInSelfieRequired: false,
+      visitCheckOutSelfieRequired: false,
     };
   }
 }
@@ -127,6 +138,18 @@ async function updateSettings(body, user) {
   if (body.mandatoryVisitPhoto !== undefined) settings.mandatoryVisitPhoto = Boolean(body.mandatoryVisitPhoto);
   if (body.minVisitDurationMinutes !== undefined) settings.minVisitDurationMinutes = Number(body.minVisitDurationMinutes);
   if (body.allowOfflineVisitLogging !== undefined) settings.allowOfflineVisitLogging = Boolean(body.allowOfflineVisitLogging);
+
+  // 6. Geolocation & Live Tracking Settings
+  if (body.attendanceGeolocationRequired !== undefined) settings.attendanceGeolocationRequired = Boolean(body.attendanceGeolocationRequired);
+  if (body.visitCheckInGeolocationRequired !== undefined) settings.visitCheckInGeolocationRequired = Boolean(body.visitCheckInGeolocationRequired);
+  if (body.visitCheckOutGeolocationRequired !== undefined) settings.visitCheckOutGeolocationRequired = Boolean(body.visitCheckOutGeolocationRequired);
+  if (body.liveTrackingEnabled !== undefined) settings.liveTrackingEnabled = Boolean(body.liveTrackingEnabled);
+  if (body.liveTrackingIntervalSeconds !== undefined) settings.liveTrackingIntervalSeconds = Number(body.liveTrackingIntervalSeconds);
+
+  // 7. Selfie Settings
+  if (body.attendanceSelfieRequired !== undefined) settings.attendanceSelfieRequired = Boolean(body.attendanceSelfieRequired);
+  if (body.visitCheckInSelfieRequired !== undefined) settings.visitCheckInSelfieRequired = Boolean(body.visitCheckInSelfieRequired);
+  if (body.visitCheckOutSelfieRequired !== undefined) settings.visitCheckOutSelfieRequired = Boolean(body.visitCheckOutSelfieRequired);
 
   // Metadata
   if (body.portalName !== undefined) settings.portalName = String(body.portalName).trim();
@@ -192,6 +215,14 @@ const POLICY_OVERRIDE_KEYS = [
   'mandatoryVisitPhoto',
   'minVisitDurationMinutes',
   'allowOfflineVisitLogging',
+  'attendanceGeolocationRequired',
+  'visitCheckInGeolocationRequired',
+  'visitCheckOutGeolocationRequired',
+  'liveTrackingEnabled',
+  'liveTrackingIntervalSeconds',
+  'attendanceSelfieRequired',
+  'visitCheckInSelfieRequired',
+  'visitCheckOutSelfieRequired',
 ];
 
 /**

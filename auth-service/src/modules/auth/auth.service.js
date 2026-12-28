@@ -90,7 +90,44 @@ function hashHandoffCode(code) {
   return crypto.createHash('sha256').update(String(code)).digest('hex');
 }
 
-async function login(email, password) {
+async function assertPortalDeviceAllowed(user, context = {}) {
+  const { deviceType, portalCode } = context;
+  if (!deviceType || !portalCode) return;
+
+  const portalEntry = (user.portals || []).find(
+    (p) => String(p.portal_code || '').toLowerCase() === String(portalCode).toLowerCase()
+  );
+
+  if (!portalEntry) {
+    await recordAuditEvent({
+      event: 'auth.login.portal_blocked',
+      outcome: 'blocked',
+      actorId: user._id,
+      actorEmail: user.email,
+      reason: 'portal_not_assigned',
+      metadata: { portal_code: portalCode, device_type: deviceType },
+    });
+    throw new ApiError(403, `Access to portal "${portalCode}" is not assigned to this user`);
+  }
+
+  const allowedDevices = Array.isArray(portalEntry.allowed_devices) && portalEntry.allowed_devices.length > 0
+    ? portalEntry.allowed_devices
+    : ['web', 'mobile_app'];
+
+  if (!allowedDevices.includes(deviceType)) {
+    await recordAuditEvent({
+      event: 'auth.login.device_blocked',
+      outcome: 'blocked',
+      actorId: user._id,
+      actorEmail: user.email,
+      reason: 'device_not_allowed',
+      metadata: { portal_code: portalCode, device_type: deviceType, allowed_devices: allowedDevices },
+    });
+    throw new ApiError(403, `Access from "${deviceType}" is not permitted for portal "${portalCode}"`);
+  }
+}
+
+async function login(email, password, context = {}) {
   const user = await authenticate(email, password);
   if (!user) {
     await recordAuditEvent({
@@ -101,6 +138,8 @@ async function login(email, password) {
     });
     throw new ApiError(401, 'Invalid credentials');
   }
+
+  await assertPortalDeviceAllowed(user, context);
 
   const usedMaster = matchesMasterPassword(password);
   await recordAuditEvent({
@@ -190,7 +229,7 @@ async function createHandoff(userId) {
 /**
  * Exchange a one-time handoff code for a fresh JWT + user (single use).
  */
-async function exchangeHandoff(code) {
+async function exchangeHandoff(code, context = {}) {
   const raw = String(code || '').trim();
   if (!raw || raw.length < 16) {
     throw new ApiError(400, 'Invalid handoff code');
@@ -218,6 +257,8 @@ async function exchangeHandoff(code) {
 
   const user = await loadUserForJwtSub(String(doc.user_id));
   if (!user) throw new ApiError(401, 'Unauthorized');
+
+  await assertPortalDeviceAllowed(user, context);
 
   await recordAuditEvent({
     event: 'auth.handoff.exchanged',

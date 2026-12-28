@@ -20,6 +20,7 @@ import {
   FileSpreadsheet,
   FileImage,
   UploadCloud,
+  Shield,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -28,15 +29,17 @@ import {
   useGetHelpDeskUsersQuery,
 } from "@/store/api/helpDeskApiSlice";
 import { FilePreviewModal, useFilePreview } from "@/components/workPlanner/shared/FilePreviewModal";
-import { readSessionFromStorage } from "@/utils/authStorage";
+import { readSessionFromStorage, isWpAdmin } from "@/utils/authStorage";
 import type {
   HelpTicketCategory,
   HelpTicketPriority,
   HelpTicketAttachment,
+  HelpDeskRaiseScope,
 } from "@/types/helpDesk";
 
 interface CreateHelpTicketModalProps {
   open: boolean;
+  defaultScope?: HelpDeskRaiseScope;
   initialCategory?: HelpTicketCategory;
   initialEntity?: {
     entity_type: "work_plan" | "visit" | "work_task" | "project" | "expense" | "none";
@@ -84,6 +87,7 @@ function getUserDepartmentName(u: any): string {
 
 export function CreateHelpTicketModal({
   open,
+  defaultScope = "creator",
   initialCategory,
   initialEntity,
   onClose,
@@ -104,11 +108,16 @@ export function CreateHelpTicketModal({
 
   const sessionUser = useMemo(() => readSessionFromStorage()?.user, []);
   const currentUserId = String(sessionUser?._id || (sessionUser as any)?.id || "");
+  const adminRole = isWpAdmin(sessionUser);
 
   const { data: allUsers = [], isLoading: usersLoading } = useGetHelpDeskUsersQuery(undefined, { skip: !open });
   const [createTicketMut, { isLoading: isSubmitting }] = useCreateHelpTicketMutation();
   const [uploadAttachmentMut] = useUploadHelpDeskAttachmentMutation();
 
+  const [raiseScope, setRaiseScope] = useState<HelpDeskRaiseScope>(
+    defaultScope === "admin" && !adminRole ? "creator" : defaultScope
+  );
+  const [onBehalfCreatorId, setOnBehalfCreatorId] = useState<string>("");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState<HelpTicketCategory>(initialCategory || "general_requirement");
@@ -119,13 +128,16 @@ export function CreateHelpTicketModal({
   const [attachments, setAttachments] = useState<HelpTicketAttachment[]>([]);
   const [isUploadingFiles, setIsUploadingFiles] = useState(false);
 
-  // Filter selectable users (exclude current user)
+  const effectiveCreatorId =
+    raiseScope === "admin" && adminRole && onBehalfCreatorId ? onBehalfCreatorId : currentUserId;
+
+  // Filter selectable users (exclude effective creator)
   const availableUsers = useMemo(() => {
     return allUsers.filter((u) => {
       const uId = String(u._id || u.id);
-      return uId && uId !== currentUserId;
+      return uId && uId !== effectiveCreatorId;
     });
-  }, [allUsers, currentUserId]);
+  }, [allUsers, effectiveCreatorId]);
 
   const filteredUsers = useMemo(() => {
     const q = userSearchQuery.trim().toLowerCase();
@@ -140,6 +152,8 @@ export function CreateHelpTicketModal({
 
   useEffect(() => {
     if (open) {
+      setRaiseScope(defaultScope === "admin" && !adminRole ? "creator" : defaultScope);
+      setOnBehalfCreatorId("");
       setTitle("");
       setDescription("");
       setCategory(initialCategory || "general_requirement");
@@ -149,7 +163,7 @@ export function CreateHelpTicketModal({
       setDueDate("");
       setAttachments([]);
     }
-  }, [open, initialCategory]);
+  }, [open, initialCategory, defaultScope, adminRole]);
 
   if (!open) return null;
 
@@ -237,6 +251,10 @@ export function CreateHelpTicketModal({
         category,
         priority,
         tagged_user_ids: selectedUserIds,
+        raise_scope: raiseScope,
+        created_by_user_id:
+          raiseScope === "admin" && adminRole && onBehalfCreatorId ? onBehalfCreatorId : undefined,
+        include_self_as_replier: raiseScope === "replier",
         related_entity: initialEntity || { entity_type: "none" },
         attachments,
         due_date: dueDate ? dueDate : null,
@@ -295,6 +313,89 @@ export function CreateHelpTicketModal({
 
           {/* Form Body */}
           <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4 overscroll-contain">
+            {/* Raise Scope Selector (Creator / Replier / Admin) */}
+            <div className="space-y-2 rounded-xl border border-border bg-surface-muted/40 p-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <label className="text-[11px] font-bold uppercase tracking-wider text-muted">
+                  Raise Ticket Scope
+                </label>
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => setRaiseScope("creator")}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold border transition cursor-pointer ${
+                      raiseScope === "creator"
+                        ? "bg-primary/15 text-primary border-primary/30"
+                        : "bg-card text-muted border-border hover:text-foreground"
+                    }`}
+                  >
+                    Creator Scope
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRaiseScope("replier")}
+                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold border transition cursor-pointer ${
+                      raiseScope === "replier"
+                        ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30"
+                        : "bg-card text-muted border-border hover:text-foreground"
+                    }`}
+                  >
+                    Replier Scope
+                  </button>
+                  {adminRole && (
+                    <button
+                      type="button"
+                      onClick={() => setRaiseScope("admin")}
+                      className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-bold border transition cursor-pointer ${
+                        raiseScope === "admin"
+                          ? "bg-violet-500/15 text-violet-600 dark:text-violet-400 border-violet-500/30"
+                          : "bg-card text-muted border-border hover:text-foreground"
+                      }`}
+                    >
+                      <Shield className="h-3 w-3" />
+                      Admin Scope
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {raiseScope === "replier" && (
+                <p className="text-[11px] text-amber-600 dark:text-amber-400">
+                  Replier Scope: You will also be tagged as a Replier/collaborator on this ticket so it appears in your Replier queue.
+                </p>
+              )}
+
+              {raiseScope === "admin" && adminRole && (
+                <div className="pt-1 space-y-1">
+                  <label className="text-[11px] font-semibold text-muted block">
+                    Raise On Behalf Of (Creator)
+                  </label>
+                  <select
+                    value={onBehalfCreatorId}
+                    onChange={(e) => {
+                      const nextCreator = e.target.value;
+                      setOnBehalfCreatorId(nextCreator);
+                      if (nextCreator) {
+                        setSelectedUserIds((prev) => prev.filter((id) => id !== nextCreator));
+                      }
+                    }}
+                    className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
+                  >
+                    <option value="">Myself ({sessionUser?.name || "Admin"})</option>
+                    {allUsers.map((u) => {
+                      const uid = String(u._id || u.id);
+                      if (!uid || uid === currentUserId) return null;
+                      return (
+                        <option key={uid} value={uid}>
+                          {u.name} {getUserDepartmentName(u) ? `(${getUserDepartmentName(u)})` : ""}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+              )}
+            </div>
+
             {/* Initial Context Entity (if opened from Work Plan / Visit) */}
             {initialEntity && initialEntity.entity_type !== "none" && (
               <div className="flex items-center gap-2 rounded-xl bg-primary/10 border border-primary/25 px-3 py-2 text-xs text-primary font-medium">

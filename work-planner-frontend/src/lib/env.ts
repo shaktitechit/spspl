@@ -4,6 +4,9 @@ export const AUTH_SERVICE_URL =
 export const WORK_PLANNER_SERVICE_URL =
   process.env.NEXT_PUBLIC_WORK_PLANNER_SERVICE_URL || "";
 
+export const GEOLOCATION_SERVICE_URL =
+  process.env.NEXT_PUBLIC_GEOLOCATION_SERVICE_URL || "http://localhost:7024";
+
 export const PRODUCT_SERVICE_URL =
   process.env.NEXT_PUBLIC_PRODUCT_SERVICE_URL || "";
 

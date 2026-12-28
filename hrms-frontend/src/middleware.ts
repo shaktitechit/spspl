@@ -60,6 +60,15 @@ function checkHrmsAdminClaim(
     return { ok: false, errorCode: "no_portal" };
   }
 
+  const rawDevices = hrmsPortal.allowed_devices;
+  if (
+    Array.isArray(rawDevices) &&
+    rawDevices.length > 0 &&
+    !rawDevices.some((d) => String(d || "").trim().toLowerCase() === "web")
+  ) {
+    return { ok: false, errorCode: "no_portal" };
+  }
+
   const roles = Array.isArray(hrmsPortal.access_roles)
     ? hrmsPortal.access_roles
     : hrmsPortal.access_role
@@ -89,7 +98,7 @@ async function exchangeHandoff(code: string): Promise<IssuedSession | null> {
     const res = await fetch(`${authServiceBase()}/api/auth/handoff/exchange`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code }),
+      body: JSON.stringify({ code, portal_code: "hrms", device_type: "web" }),
     });
     if (!res.ok) return null;
     const data = (await res.json()) as {

@@ -17,7 +17,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import { fetchProjects } from '@/lib/projectApi';
-import { readSessionFromStorage } from '@/utils/authStorage';
+import { isWpAdmin, isWpElevated, readSessionFromStorage } from '@/utils/authStorage';
 import { CreateProjectModal } from '@/components/project/CreateProjectModal';
 import type { Project, ProjectStatus } from '@/types/project';
 
@@ -39,6 +39,7 @@ export default function ProjectsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<string>('all');
+  const [scope, setScope] = useState<'organization' | 'team' | 'my'>('my');
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<any>(null);
@@ -48,14 +49,25 @@ export default function ProjectsPage() {
     if (session?.token) {
       setToken(session.token);
       setUser(session.user);
+      if (isWpAdmin(session.user)) {
+        setScope('organization');
+      } else if (isWpElevated(session.user)) {
+        setScope('team');
+      } else {
+        setScope('my');
+      }
     }
   }, []);
+
+  const adminRole = isWpAdmin(user);
+  const elevatedRole = adminRole || isWpElevated(user);
 
   const loadProjects = useCallback(async () => {
     if (!token) return;
     try {
       setIsLoading(true);
       const res = await fetchProjects(token, {
+        scope,
         status: selectedStatus === 'all' ? undefined : selectedStatus,
         search: searchQuery.trim() || undefined,
       });
@@ -65,7 +77,7 @@ export default function ProjectsPage() {
     } finally {
       setIsLoading(false);
     }
-  }, [token, selectedStatus, searchQuery]);
+  }, [token, scope, selectedStatus, searchQuery]);
 
   useEffect(() => {
     if (token) {
@@ -155,6 +167,46 @@ export default function ProjectsPage() {
       </div>
 
       {/* Search & Filters */}
+      <div className="flex flex-wrap items-center gap-2">
+        {adminRole && (
+          <button
+            type="button"
+            onClick={() => setScope('organization')}
+            className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+              scope === 'organization'
+                ? 'bg-primary text-white shadow-xs'
+                : 'bg-card text-muted border border-border hover:bg-surface-muted hover:text-foreground'
+            }`}
+          >
+            Organization Scope
+          </button>
+        )}
+        {elevatedRole && (
+          <button
+            type="button"
+            onClick={() => setScope('team')}
+            className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+              scope === 'team'
+                ? 'bg-primary text-white shadow-xs'
+                : 'bg-card text-muted border border-border hover:bg-surface-muted hover:text-foreground'
+            }`}
+          >
+            Team Scope
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => setScope('my')}
+          className={`rounded-xl px-3.5 py-1.5 text-xs font-bold transition ${
+            scope === 'my'
+              ? 'bg-primary text-white shadow-xs'
+              : 'bg-card text-muted border border-border hover:bg-surface-muted hover:text-foreground'
+          }`}
+        >
+          My Scope
+        </button>
+      </div>
+
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
         {/* Status Filter Pills */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">

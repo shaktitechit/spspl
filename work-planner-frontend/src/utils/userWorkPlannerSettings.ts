@@ -15,6 +15,74 @@ export type PlanTypeSetting = {
   ccEmails: string[];
 };
 
+export type VisitQuestionInputType = "boolean" | "text" | "number" | "select" | "date";
+
+export interface VisitQuestionItem {
+  _id?: string;
+  label: string;
+  input_type: VisitQuestionInputType;
+  options?: string[];
+  expected_answer?: string;
+  required: boolean;
+  order?: number;
+}
+
+export interface VisitQuestionTemplate {
+  _id: string;
+  name: string;
+  description?: string;
+  is_default?: boolean;
+  questions: VisitQuestionItem[];
+}
+
+export type ExpenseRuleInputType = "amount" | "mileage" | "per_day" | "quantity";
+export type ExpenseMileageInputType = "meter_reading" | "direct_km" | "both";
+export type ExpenseCustomFieldInputType = "text" | "number" | "boolean" | "select" | "date";
+
+export interface ExpenseTemplateCustomField {
+  _id?: string;
+  label: string;
+  input_type: ExpenseCustomFieldInputType;
+  options?: string[];
+  example?: string;
+  required: boolean;
+}
+
+export interface ExpenseTemplateRule {
+  _id?: string;
+  label: string;
+  expense_type?: string;
+  category: string;
+  sub_category?: string;
+  sub_categories?: string[];
+  input_type?: ExpenseRuleInputType;
+  mileage_input_type?: ExpenseMileageInputType;
+  example?: string;
+  custom_fields?: ExpenseTemplateCustomField[];
+  max_amount?: number;
+  rate_per_km?: number;
+  unit_rate?: number;
+  auto_calculate?: boolean;
+  default_payment_mode?: "" | "Cash" | "UPI" | "Card" | "Bank Transfer" | "Company Card";
+  receipt_required?: boolean;
+  notes?: string;
+  order?: number;
+}
+
+export interface ExpenseTemplate {
+  _id: string;
+  name: string;
+  description?: string;
+  is_default?: boolean;
+  daily_outstation_limit?: number;
+  fuel_rate_two_wheeler_per_km?: number;
+  fuel_rate_four_wheeler_per_km?: number;
+  receipt_required_threshold_amount?: number;
+  expense_submission_window_days?: number;
+  two_level_approval_required?: boolean;
+  rules: ExpenseTemplateRule[];
+}
+
 export type UserPolicyOverrides = {
   planSubmissionCutoffTime?: string | null;
   maxAdvancePlanningDays?: number | null;
@@ -42,6 +110,14 @@ export type UserPolicyOverrides = {
   mandatoryVisitPhoto?: boolean | null;
   minVisitDurationMinutes?: number | null;
   allowOfflineVisitLogging?: boolean | null;
+  attendanceGeolocationRequired?: boolean | null;
+  visitCheckInGeolocationRequired?: boolean | null;
+  visitCheckOutGeolocationRequired?: boolean | null;
+  liveTrackingEnabled?: boolean | null;
+  liveTrackingIntervalSeconds?: number | null;
+  attendanceSelfieRequired?: boolean | null;
+  visitCheckInSelfieRequired?: boolean | null;
+  visitCheckOutSelfieRequired?: boolean | null;
 };
 
 export type UserWorkPlannerSettings = {

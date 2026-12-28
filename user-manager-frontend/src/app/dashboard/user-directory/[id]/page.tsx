@@ -276,6 +276,10 @@ export default function UserDetailsPage() {
               const pRoles: string[] = Array.isArray(p.access_roles)
                 ? p.access_roles
                 : p.access_role ? [p.access_role] : ["executive"];
+              const pDevices: string[] =
+                Array.isArray(p.allowed_devices) && p.allowed_devices.length > 0
+                  ? p.allowed_devices
+                  : ["web", "mobile_app"];
 
               return (
                 <div
@@ -300,6 +304,22 @@ export default function UserDetailsPage() {
                           className="rounded-lg bg-primary text-white text-3xs font-bold px-2 py-0.5 shadow-xs"
                         >
                           {role.charAt(0).toUpperCase() + role.slice(1)}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-primary/20 space-y-1">
+                    <p className="text-3xs uppercase font-bold text-muted tracking-wider">
+                      Allowed Devices
+                    </p>
+                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                      {pDevices.map((dev: string) => (
+                        <span
+                          key={dev}
+                          className="rounded-lg border border-border bg-card text-foreground text-3xs font-semibold px-2 py-0.5"
+                        >
+                          {dev === "mobile_app" ? "Mobile App" : "Web"}
                         </span>
                       ))}
                     </div>

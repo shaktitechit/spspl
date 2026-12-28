@@ -1,9 +1,14 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { Globe, Check, Loader2, Sparkles, AlertCircle, Shield } from "lucide-react";
+import { Globe, Check, Loader2, Sparkles, AlertCircle, Shield, MonitorSmartphone } from "lucide-react";
 import { API_BASE, getAuthHeaders, extractList } from "@/utils/apiHelpers";
-import type { Portal, UserPortalAssignment } from "@/types/userManager";
+import {
+  ALLOWED_DEVICE_OPTIONS,
+  type AllowedDevice,
+  type Portal,
+  type UserPortalAssignment,
+} from "@/types/userManager";
 
 interface PortalAccessSelectorProps {
   token: string | null;
@@ -69,13 +74,20 @@ export function PortalAccessSelector({ token, selectedPortals, onChange }: Porta
     return found?.access_roles || [];
   };
 
+  const getAllowedDevices = (code: string): AllowedDevice[] => {
+    const found = selectedPortals.find((p) => p.portal_code === code);
+    return found?.allowed_devices && found.allowed_devices.length > 0
+      ? found.allowed_devices
+      : ["web", "mobile_app"];
+  };
+
   const togglePortal = (portal: Portal) => {
     const code = portal.code;
     if (isPortalSelected(code)) {
       // Deselect
       onChange(selectedPortals.filter((p) => p.portal_code !== code));
     } else {
-      // Select with default role (e.g. executive if available)
+      // Select with default role (e.g. executive if available) and both devices ticked by default
       const defaultRoles = portal.access_roles && portal.access_roles.length > 0
         ? [portal.access_roles[0]]
         : ["executive"];
@@ -85,6 +97,7 @@ export function PortalAccessSelector({ token, selectedPortals, onChange }: Porta
           portal_code: code,
           portal_name: portal.name,
           access_roles: defaultRoles,
+          allowed_devices: ["web", "mobile_app"],
         },
       ]);
     }
@@ -94,6 +107,23 @@ export function PortalAccessSelector({ token, selectedPortals, onChange }: Porta
     const updated = selectedPortals.map((p) => {
       if (p.portal_code !== portalCode) return p;
       return { ...p, access_roles: [role] };
+    });
+    onChange(updated);
+  };
+
+  const toggleDeviceForPortal = (portalCode: string, device: AllowedDevice) => {
+    const updated = selectedPortals.map((p) => {
+      if (p.portal_code !== portalCode) return p;
+      const current = p.allowed_devices && p.allowed_devices.length > 0
+        ? p.allowed_devices
+        : (["web", "mobile_app"] as AllowedDevice[]);
+      const exists = current.includes(device);
+      // Require at least one device to remain checked
+      if (exists && current.length === 1) return p;
+      const next = exists
+        ? current.filter((d) => d !== device)
+        : [...current, device];
+      return { ...p, allowed_devices: next };
     });
     onChange(updated);
   };
@@ -155,6 +185,7 @@ export function PortalAccessSelector({ token, selectedPortals, onChange }: Porta
           {portalsList.map((portal) => {
             const selected = isPortalSelected(portal.code);
             const assignedRoles = getAssignedRoles(portal.code);
+            const allowedDevices = getAllowedDevices(portal.code);
             const availableRoles = portal.access_roles && portal.access_roles.length > 0
               ? portal.access_roles
               : ["executive", "manager"];
@@ -236,6 +267,43 @@ export function PortalAccessSelector({ token, selectedPortals, onChange }: Porta
                           </button>
                         );
                       })}
+                    </div>
+
+                    {/* Allowed Devices Sub-selection */}
+                    <div className="mt-3 pt-2.5 border-t border-border/40">
+                      <div className="flex items-center gap-1.5 mb-1.5">
+                        <MonitorSmartphone className="h-3 w-3 text-primary" />
+                        <span className="text-3xs font-semibold uppercase text-muted tracking-wider">
+                          Allowed Devices
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap gap-3">
+                        {ALLOWED_DEVICE_OPTIONS.map((dev) => {
+                          const isChecked = allowedDevices.includes(dev.value);
+                          const isLastChecked = isChecked && allowedDevices.length === 1;
+                          return (
+                            <label
+                              key={dev.value}
+                              className={`inline-flex items-center gap-1.5 text-3xs font-semibold select-none ${
+                                isLastChecked ? "cursor-not-allowed opacity-80" : "cursor-pointer"
+                              }`}
+                              title={isLastChecked ? "At least one device must remain selected" : undefined}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={isChecked}
+                                disabled={isLastChecked}
+                                onChange={() => toggleDeviceForPortal(portal.code, dev.value)}
+                                className="h-3.5 w-3.5 rounded border-border text-primary focus:ring-primary/40 accent-primary"
+                              />
+                              <span className={isChecked ? "text-foreground" : "text-muted"}>
+                                {dev.label}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
                     </div>
                   </div>
                 )}

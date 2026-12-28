@@ -92,6 +92,18 @@ services:
     healthcheck:
       start_period: 30s
 
+  geolocation-service:
+    build:
+      context: ./geolocation-service
+      dockerfile: Dockerfile.dev
+    environment:
+      NODE_ENV: development
+    volumes:
+      - ./geolocation-service/src:/app/src:ro
+    command: ["node", "--watch", "src/server.js"]
+    healthcheck:
+      start_period: 30s
+
   message-service:
     build:
       context: ./message-service

@@ -772,6 +772,68 @@ export const workPlannerApiSlice = baseApi.injectEndpoints({
       transformResponse: (res: any) => res.data || res,
       invalidatesTags: (_result, _error, { userId }) => [{ type: "WorkPlan" as const, id: `USER_SETTINGS_${userId}` }],
     }),
+    getVisitQuestionTemplates: builder.query<any[], void>({
+      query: () => `${WORK_PLANNER_SERVICE_URL}/api/work-planner/visit-question-templates`,
+      transformResponse: (res: any) => res.data || res || [],
+      providesTags: [{ type: "WorkPlan" as const, id: "VISIT_QUESTION_TEMPLATES" }],
+    }),
+    createVisitQuestionTemplate: builder.mutation<any, any>({
+      query: (body) => ({
+        url: `${WORK_PLANNER_SERVICE_URL}/api/work-planner/visit-question-templates`,
+        method: "POST",
+        body,
+      }),
+      transformResponse: (res: any) => res.data || res,
+      invalidatesTags: [{ type: "WorkPlan" as const, id: "VISIT_QUESTION_TEMPLATES" }],
+    }),
+    updateVisitQuestionTemplate: builder.mutation<any, { templateId: string; body: any }>({
+      query: ({ templateId, body }) => ({
+        url: `${WORK_PLANNER_SERVICE_URL}/api/work-planner/visit-question-templates/${templateId}`,
+        method: "PUT",
+        body,
+      }),
+      transformResponse: (res: any) => res.data || res,
+      invalidatesTags: [{ type: "WorkPlan" as const, id: "VISIT_QUESTION_TEMPLATES" }],
+    }),
+    deleteVisitQuestionTemplate: builder.mutation<any, string>({
+      query: (templateId) => ({
+        url: `${WORK_PLANNER_SERVICE_URL}/api/work-planner/visit-question-templates/${templateId}`,
+        method: "DELETE",
+      }),
+      transformResponse: (res: any) => res.data || res,
+      invalidatesTags: [{ type: "WorkPlan" as const, id: "VISIT_QUESTION_TEMPLATES" }],
+    }),
+    getExpenseTemplates: builder.query<any[], void>({
+      query: () => `${WORK_PLANNER_SERVICE_URL}/api/work-planner/expense-templates`,
+      transformResponse: (res: any) => res.data || res || [],
+      providesTags: [{ type: "WorkPlan" as const, id: "EXPENSE_TEMPLATES" }],
+    }),
+    createExpenseTemplate: builder.mutation<any, any>({
+      query: (body) => ({
+        url: `${WORK_PLANNER_SERVICE_URL}/api/work-planner/expense-templates`,
+        method: "POST",
+        body,
+      }),
+      transformResponse: (res: any) => res.data || res,
+      invalidatesTags: [{ type: "WorkPlan" as const, id: "EXPENSE_TEMPLATES" }],
+    }),
+    updateExpenseTemplate: builder.mutation<any, { templateId: string; body: any }>({
+      query: ({ templateId, body }) => ({
+        url: `${WORK_PLANNER_SERVICE_URL}/api/work-planner/expense-templates/${templateId}`,
+        method: "PUT",
+        body,
+      }),
+      transformResponse: (res: any) => res.data || res,
+      invalidatesTags: [{ type: "WorkPlan" as const, id: "EXPENSE_TEMPLATES" }],
+    }),
+    deleteExpenseTemplate: builder.mutation<any, string>({
+      query: (templateId) => ({
+        url: `${WORK_PLANNER_SERVICE_URL}/api/work-planner/expense-templates/${templateId}`,
+        method: "DELETE",
+      }),
+      transformResponse: (res: any) => res.data || res,
+      invalidatesTags: [{ type: "WorkPlan" as const, id: "EXPENSE_TEMPLATES" }],
+    }),
     getUserTasks: builder.query<any, string>({
       query: (userId) => `${WORK_PLANNER_SERVICE_URL}/api/work-planner/user-tasks/${userId}`,
       transformResponse: (res: any) => res.data || res,
@@ -920,52 +982,6 @@ export const workPlannerApiSlice = baseApi.injectEndpoints({
         body,
       }),
       invalidatesTags: (_result, _error, { planId }) => [{ type: "WorkPlan", id: planId }, "Expense", "SeniorRemarks", "WorkPlannerStats"],
-    }),
-    getCaliberAnalytics: builder.query<
-      any,
-      { sales_user?: string; user_id?: string; from?: string; to?: string; plan_id?: string; force?: boolean } | void
-    >({
-      query: (params) => {
-        const query = new URLSearchParams();
-        if (params) {
-          Object.entries(params).forEach(([k, v]) => {
-            if (v !== undefined && v !== null && v !== "") query.append(k, String(v));
-          });
-        }
-        return `${WORK_PLANNER_SERVICE_URL}/api/work-planner/analytics/caliber?${query.toString()}`;
-      },
-      transformResponse: (res: any) => res.data || res,
-      providesTags: ["WorkPlanAnalytics"],
-    }),
-    regenerateCaliberAnalytics: builder.mutation<
-      any,
-      { sales_user?: string; user_id?: string; from?: string; to?: string; plan_id?: string }
-    >({
-      query: (body) => ({
-        url: `${WORK_PLANNER_SERVICE_URL}/api/work-planner/analytics/caliber/regenerate`,
-        method: "POST",
-        body,
-      }),
-      invalidatesTags: ["WorkPlanAnalytics"],
-    }),
-    getSinglePlanAiAnalysis: builder.query<any, { planId: string; force?: boolean }>({
-      query: ({ planId, force }) =>
-        `${WORK_PLANNER_SERVICE_URL}/api/work-planner/analytics/plan/${planId}/ai-analysis${force ? "?force=true" : ""}`,
-      transformResponse: (res: any) => res.data || res,
-      providesTags: (_result, _error, { planId }) => [{ type: "WorkPlanAiAnalysis", id: planId }],
-    }),
-    getTeamAnalyticsOverview: builder.query<any[], { from?: string; to?: string } | void>({
-      query: (params) => {
-        const query = new URLSearchParams();
-        if (params) {
-          Object.entries(params).forEach(([k, v]) => {
-            if (v !== undefined && v !== null && v !== "") query.append(k, String(v));
-          });
-        }
-        return `${WORK_PLANNER_SERVICE_URL}/api/work-planner/analytics/team-overview?${query.toString()}`;
-      },
-      transformResponse: (res: any) => res.data || res,
-      providesTags: ["WorkPlanTeamAnalytics"],
     }),
     getWorkPlanDraft: builder.query<any, { sales_user?: string; plan_date: string }>({
       query: ({ sales_user, plan_date }) => {
@@ -1276,6 +1292,14 @@ export const {
   useUploadWorkPlanAttachmentMutation,
   useGetUserSettingsQuery,
   useUpdateUserSettingsMutation,
+  useGetVisitQuestionTemplatesQuery,
+  useCreateVisitQuestionTemplateMutation,
+  useUpdateVisitQuestionTemplateMutation,
+  useDeleteVisitQuestionTemplateMutation,
+  useGetExpenseTemplatesQuery,
+  useCreateExpenseTemplateMutation,
+  useUpdateExpenseTemplateMutation,
+  useDeleteExpenseTemplateMutation,
   useGetUserTasksQuery,
   useLazyGetUserTasksQuery,
   useUpdateUserTasksMutation,
@@ -1294,13 +1318,6 @@ export const {
   useAddVisitAuthorityRemarkMutation,
   useAddWorkAuthorityRemarkMutation,
   useAddExpenseAuthorityRemarkMutation,
-  useGetCaliberAnalyticsQuery,
-  useLazyGetCaliberAnalyticsQuery,
-  useRegenerateCaliberAnalyticsMutation,
-  useGetSinglePlanAiAnalysisQuery,
-  useLazyGetSinglePlanAiAnalysisQuery,
-  useGetTeamAnalyticsOverviewQuery,
-  useLazyGetTeamAnalyticsOverviewQuery,
   useGetWorkPlanDraftQuery,
   useLazyGetWorkPlanDraftQuery,
   useSaveWorkPlanDraftMutation,

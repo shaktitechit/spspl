@@ -1286,18 +1286,29 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
             }
           }
 
-          // When copying: if item is completed, create new; if item is uncompleted, reassign it
+          // When copying: all copied visits and tasks are registered as fresh "created" items
           if (Array.isArray(plan.visits)) {
             const copiedVisits = plan.visits
               .map((v: any, idx: number) => ({
                 ...v,
                 sequence: idx + 1,
-                _id: v.status === "completed" ? undefined : v._id,
-                id: v.status === "completed" ? undefined : v.id,
-                status: v.status === "completed" ? "created" : v.status,
-                is_from_previous_plan: true,
-                previous_plan_date: plan.plan_date,
-                previous_work_plan: plan._id || plan.id,
+                _id: undefined,
+                id: undefined,
+                status: "created",
+                is_from_previous_plan: false,
+                previous_plan_date: undefined,
+                previous_work_plan: undefined,
+                checked_in_at: undefined,
+                checked_out_at: undefined,
+                completed_at: undefined,
+                in_progress_remarks: undefined,
+                pending_remarks: undefined,
+                outcome: undefined,
+                check_in_location: undefined,
+                check_out_location: undefined,
+                check_in_selfie_url: undefined,
+                check_out_selfie_url: undefined,
+                custom_question_answers: undefined,
               }));
             setVisits(copiedVisits);
             copiedVisitsRef.current = copiedVisits;
@@ -1307,12 +1318,18 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
               .map((w: any, idx: number) => ({
                 ...w,
                 sequence: idx + 1,
-                _id: w.status === "completed" ? undefined : w._id,
-                id: w.status === "completed" ? undefined : w.id,
-                status: w.status === "completed" ? "created" : w.status,
-                is_from_previous_plan: true,
-                previous_plan_date: plan.plan_date,
-                previous_work_plan: plan._id || plan.id,
+                _id: undefined,
+                id: undefined,
+                status: "created",
+                is_from_previous_plan: false,
+                previous_plan_date: undefined,
+                previous_work_plan: undefined,
+                in_progress_remarks: undefined,
+                pending_remarks: undefined,
+                completion_remarks: undefined,
+                outcome: undefined,
+                completed_at: undefined,
+                rescheduled_date: undefined,
               }));
             setWorks(copiedWorks);
             copiedWorksRef.current = copiedWorks;
@@ -4667,7 +4684,7 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
                         </div>
                       </div>
 
-                      {!isPlanCompleted && (
+                      {!isPlanCompleted && String(w.status || "").toLowerCase() !== "completed" && (
                         <div className="flex items-center gap-1 shrink-0 ml-1">
                           <button
                             type="button"
@@ -4681,26 +4698,28 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
                             <Edit3 className="h-3.5 w-3.5" />
                           </button>
                           {isRolledOver ? (
-                            canRemove ? (
-                              <button
-                                type="button"
-                                onClick={() => handleRollbackWork(idx)}
-                                className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-amber-600 dark:text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 transition cursor-pointer"
-                                title="Roll back task to previous plan"
-                              >
-                                <Undo2 className="h-3.5 w-3.5 shrink-0" />
-                                <span className="hidden sm:inline">Roll Back</span>
-                              </button>
-                            ) : (
-                              <button
-                                type="button"
-                                disabled
-                                className="rounded p-1 text-muted/30 cursor-not-allowed opacity-50"
-                                title="Created by Portal Admin / Manager — cannot be rolled back by Executive"
-                              >
-                                <Undo2 className="h-3.5 w-3.5" />
-                              </button>
-                            )
+                            ["created", "pending", "in_progress"].includes(String(w.status || "").toLowerCase()) ? (
+                              canRemove ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleRollbackWork(idx)}
+                                  className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs font-semibold text-amber-600 dark:text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/20 transition cursor-pointer"
+                                  title="Roll back task to previous plan"
+                                >
+                                  <Undo2 className="h-3.5 w-3.5 shrink-0" />
+                                  <span className="hidden sm:inline">Roll Back</span>
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  disabled
+                                  className="rounded p-1 text-muted/30 cursor-not-allowed opacity-50"
+                                  title="Created by Portal Admin / Manager — cannot be rolled back by Executive"
+                                >
+                                  <Undo2 className="h-3.5 w-3.5" />
+                                </button>
+                              )
+                            ) : null
                           ) : canRemove ? (
                             <button
                               type="button"
@@ -4866,23 +4885,15 @@ export function WorkPlanFormPage({ planId, copyId, initialDate }: WorkPlanFormPa
         />
       )}
 
-      {previousModalMode && (
+      {previousModalMode === "tasks" && (
         <SelectPreviousPendingItemsModal
-          open={Boolean(previousModalMode)}
-          mode={previousModalMode}
+          open={previousModalMode === "tasks"}
+          mode="tasks"
           salesUserId={salesUserId || sessionUser?._id}
-          excludeIds={
-            previousModalMode === "visits"
-              ? visits.map((v) => String(v._id || v.id || "")).filter(Boolean)
-              : works.map((w) => String(w._id || w.id || "")).filter(Boolean)
-          }
+          excludeIds={works.map((w) => String(w._id || w.id || "")).filter(Boolean)}
           onClose={() => setPreviousModalMode(null)}
           onAddItems={(selectedItems) => {
-            if (previousModalMode === "visits") {
-              setVisits((prev) => [...prev, ...selectedItems]);
-            } else {
-              setWorks((prev) => [...prev, ...selectedItems]);
-            }
+            setWorks((prev) => [...prev, ...selectedItems]);
           }}
         />
       )}

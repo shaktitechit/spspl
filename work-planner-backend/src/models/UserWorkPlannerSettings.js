@@ -69,6 +69,18 @@ const userPolicyOverridesSchema = new mongoose.Schema(
     mandatoryVisitPhoto: { type: Boolean, default: null },
     minVisitDurationMinutes: { type: Number, default: null },
     allowOfflineVisitLogging: { type: Boolean, default: null },
+
+    // 6. Geolocation & Live Tracking Settings
+    attendanceGeolocationRequired: { type: Boolean, default: null },
+    visitCheckInGeolocationRequired: { type: Boolean, default: null },
+    visitCheckOutGeolocationRequired: { type: Boolean, default: null },
+    liveTrackingEnabled: { type: Boolean, default: null },
+    liveTrackingIntervalSeconds: { type: Number, min: 15, max: 600, default: null },
+
+    // 7. Selfie Settings
+    attendanceSelfieRequired: { type: Boolean, default: null },
+    visitCheckInSelfieRequired: { type: Boolean, default: null },
+    visitCheckOutSelfieRequired: { type: Boolean, default: null },
   },
   { _id: false }
 );
@@ -98,6 +110,16 @@ const userWorkPlannerSettingsSchema = new mongoose.Schema(
     // Per plan type configuration
     plan_type_settings: [planTypeSettingSchema],
     custom_work_templates: [customWorkTaskTemplateSchema],
+    visit_question_template: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'VisitQuestionTemplate',
+      default: null,
+    },
+    expense_template: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'ExpenseTemplate',
+      default: null,
+    },
     // Per-user Policy & Rules Overrides (inherits from Portal Settings when null/disabled)
     use_custom_policies: { type: Boolean, default: false },
     policy_overrides: { type: userPolicyOverridesSchema, default: () => ({}) },

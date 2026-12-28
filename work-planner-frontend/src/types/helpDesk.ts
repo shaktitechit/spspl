@@ -171,6 +171,17 @@ export interface HelpTicketRecord {
   };
 }
 
+export type HelpDeskScopeType =
+  | 'replier'
+  | 'creator'
+  | 'admin'
+  | 'tagged'
+  | 'created'
+  | 'needs_my_approval'
+  | 'all';
+
+export type HelpDeskRaiseScope = 'creator' | 'replier' | 'admin';
+
 export interface HelpDeskStats {
   tagged_to_me_open: number;
   created_by_me_open: number;
@@ -178,6 +189,7 @@ export interface HelpDeskStats {
   resolved_this_month: number;
   urgent_count: number;
   total_all_open: number;
+  admin_all_open?: number;
   total_unseen_count?: number;
 }
 
@@ -187,6 +199,9 @@ export interface CreateHelpTicketPayload {
   category: HelpTicketCategory;
   priority: HelpTicketPriority;
   tagged_user_ids: string[];
+  raise_scope?: HelpDeskRaiseScope;
+  created_by_user_id?: string;
+  include_self_as_replier?: boolean;
   related_entity?: {
     entity_type: 'work_plan' | 'visit' | 'work_task' | 'project' | 'expense' | 'none';
     entity_id?: string;

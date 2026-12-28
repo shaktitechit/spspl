@@ -56,6 +56,14 @@ router.post('/expenses/upload', upload.single('file'), controller.uploadExpenseR
 router.post('/attachments/upload', upload.single('file'), controller.uploadAttachment);
 router.get('/user-settings/:userId', controller.getUserSettings);
 router.put('/user-settings/:userId', elevatedRoles, controller.updateUserSettings);
+router.get('/visit-question-templates', controller.listVisitQuestionTemplates);
+router.post('/visit-question-templates', elevatedRoles, controller.createVisitQuestionTemplate);
+router.put('/visit-question-templates/:templateId', elevatedRoles, controller.updateVisitQuestionTemplate);
+router.delete('/visit-question-templates/:templateId', elevatedRoles, controller.deleteVisitQuestionTemplate);
+router.get('/expense-templates', controller.listExpenseTemplates);
+router.post('/expense-templates', elevatedRoles, controller.createExpenseTemplate);
+router.put('/expense-templates/:templateId', elevatedRoles, controller.updateExpenseTemplate);
+router.delete('/expense-templates/:templateId', elevatedRoles, controller.deleteExpenseTemplate);
 router.get('/eligible-managers', controller.getEligibleManagers);
 
 // Global Portal Settings & Governance Policies

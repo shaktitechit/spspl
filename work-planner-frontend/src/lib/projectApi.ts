@@ -57,9 +57,10 @@ async function apiFetch(
 
 export async function fetchProjects(
   token: string | null,
-  params: { status?: string; priority?: string; search?: string; page?: number; limit?: number } = {}
+  params: { scope?: 'organization' | 'team' | 'my'; status?: string; priority?: string; search?: string; page?: number; limit?: number } = {}
 ): Promise<{ items: Project[]; pagination: any }> {
   const query = new URLSearchParams();
+  if (params.scope) query.set('scope', params.scope);
   if (params.status) query.set('status', params.status);
   if (params.priority) query.set('priority', params.priority);
   if (params.search) query.set('search', params.search);

@@ -52,6 +52,8 @@ import {
   formatWorkPlanSummaryText,
 } from "../shared/workPlanUtils";
 import { calculateDateRange, type DateFilterPreset, toYmdString } from "../dashboard/DashboardDateFilter";
+import { getAllowedScopesForUser, getDefaultScopeForUser } from "../dashboard/DashboardFilterBar";
+import type { DashboardScope } from "../dashboard/types";
 import { usePdfCompanyLetterhead } from "../shared/pdfCompanyLetterhead";
 import { downloadPdfReport } from "../shared/exportPdfReport";
 import { downloadExcelReport } from "../shared/exportExcelReport";
@@ -63,12 +65,13 @@ export type DownloadExpensesModalProps = {
   expenses?: WorkPlanExpenseRecord[];
   onClose: () => void;
   lockToUserId?: string;
+  initialScope?: DashboardScope;
   defaultTab?: ReportTab;
   title?: string;
 };
 
 type ReportDatePreset = "all" | DateFilterPreset;
-type ReportTab = "claims" | "advances" | "settlements";
+type ReportTab = "claims";
 
 function formatMoney(n?: number) {
   const v = Number(n) || 0;
@@ -137,6 +140,7 @@ export function DownloadExpensesModal({
   expenses: initialExpenses = [],
   onClose,
   lockToUserId,
+  initialScope,
   defaultTab = "claims",
   title,
 }: DownloadExpensesModalProps) {
@@ -144,6 +148,16 @@ export function DownloadExpensesModal({
   const sessionUser = useMemo(() => readSessionFromStorage()?.user, []);
   const adminRole = isWpAdmin(sessionUser);
   const elevatedRole = isWpElevated(sessionUser);
+  const allowedScopes = useMemo(() => getAllowedScopesForUser(sessionUser), [sessionUser]);
+  const [reportScope, setReportScope] = useState<DashboardScope>(
+    () => initialScope || getDefaultScopeForUser(sessionUser)
+  );
+
+  useEffect(() => {
+    if (open && initialScope) {
+      setReportScope(initialScope);
+    }
+  }, [open, initialScope]);
 
   const [activeTab, setActiveTab] = useState<ReportTab>(defaultTab);
 
@@ -269,8 +283,9 @@ export function DownloadExpensesModal({
       }
       if (lockToUserId) {
         params.sales_user = lockToUserId;
-      } else if (elevatedRole) {
-        params.scope = "team";
+        params.scope = "mine";
+      } else {
+        params.scope = reportScope;
       }
 
       if (activeTab === "claims") {
@@ -278,13 +293,6 @@ export function DownloadExpensesModal({
         if (categoryFilter !== "all") params.category = categoryFilter;
         const res = await fetchExpenses(params).unwrap();
         setClaimsItems(res.data || []);
-      } else if (activeTab === "advances") {
-        if (statusFilter !== "all") params.status = statusFilter;
-        const res = await fetchTourAdvances(params).unwrap();
-        setAdvancesItems((res as any)?.data || (res as any)?.advances || []);
-      } else if (activeTab === "settlements") {
-        const res = await fetchExpenseSettlements(params).unwrap();
-        setSettlementsItems((res as any)?.data || (res as any)?.settlements || []);
       }
     } catch (err) {
       console.error("Failed to fetch report data:", err);
@@ -300,7 +308,7 @@ export function DownloadExpensesModal({
     if (open) {
       loadReportData();
     }
-  }, [open, activeTab, datePreset, customFrom, customTo, statusFilter, categoryFilter]);
+  }, [open, reportScope, activeTab, datePreset, customFrom, customTo, statusFilter, categoryFilter]);
 
   // Reset All Filters
   const resetFilters = () => {
@@ -503,6 +511,120 @@ export function DownloadExpensesModal({
       if (b.dateKey === "unknown") return -1;
       return b.dateKey.localeCompare(a.dateKey);
     });
+  }, [filteredClaims]);
+
+  const groupedUserDateClaims = useMemo(() => {
+    const userMap = new Map<
+      string,
+      {
+        userId: string;
+        userName: string;
+        totalClaimedAmount: number;
+        totalAuthorizedAmount: number;
+        totalApprovedAmount: number;
+        totalExpensesCount: number;
+        dateMap: Map<
+          string,
+          {
+            dateKey: string;
+            mainDate: string;
+            weekday: string;
+            isToday: boolean;
+            isYesterday: boolean;
+            workPlan?: any;
+            expenses: WorkPlanExpenseRecord[];
+            totalClaimedAmount: number;
+            totalAuthorizedAmount: number;
+            totalApprovedAmount: number;
+          }
+        >;
+      }
+    >();
+
+    for (const e of filteredClaims) {
+      const wp = e.work_plan && typeof e.work_plan === "object" ? e.work_plan : null;
+      const rawDate = wp?.plan_date || e.expense_date || e.bill_date || (e as any).createdAt;
+      const ymd = extractRecordYmd(rawDate) || "unknown";
+      const headerInfo = formatModalDateHeader(rawDate);
+      const uName = resolveExpenseSalesUser(e) || "Executive";
+      const uid =
+        (wp?.sales_user && typeof wp.sales_user === "object"
+          ? String((wp.sales_user as any)._id || (wp.sales_user as any).id || "")
+          : wp?.sales_user
+            ? String(wp.sales_user)
+            : "") ||
+        (typeof e.sales_user === "object" && e.sales_user
+          ? String((e.sales_user as any)._id || (e.sales_user as any).id || "")
+          : e.sales_user
+            ? String(e.sales_user)
+            : "") ||
+        uName;
+
+      const claimedAmt = Number(e.amount) || 0;
+      const isAuth = e.status === "authorized" || e.status === "approved";
+      const authorizedAmt = isAuth
+        ? e.authorized_amount != null
+          ? Number(e.authorized_amount)
+          : e.status === "approved" && e.approved_amount != null
+            ? Number(e.approved_amount)
+            : claimedAmt
+        : 0;
+      const approvedAmt =
+        e.status === "approved"
+          ? e.approved_amount != null
+            ? Number(e.approved_amount)
+            : claimedAmt
+          : 0;
+
+      if (!userMap.has(uid)) {
+        userMap.set(uid, {
+          userId: uid,
+          userName: uName,
+          totalClaimedAmount: 0,
+          totalAuthorizedAmount: 0,
+          totalApprovedAmount: 0,
+          totalExpensesCount: 0,
+          dateMap: new Map(),
+        });
+      }
+      const ug = userMap.get(uid)!;
+      ug.totalClaimedAmount += claimedAmt;
+      ug.totalAuthorizedAmount += authorizedAmt;
+      ug.totalApprovedAmount += approvedAmt;
+      ug.totalExpensesCount += 1;
+
+      if (!ug.dateMap.has(ymd)) {
+        ug.dateMap.set(ymd, {
+          dateKey: ymd,
+          mainDate: headerInfo.mainDate,
+          weekday: headerInfo.weekday,
+          isToday: headerInfo.isToday,
+          isYesterday: headerInfo.isYesterday,
+          workPlan: wp,
+          expenses: [],
+          totalClaimedAmount: 0,
+          totalAuthorizedAmount: 0,
+          totalApprovedAmount: 0,
+        });
+      }
+      const dg = ug.dateMap.get(ymd)!;
+      dg.expenses.push(e);
+      dg.totalClaimedAmount += claimedAmt;
+      dg.totalAuthorizedAmount += authorizedAmt;
+      dg.totalApprovedAmount += approvedAmt;
+      if (!dg.workPlan && wp) dg.workPlan = wp;
+    }
+
+    return Array.from(userMap.values())
+      .sort((a, b) => a.userName.localeCompare(b.userName))
+      .map((ug) => ({
+        ...ug,
+        dateGroups: Array.from(ug.dateMap.values()).sort((a, b) => {
+          if (a.dateKey === "unknown") return 1;
+          if (b.dateKey === "unknown") return -1;
+          return b.dateKey.localeCompare(a.dateKey);
+        }),
+      }));
   }, [filteredClaims]);
 
   // Filtered Advances
@@ -1277,36 +1399,33 @@ export function DownloadExpensesModal({
         let globalIndex = 0;
 
         if (claimsViewMode === "grouped") {
-          for (const dateGroup of groupedDateClaims) {
-            // Day Header row
-            const weekdayStr = dateGroup.weekday ? ` (${dateGroup.weekday.toUpperCase()})` : "";
-            const dateTitle = `DATE: ${dateGroup.mainDate.toUpperCase()}${weekdayStr}`;
-            const dateSummary = `${dateGroup.totalUsersCount} Executive${dateGroup.totalUsersCount !== 1 ? "s" : ""}  |  ${dateGroup.totalExpensesCount} Claim${dateGroup.totalExpensesCount !== 1 ? "s" : ""}`;
-            const dateTotal = `Daily Claimed: ₹${formatMoney(dateGroup.totalClaimedAmount)} | Daily Authorized: ₹${formatMoney(dateGroup.totalAuthorizedAmount)} | Daily Approved: ₹${formatMoney(dateGroup.totalApprovedAmount)}`;
+          for (const userGroup of groupedUserDateClaims) {
+            const userTitle = `EXECUTIVE: ${userGroup.userName.toUpperCase()}`;
+            const userSummary = `${userGroup.dateGroups.length} Date${userGroup.dateGroups.length !== 1 ? "s" : ""}  |  ${userGroup.totalExpensesCount} Claim${userGroup.totalExpensesCount !== 1 ? "s" : ""}`;
+            const userTotal = `Total Claimed: ₹${formatMoney(userGroup.totalClaimedAmount)} | Authorized: ₹${formatMoney(userGroup.totalAuthorizedAmount)} | Approved: ₹${formatMoney(userGroup.totalApprovedAmount)}`;
 
             rows.push({
-              _rowType: "DATE_HEADER",
-              title: `${dateTitle}  —  ${dateSummary}`,
-              summaryRight: dateTotal,
+              _rowType: "USER_HEADER",
+              title: `${userTitle}  —  ${userSummary}`,
+              summaryRight: userTotal,
             });
 
-            for (const userGroup of dateGroup.userGroups) {
-              // Executive Header row with Day Work Plan details
-              const wp = userGroup.workPlan;
+            for (const dateGroup of userGroup.dateGroups) {
+              const weekdayStr = dateGroup.weekday ? ` (${dateGroup.weekday.toUpperCase()})` : "";
+              const wp = dateGroup.workPlan;
               const wpSummary = wp ? formatWorkPlanSummaryText(wp) : "";
-              const planSnippet = wpSummary && wpSummary !== "—" ? `  |  Plan: ${wpSummary}` : "  |  Direct Claims (No Work Plan)";
-              const userTitle = `Executive: ${userGroup.userName}${planSnippet}`;
-              const userSummary = `${userGroup.expenses.length} Claim${userGroup.expenses.length !== 1 ? "s" : ""}`;
-              const userTotal = `Claimed: ₹${formatMoney(userGroup.totalClaimedAmount)} | Authorized: ₹${formatMoney(userGroup.totalAuthorizedAmount)} | Approved: ₹${formatMoney(userGroup.totalApprovedAmount)}`;
+              const planSnippet = wpSummary && wpSummary !== "—" ? `  |  Plan: ${wpSummary}` : "  |  Direct Claims";
+              const dateTitle = `Date: ${dateGroup.mainDate}${weekdayStr}${planSnippet}`;
+              const dateSummary = `${dateGroup.expenses.length} Claim${dateGroup.expenses.length !== 1 ? "s" : ""}`;
+              const dateTotal = `Claimed: ₹${formatMoney(dateGroup.totalClaimedAmount)} | Authorized: ₹${formatMoney(dateGroup.totalAuthorizedAmount)} | Approved: ₹${formatMoney(dateGroup.totalApprovedAmount)}`;
 
               rows.push({
-                _rowType: "USER_HEADER",
-                title: `${userTitle}  —  ${userSummary}`,
-                summaryRight: userTotal,
+                _rowType: "DATE_HEADER",
+                title: `${dateTitle}  —  ${dateSummary}`,
+                summaryRight: dateTotal,
               });
 
-              // Expense rows — Omits Date, Executive, Plan Type, Location columns (already in headers)
-              for (const e of userGroup.expenses) {
+              for (const e of dateGroup.expenses) {
                 globalIndex++;
                 const attCount = Array.isArray(e.attachments)
                   ? e.attachments.length
@@ -1367,26 +1486,26 @@ export function DownloadExpensesModal({
                 });
               }
 
-              // User Subtotal row if user has > 1 claim
-              if (userGroup.expenses.length > 1) {
+              // Date Subtotal row if date has > 1 claim
+              if (dateGroup.expenses.length > 1) {
                 rows.push({
-                  _rowType: "USER_SUBTOTAL",
-                  title: `Subtotal — ${userGroup.userName} (${userGroup.expenses.length} claims)`,
-                  claimed: `₹${formatMoney(userGroup.totalClaimedAmount)}`,
-                  authorized: `₹${formatMoney(userGroup.totalAuthorizedAmount)}`,
-                  approved: `₹${formatMoney(userGroup.totalApprovedAmount)}`,
+                  _rowType: "DATE_TOTAL",
+                  title: `Subtotal — ${dateGroup.mainDate} (${dateGroup.expenses.length} claims)`,
+                  claimed: `₹${formatMoney(dateGroup.totalClaimedAmount)}`,
+                  authorized: `₹${formatMoney(dateGroup.totalAuthorizedAmount)}`,
+                  approved: `₹${formatMoney(dateGroup.totalApprovedAmount)}`,
                 });
               }
             }
 
-            // Daily Total footer if date has > 1 user
-            if (dateGroup.totalUsersCount > 1) {
+            // User Total footer if user has > 1 date
+            if (userGroup.dateGroups.length > 1) {
               rows.push({
-                _rowType: "DATE_TOTAL",
-                title: `Daily Total — ${dateGroup.mainDate} (${dateGroup.totalExpensesCount} claims across ${dateGroup.totalUsersCount} executives)`,
-                claimed: `₹${formatMoney(dateGroup.totalClaimedAmount)}`,
-                authorized: `₹${formatMoney(dateGroup.totalAuthorizedAmount)}`,
-                approved: `₹${formatMoney(dateGroup.totalApprovedAmount)}`,
+                _rowType: "USER_SUBTOTAL",
+                title: `User Total — ${userGroup.userName} (${userGroup.totalExpensesCount} claims across ${userGroup.dateGroups.length} dates)`,
+                claimed: `₹${formatMoney(userGroup.totalClaimedAmount)}`,
+                authorized: `₹${formatMoney(userGroup.totalAuthorizedAmount)}`,
+                approved: `₹${formatMoney(userGroup.totalApprovedAmount)}`,
               });
             }
           }
@@ -1693,41 +1812,10 @@ export function DownloadExpensesModal({
               </div>
             </div>
 
-            {/* Tab Navigation Controls */}
-            <div className="flex items-center gap-1 rounded-xl bg-surface-muted p-1 border border-border">
-              <button
-                type="button"
-                onClick={() => setActiveTab("claims")}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${activeTab === "claims"
-                    ? "bg-card text-foreground shadow-xs"
-                    : "text-muted hover:text-foreground"
-                  }`}
-              >
-                <FileSpreadsheet className="h-3.5 w-3.5 text-teal-500" />
-                Claims ({filteredClaims.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab("advances")}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${activeTab === "advances"
-                    ? "bg-card text-foreground shadow-xs"
-                    : "text-muted hover:text-foreground"
-                  }`}
-              >
-                <Wallet className="h-3.5 w-3.5 text-indigo-500" />
-                Advances ({filteredAdvances.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab("settlements")}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition ${activeTab === "settlements"
-                    ? "bg-card text-foreground shadow-xs"
-                    : "text-muted hover:text-foreground"
-                  }`}
-              >
-                <Receipt className="h-3.5 w-3.5 text-emerald-500" />
-                Settlements ({filteredSettlements.length})
-              </button>
+            {/* Claims Header Badge */}
+            <div className="inline-flex items-center gap-1.5 rounded-xl bg-surface-muted px-3 py-1.5 border border-border text-xs font-semibold text-foreground">
+              <FileSpreadsheet className="h-3.5 w-3.5 text-teal-500" />
+              Claims ({filteredClaims.length})
             </div>
 
             {/* Actions Toolbar */}
@@ -1800,8 +1888,8 @@ export function DownloadExpensesModal({
           {/* Expandable Filter Panel */}
           {showFilterPanel && (
             <div className="border-b border-border bg-card p-4 space-y-3 shadow-inner">
-              <div className="flex items-center justify-between border-b border-border/50 pb-2">
-                <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 pb-2">
+                <div className="flex items-center gap-2 flex-wrap">
                   <Filter className="h-4 w-4 text-teal-600 dark:text-teal-400" />
                   <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
                     {activeTab === "claims"
@@ -1816,13 +1904,37 @@ export function DownloadExpensesModal({
                     </span>
                   )}
                 </div>
-                <button
-                  type="button"
-                  onClick={resetFilters}
-                  className="inline-flex items-center gap-1 text-xs text-rose-500 hover:underline font-semibold"
-                >
-                  <RotateCcw className="h-3 w-3" /> Reset All Filters
-                </button>
+                <div className="flex items-center gap-3 flex-wrap">
+                  {!lockToUserId && allowedScopes.length > 1 && (
+                    <div className="inline-flex items-center rounded-lg border border-border bg-surface p-0.5">
+                      {allowedScopes.map((s) => (
+                        <button
+                          key={s.id}
+                          type="button"
+                          onClick={() => {
+                            setReportScope(s.id);
+                            setTeamFilter("all");
+                            setExecutiveFilter("all");
+                          }}
+                          className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                            reportScope === s.id
+                              ? "bg-teal-600 text-white shadow-xs"
+                              : "text-muted hover:text-foreground"
+                          }`}
+                        >
+                          {s.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={resetFilters}
+                    className="inline-flex items-center gap-1 text-xs text-rose-500 hover:underline font-semibold"
+                  >
+                    <RotateCcw className="h-3 w-3" /> Reset All Filters
+                  </button>
+                </div>
               </div>
 
               {/* Filter Grid */}
@@ -1845,7 +1957,7 @@ export function DownloadExpensesModal({
                 </div>
 
                 {/* 2. Hierarchy Team Filter */}
-                {!lockToUserId && elevatedRole && teamOptions.length > 0 && (
+                {!lockToUserId && reportScope !== "mine" && elevatedRole && teamOptions.length > 0 && (
                   <div className="space-y-1">
                     <label className="text-[11px] font-semibold text-muted">Reporting Team</label>
                     <select
@@ -2090,71 +2202,66 @@ export function DownloadExpensesModal({
                 </thead>
                 <tbody className="divide-y divide-border/60">
                   {claimsViewMode === "grouped" ? (
-                    groupedDateClaims.map((dateGroup) => (
-                      <Fragment key={dateGroup.dateKey}>
-                        {/* Date Header Row */}
+                    groupedUserDateClaims.map((userGroup) => (
+                      <Fragment key={userGroup.userId}>
+                        {/* User Header Row */}
                         <tr className="border-y-2 border-border/80 bg-surface-muted/90 text-foreground sticky top-8 z-[5]">
                           <td colSpan={15} className="px-4 py-2">
                             <div className="flex items-center justify-between gap-3 flex-wrap">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <Calendar className="h-4 w-4 text-teal-600 dark:text-teal-400 shrink-0" />
-                                <span className="text-xs sm:text-sm font-bold">{dateGroup.mainDate}</span>
-                                {dateGroup.weekday && (
-                                  <span className="text-xs text-muted font-medium">({dateGroup.weekday})</span>
-                                )}
-                                {dateGroup.isToday && (
-                                  <span className="text-[10px] uppercase font-extrabold px-1.5 py-0.5 rounded-full bg-teal-500/10 text-teal-600 dark:text-teal-400 border border-teal-500/20">
-                                    Today
-                                  </span>
-                                )}
-                                {dateGroup.isYesterday && (
-                                  <span className="text-[10px] uppercase font-extrabold px-1.5 py-0.5 rounded-full bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20">
-                                    Yesterday
-                                  </span>
-                                )}
+                                <div className="h-6 w-6 rounded-full bg-teal-500/15 text-teal-600 dark:text-teal-400 text-xs font-bold flex items-center justify-center shrink-0">
+                                  {userGroup.userName.charAt(0).toUpperCase()}
+                                </div>
+                                <span className="text-xs sm:text-sm font-bold">{userGroup.userName}</span>
                                 <span className="text-muted text-[11px] font-normal ml-1">
-                                  ({dateGroup.totalUsersCount} {dateGroup.totalUsersCount === 1 ? "executive" : "executives"} · {dateGroup.totalExpensesCount} {dateGroup.totalExpensesCount === 1 ? "claim" : "claims"})
+                                  ({userGroup.dateGroups.length} {userGroup.dateGroups.length === 1 ? "date" : "dates"} · {userGroup.totalExpensesCount} {userGroup.totalExpensesCount === 1 ? "claim" : "claims"})
                                 </span>
                               </div>
                               <div className="text-right text-xs sm:text-sm font-extrabold text-foreground whitespace-nowrap flex items-center gap-3">
                                 <div>
-                                  <span className="text-[11px] text-muted font-normal mr-1.5">Daily Claimed:</span>
-                                  ₹{formatMoney(dateGroup.totalClaimedAmount)}
+                                  <span className="text-[11px] text-muted font-normal mr-1.5">Total Claimed:</span>
+                                  ₹{formatMoney(userGroup.totalClaimedAmount)}
                                 </div>
                                 <div className="text-teal-600 dark:text-teal-400">
-                                  <span className="text-[11px] text-muted font-normal mr-1.5">Daily Authorized:</span>
-                                  ₹{formatMoney(dateGroup.totalAuthorizedAmount)}
+                                  <span className="text-[11px] text-muted font-normal mr-1.5">Authorized:</span>
+                                  ₹{formatMoney(userGroup.totalAuthorizedAmount)}
                                 </div>
                                 <div className="text-emerald-600 dark:text-emerald-400">
-                                  <span className="text-[11px] text-muted font-normal mr-1.5">Daily Approved:</span>
-                                  ₹{formatMoney(dateGroup.totalApprovedAmount)}
+                                  <span className="text-[11px] text-muted font-normal mr-1.5">Approved:</span>
+                                  ₹{formatMoney(userGroup.totalApprovedAmount)}
                                 </div>
                               </div>
                             </div>
                           </td>
                         </tr>
 
-                        {/* User Groups under this date */}
-                        {dateGroup.userGroups.map((userGroup) => (
-                          <Fragment key={`${dateGroup.dateKey}__${userGroup.userId}__${userGroup.workPlanId || "direct"}`}>
-                            {/* User Sub-Header Row */}
+                        {/* Date Groups under this User */}
+                        {userGroup.dateGroups.map((dateGroup) => (
+                          <Fragment key={`${userGroup.userId}__${dateGroup.dateKey}`}>
+                            {/* Date Sub-Header Row */}
                             <tr className="border-b border-border/70 bg-card hover:bg-surface-muted/20">
                               <td colSpan={15} className="px-5 py-2">
                                 <div className="flex items-center justify-between gap-3 flex-wrap">
                                   <div className="flex items-center gap-2 flex-wrap">
-                                    <div className="h-5 w-5 rounded-full bg-teal-500/10 text-teal-600 dark:text-teal-400 text-[10px] font-bold flex items-center justify-center shrink-0">
-                                      {userGroup.userName.charAt(0).toUpperCase()}
-                                    </div>
-                                    <span className="font-bold text-xs text-foreground">{userGroup.userName}</span>
+                                    <Calendar className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                                    <span className="font-bold text-xs text-foreground">{dateGroup.mainDate}</span>
+                                    {dateGroup.weekday && (
+                                      <span className="text-[11px] text-muted font-medium">({dateGroup.weekday})</span>
+                                    )}
+                                    {dateGroup.isToday && (
+                                      <span className="text-[10px] uppercase font-extrabold px-1.5 py-0.5 rounded-full bg-teal-500/10 text-teal-600 dark:text-teal-400 border border-teal-500/20">
+                                        Today
+                                      </span>
+                                    )}
                                     <span className="text-[11px] text-muted font-normal">
-                                      ({userGroup.expenses.length} {userGroup.expenses.length === 1 ? "claim" : "claims"})
+                                      ({dateGroup.expenses.length} {dateGroup.expenses.length === 1 ? "claim" : "claims"})
                                     </span>
                                     <div className="ml-2">
-                                      {userGroup.workPlan ? (
-                                        renderWorkPlanBadge(userGroup.workPlan)
+                                      {dateGroup.workPlan ? (
+                                        renderWorkPlanBadge(dateGroup.workPlan)
                                       ) : (
                                         <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] text-muted italic bg-surface-muted/50 border border-border/50">
-                                          Direct Claims (No Work Plan)
+                                          Direct Claims
                                         </span>
                                       )}
                                     </div>
@@ -2162,23 +2269,23 @@ export function DownloadExpensesModal({
                                   <div className="text-xs font-bold text-foreground whitespace-nowrap flex items-center gap-3">
                                     <div>
                                       <span className="text-[10px] text-muted font-normal mr-1.5">Claimed:</span>
-                                      ₹{formatMoney(userGroup.totalClaimedAmount)}
+                                      ₹{formatMoney(dateGroup.totalClaimedAmount)}
                                     </div>
                                     <div className="text-teal-600 dark:text-teal-400">
                                       <span className="text-[10px] text-muted font-normal mr-1.5">Authorized:</span>
-                                      ₹{formatMoney(userGroup.totalAuthorizedAmount)}
+                                      ₹{formatMoney(dateGroup.totalAuthorizedAmount)}
                                     </div>
                                     <div className="text-emerald-600 dark:text-emerald-400">
                                       <span className="text-[10px] text-muted font-normal mr-1.5">Approved:</span>
-                                      ₹{formatMoney(userGroup.totalApprovedAmount)}
+                                      ₹{formatMoney(dateGroup.totalApprovedAmount)}
                                     </div>
                                   </div>
                                 </div>
                               </td>
                             </tr>
 
-                            {/* User Claims */}
-                            {userGroup.expenses.map((e, idx) => {
+                            {/* Date Claims */}
+                            {dateGroup.expenses.map((e, idx) => {
                               const isBike = e.category === "Travel" && e.sub_category === "Private Bike";
                               const isCar = e.category === "Travel" && e.sub_category === "Private Car";
                               const startKm = e.start_reading ?? null;
@@ -2339,20 +2446,20 @@ export function DownloadExpensesModal({
                               );
                             })}
 
-                            {/* User Subtotal row if > 1 claim */}
-                            {userGroup.expenses.length > 1 && (
+                            {/* Date Subtotal row if > 1 claim */}
+                            {dateGroup.expenses.length > 1 && (
                               <tr className="bg-surface-muted/30 border-b border-border/60 text-xs">
                                 <td colSpan={3} className="px-3 py-1.5 text-right font-semibold text-muted">
-                                  Subtotal — {userGroup.userName}:
+                                  Subtotal — {dateGroup.mainDate}:
                                 </td>
                                 <td className="px-3 py-1.5 text-right font-bold text-foreground tabular-nums whitespace-nowrap">
-                                  ₹{formatMoney(userGroup.totalClaimedAmount)}
+                                  ₹{formatMoney(dateGroup.totalClaimedAmount)}
                                 </td>
                                 <td className="px-3 py-1.5 text-right font-extrabold text-teal-600 dark:text-teal-400 tabular-nums whitespace-nowrap">
-                                  ₹{formatMoney(userGroup.totalAuthorizedAmount)}
+                                  ₹{formatMoney(dateGroup.totalAuthorizedAmount)}
                                 </td>
                                 <td className="px-3 py-1.5 text-right font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums whitespace-nowrap">
-                                  ₹{formatMoney(userGroup.totalApprovedAmount)}
+                                  ₹{formatMoney(dateGroup.totalApprovedAmount)}
                                 </td>
                                 <td colSpan={9} />
                               </tr>
@@ -2360,20 +2467,20 @@ export function DownloadExpensesModal({
                           </Fragment>
                         ))}
 
-                        {/* Date Total Footer if > 1 user on this date */}
-                        {dateGroup.totalUsersCount > 1 && (
+                        {/* User Total Footer if > 1 date */}
+                        {userGroup.dateGroups.length > 1 && (
                           <tr className="bg-surface-muted/60 border-b-2 border-border text-xs font-bold">
                             <td colSpan={3} className="px-3 py-2 text-right text-foreground">
-                              Daily Total — {dateGroup.mainDate}:
+                              User Total — {userGroup.userName}:
                             </td>
                             <td className="px-3 py-2 text-right font-bold text-foreground tabular-nums whitespace-nowrap">
-                              ₹{formatMoney(dateGroup.totalClaimedAmount)}
+                              ₹{formatMoney(userGroup.totalClaimedAmount)}
                             </td>
                             <td className="px-3 py-2 text-right font-extrabold text-teal-600 dark:text-teal-400 tabular-nums whitespace-nowrap">
-                              ₹{formatMoney(dateGroup.totalAuthorizedAmount)}
+                              ₹{formatMoney(userGroup.totalAuthorizedAmount)}
                             </td>
                             <td className="px-3 py-2 text-right font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums whitespace-nowrap">
-                              ₹{formatMoney(dateGroup.totalApprovedAmount)}
+                              ₹{formatMoney(userGroup.totalApprovedAmount)}
                             </td>
                             <td colSpan={9} />
                           </tr>

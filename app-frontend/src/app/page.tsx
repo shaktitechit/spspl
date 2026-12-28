@@ -105,6 +105,22 @@ export default function LoginPage() {
         );
       }
 
+      const assignedPortals = Array.isArray(session.user?.portals)
+        ? session.user.portals
+        : [];
+      if (assignedPortals.length > 0) {
+        const hasAnyWebPortal = assignedPortals.some((p: any) => {
+          const devs = p?.allowed_devices;
+          if (!Array.isArray(devs) || devs.length === 0) return true;
+          return devs.some((d: unknown) => String(d || "").trim().toLowerCase() === "web");
+        });
+        if (!hasAnyWebPortal) {
+          throw new Error(
+            "Access denied: Web access is disabled for your assigned portals.",
+          );
+        }
+      }
+
       const home = resolveHomeFromUser(session.user);
       if (!home) {
         throw new Error(

@@ -587,6 +587,14 @@ export type WorkPlanVisitRecord = {
   meeting_with_engineer?: boolean;
   new_product_introduced?: boolean;
   order_received?: boolean;
+  visit_question_template?: string;
+  custom_question_answers?: Array<{
+    question_id?: string;
+    label?: string;
+    input_type?: string;
+    expected_answer?: string;
+    answer?: unknown;
+  }>;
   next_followup_date?: string;
   rescheduled_date?: string;
   created_by?: string | { _id?: string; name?: string; email?: string; role?: string };

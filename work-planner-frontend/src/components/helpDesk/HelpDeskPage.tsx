@@ -13,6 +13,7 @@ import {
   Users,
   X,
   ChevronDown,
+  Shield,
 } from "lucide-react";
 import {
   useGetHelpDeskStatsQuery,
@@ -26,14 +27,15 @@ import { ResolveHelpTicketModal } from "./ResolveHelpTicketModal";
 import { HelpTicketDetailModal } from "./HelpTicketDetailModal";
 import type {
   HelpTicketRecord,
+  HelpDeskScopeType,
 } from "@/types/helpDesk";
-import { readSessionFromStorage } from "@/utils/authStorage";
+import { readSessionFromStorage, isWpAdmin } from "@/utils/authStorage";
 
-type ScopeType = "all" | "tagged" | "created" | "needs_my_approval";
+type ScopeType = "replier" | "creator" | "admin" | "needs_my_approval";
 
 export function HelpDeskPage() {
   const [currentUser, setCurrentUser] = useState<any>(null);
-  const [scope, setScope] = useState<ScopeType>("tagged");
+  const [scope, setScope] = useState<ScopeType>("replier");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [priorityFilter, setPriorityFilter] = useState<string>("all");
@@ -55,6 +57,7 @@ export function HelpDeskPage() {
   }, []);
 
   const currentUserId = String(currentUser?._id || currentUser?.id || "");
+  const adminRole = isWpAdmin(currentUser);
 
   // Fetch Stats
   const { data: stats, refetch: refetchStats } = useGetHelpDeskStatsQuery(undefined, {
@@ -154,6 +157,7 @@ export function HelpDeskPage() {
       <HelpDeskStatsCards
         stats={stats}
         activeScope={scope}
+        isAdmin={adminRole}
         onSelectScope={(newScope) => {
           setScope(newScope);
           setPage(1);
@@ -168,17 +172,17 @@ export function HelpDeskPage() {
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1.5 lg:pb-0 scrollbar-none snap-x snap-mandatory -mx-1 px-1">
             <button
               onClick={() => {
-                setScope("tagged");
+                setScope("replier");
                 setPage(1);
               }}
               className={`snap-start flex items-center gap-1.5 rounded-xl px-3 py-2 sm:py-1.5 text-xs font-bold whitespace-nowrap active:scale-95 transition cursor-pointer shrink-0 ${
-                scope === "tagged"
+                scope === "replier"
                   ? "bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 shadow-xs"
                   : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
               }`}
             >
               <Users className="h-3.5 w-3.5" />
-              <span>Tagged to Me</span>
+              <span>Replier</span>
               {stats?.tagged_to_me_open ? (
                 <span className="ml-1 rounded-full bg-amber-500/20 px-1.5 py-0.2 text-[10px] font-black">
                   {stats.tagged_to_me_open}
@@ -188,17 +192,17 @@ export function HelpDeskPage() {
 
             <button
               onClick={() => {
-                setScope("created");
+                setScope("creator");
                 setPage(1);
               }}
               className={`snap-start flex items-center gap-1.5 rounded-xl px-3 py-2 sm:py-1.5 text-xs font-bold whitespace-nowrap active:scale-95 transition cursor-pointer shrink-0 ${
-                scope === "created"
+                scope === "creator"
                   ? "bg-primary/15 text-primary border border-primary/30 shadow-xs"
                   : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
               }`}
             >
               <Sparkles className="h-3.5 w-3.5" />
-              <span>Created by Me</span>
+              <span>Creator</span>
               {stats?.created_by_me_open ? (
                 <span className="ml-1 rounded-full bg-primary/20 px-1.5 py-0.2 text-[10px] font-black">
                   {stats.created_by_me_open}
@@ -226,19 +230,27 @@ export function HelpDeskPage() {
               ) : null}
             </button>
 
-            <button
-              onClick={() => {
-                setScope("all");
-                setPage(1);
-              }}
-              className={`snap-start flex items-center gap-1.5 rounded-xl px-3 py-2 sm:py-1.5 text-xs font-bold whitespace-nowrap active:scale-95 transition cursor-pointer shrink-0 ${
-                scope === "all"
-                  ? "bg-surface-muted text-foreground border border-border shadow-xs"
-                  : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
-              }`}
-            >
-              <span>All Tickets</span>
-            </button>
+            {adminRole && (
+              <button
+                onClick={() => {
+                  setScope("admin");
+                  setPage(1);
+                }}
+                className={`snap-start flex items-center gap-1.5 rounded-xl px-3 py-2 sm:py-1.5 text-xs font-bold whitespace-nowrap active:scale-95 transition cursor-pointer shrink-0 ${
+                  scope === "admin"
+                    ? "bg-violet-500/15 text-violet-600 dark:text-violet-400 border border-violet-500/30 shadow-xs"
+                    : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
+                }`}
+              >
+                <Shield className="h-3.5 w-3.5" />
+                <span>Admin</span>
+                {stats?.admin_all_open ? (
+                  <span className="ml-1 rounded-full bg-violet-500/20 px-1.5 py-0.2 text-[10px] font-black">
+                    {stats.admin_all_open}
+                  </span>
+                ) : null}
+              </button>
+            )}
           </div>
 
           {/* SEARCH INPUT & MOBILE FILTER TOGGLE */}
@@ -410,9 +422,9 @@ export function HelpDeskPage() {
           <div className="space-y-1">
             <h3 className="text-sm font-bold text-foreground">No Help Tickets Found</h3>
             <p className="text-xs text-muted max-w-sm mx-auto">
-              {scope === "tagged"
+              {scope === "replier"
                 ? "You currently have no open tickets tagged to you. Great job staying on top of teammate requests!"
-                : scope === "created"
+                : scope === "creator"
                 ? "You haven't created any help requests yet. Need assistance from another department or teammate? Raise one above."
                 : scope === "needs_my_approval"
                 ? "No solutions are currently waiting for your verification."
@@ -484,6 +496,13 @@ export function HelpDeskPage() {
       {/* CREATE HELP TICKET MODAL */}
       <CreateHelpTicketModal
         open={createModalOpen}
+        defaultScope={
+          scope === "admin" && adminRole
+            ? "admin"
+            : scope === "replier"
+              ? "replier"
+              : "creator"
+        }
         onClose={() => setCreateModalOpen(false)}
         onSuccess={(ticketId) => {
           setSelectedDetailTicketId(ticketId);
@@ -496,6 +515,7 @@ export function HelpDeskPage() {
       <HelpTicketDetailModal
         ticketId={selectedDetailTicketId}
         isOpen={Boolean(selectedDetailTicketId)}
+        activeScope={scope}
         onClose={() => setSelectedDetailTicketId(null)}
         onOpenResolveModal={(ticket) => {
           setResolvingTicket(ticket);

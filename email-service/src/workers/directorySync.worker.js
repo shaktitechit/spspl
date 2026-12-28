@@ -22,7 +22,7 @@ async function startMaintenanceWorkers() {
       if (job.name === 'startup-sync') {
         await subscriptionRenewQueue.add('startup-renew', {});
         await subscriptionRenewQueue.add('startup-ndr-backfill', {
-          since: process.env.NDR_BACKFILL_SINCE || '2026-12-23T00:00:00Z',
+          since: process.env.NDR_BACKFILL_SINCE || undefined,
         });
       }
 

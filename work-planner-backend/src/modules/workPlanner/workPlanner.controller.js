@@ -395,3 +395,43 @@ exports.updateSeniorRemarkStatus = asyncHandler(async (req, res) => {
   });
 });
 
+exports.listVisitQuestionTemplates = asyncHandler(async (_req, res) => {
+  const data = await service.listVisitQuestionTemplates();
+  res.json({ success: true, data });
+});
+
+exports.createVisitQuestionTemplate = asyncHandler(async (req, res) => {
+  const data = await service.createVisitQuestionTemplate(req.body || {}, req.user);
+  res.status(201).json({ success: true, data });
+});
+
+exports.updateVisitQuestionTemplate = asyncHandler(async (req, res) => {
+  const data = await service.updateVisitQuestionTemplate(req.params.templateId, req.body || {}, req.user);
+  res.json({ success: true, data });
+});
+
+exports.deleteVisitQuestionTemplate = asyncHandler(async (req, res) => {
+  const data = await service.deleteVisitQuestionTemplate(req.params.templateId, req.user);
+  res.json({ success: true, data });
+});
+
+exports.listExpenseTemplates = asyncHandler(async (_req, res) => {
+  const data = await service.listExpenseTemplates();
+  res.json({ success: true, data });
+});
+
+exports.createExpenseTemplate = asyncHandler(async (req, res) => {
+  const data = await service.createExpenseTemplate(req.body || {}, req.user);
+  res.status(201).json({ success: true, data });
+});
+
+exports.updateExpenseTemplate = asyncHandler(async (req, res) => {
+  const data = await service.updateExpenseTemplate(req.params.templateId, req.body || {}, req.user);
+  res.json({ success: true, data });
+});
+
+exports.deleteExpenseTemplate = asyncHandler(async (req, res) => {
+  const data = await service.deleteExpenseTemplate(req.params.templateId, req.user);
+  res.json({ success: true, data });
+});
+

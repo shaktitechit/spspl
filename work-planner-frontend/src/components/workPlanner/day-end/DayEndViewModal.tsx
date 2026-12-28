@@ -12,6 +12,7 @@ import {
   Image as ImageIcon,
   FileSpreadsheet,
   File,
+  Download,
 } from "lucide-react";
 import type { WorkPlanDayEnd } from "@/types/workPlanner";
 import { WORK_PLANNER_SERVICE_URL, resolvePublicAssetUrl, withAccessToken } from "@/lib/env";
@@ -21,6 +22,7 @@ interface DayEndViewModalProps {
   dayEnd?: WorkPlanDayEnd;
   isOpen: boolean;
   onClose: () => void;
+  onDownloadPdf?: () => void;
 }
 
 function formatFileSize(bytes?: number): string {
@@ -58,7 +60,7 @@ function getFileIcon(mimeType?: string, fileName?: string) {
   return <File className="h-4 w-4 text-slate-400 shrink-0" />;
 }
 
-export function DayEndViewModal({ dayEnd, isOpen, onClose }: DayEndViewModalProps) {
+export function DayEndViewModal({ dayEnd, isOpen, onClose, onDownloadPdf }: DayEndViewModalProps) {
   if (!isOpen || !dayEnd) return null;
 
   const sessionToken = readSessionFromStorage()?.token;
@@ -172,7 +174,17 @@ export function DayEndViewModal({ dayEnd, isOpen, onClose }: DayEndViewModalProp
         </div>
 
         {/* Footer */}
-        <div className="border-t border-border bg-surface px-5 py-3 flex justify-end shrink-0">
+        <div className="border-t border-border bg-surface px-5 py-3 flex justify-end gap-2 shrink-0">
+          {onDownloadPdf && (
+            <button
+              type="button"
+              onClick={onDownloadPdf}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 transition cursor-pointer"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Download Day-End PDF
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}

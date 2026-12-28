@@ -66,7 +66,7 @@ export function getOpmsPortalAccess(
     : Array.isArray(u.portal_access)
       ? u.portal_access
       : [];
-  return (
+  const entry =
     portals.find(
       (p) =>
         p &&
@@ -74,8 +74,17 @@ export function getOpmsPortalAccess(
           p.portal === OPMS_PORTAL_CODE ||
           (p as { code?: string }).code === OPMS_PORTAL_CODE ||
           (typeof p.portal_name === "string" && p.portal_name.toLowerCase().includes("opms"))),
-    ) || null
-  );
+    ) || null;
+  if (!entry) return null;
+  const rawDevices = (entry as { allowed_devices?: unknown[] }).allowed_devices;
+  if (
+    Array.isArray(rawDevices) &&
+    rawDevices.length > 0 &&
+    !rawDevices.some((d) => String(d || "").trim().toLowerCase() === "web")
+  ) {
+    return null;
+  }
+  return entry;
 }
 
 export function getOpmsAccessRoles(user: unknown): string[] {

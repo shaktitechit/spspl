@@ -68,6 +68,10 @@ export default function EditUserPage() {
         portal_code: p.portal_code || (p.portal?.code ?? ""),
         portal_name: p.portal_name || (p.portal?.name ?? ""),
         access_roles: Array.isArray(p.access_roles) ? p.access_roles : (p.access_role ? [p.access_role] : []),
+        allowed_devices:
+          Array.isArray(p.allowed_devices) && p.allowed_devices.length > 0
+            ? p.allowed_devices
+            : ["web", "mobile_app"],
       }));
 
       setUser(u);

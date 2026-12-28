@@ -27,9 +27,6 @@ export function MobileBottomNav({
   const isPlansActive =
     (pathname.startsWith("/dashboard/plans") && !pathname.startsWith("/dashboard/plans/calendar")) ||
     pathname.startsWith("/dashboard/team-plans");
-  const isTasksVisitsActive =
-    pathname.startsWith("/dashboard/tasks-visits") ||
-    pathname.startsWith("/dashboard/team-tasks-visits");
   const isExpensesActive = pathname.startsWith("/dashboard/expenses");
   const isDirectivesActive = pathname.startsWith("/dashboard/senior-remarks");
 
@@ -45,12 +42,6 @@ export function MobileBottomNav({
       href: "/dashboard/plans",
       icon: CheckSquare,
       active: isPlansActive,
-    },
-    {
-      name: "Visits & Tasks",
-      href: "/dashboard/tasks-visits",
-      icon: CalendarDays,
-      active: isTasksVisitsActive,
     },
     {
       name: "Passbook",

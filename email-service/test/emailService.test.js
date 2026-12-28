@@ -387,7 +387,88 @@ test('backfillInboxNdrs scans active mailboxes since given date and marks matchi
     assert.equal(updatedCalls[0].update.$set.status, 'failed');
     assert.equal(updatedCalls[0].update.$set.error.isBounce, true);
     assert.equal(updatedCalls[0].update.$set.error.code, 'NDR_BOUNCE');
+    assert.equal(updatedCalls[0].update.$set.error.statusCode, '5.1.1');
     assert.equal(updatedCalls[0].update.$set.error.message, '550 5.1.1 Address does not exist');
+  } finally {
+    TenantUser.find = origUsersFind;
+    EmailLog.findOne = origLogFindOne;
+    EmailLog.updateOne = origLogUpdateOne;
+    graphClient.isConfigured = origIsConfigured;
+    graphClient.get = origGet;
+  }
+});
+
+test('parseNdrDetails extracts full body text (>255 chars) and SMTP statusCode, and backfill enriches truncated bounces over last 14 days', async () => {
+  const { backfillInboxNdrs } = require('../src/modules/tracking/webhook.service');
+  const longReasonHtml =
+    '<p>Delivery has failed to these recipients or groups:</p>' +
+    '<p>user@example.com<br/>Policy violation or system error. ' +
+    'Additional diagnostic details from the remote mail server follow below for your administrator to review. ' +
+    'Remote server returned \'554 30 This mailbox is disabled (554.30)\'.</p>';
+
+  const ndrMsg = {
+    id: 'm-ndr-long',
+    from: { emailAddress: { address: 'postmaster@company.com' } },
+    subject: 'Undeliverable: Invoice',
+    internetMessageHeaders: [{ name: 'X-OPMS-Email-Id', value: 'email-long-1' }],
+    body: { contentType: 'html', content: longReasonHtml },
+    bodyPreview: 'Delivery has failed to these recipients or groups: user@example.com Policy violation or system error.',
+  };
+
+  const parsed = parseNdrDetails(ndrMsg);
+  assert.ok(parsed.reason.length > 255, `Expected full reason >255 chars, got ${parsed.reason.length}`);
+  assert.match(parsed.reason, /554 30 This mailbox is disabled \(554\.30\)/);
+  assert.equal(parsed.statusCode, '554.30');
+
+  const origUsersFind = TenantUser.find;
+  const origLogFindOne = EmailLog.findOne;
+  const origLogUpdateOne = EmailLog.updateOne;
+  const origIsConfigured = graphClient.isConfigured;
+  const origGet = graphClient.get;
+
+  const updatedCalls = [];
+  const requestedUrls = [];
+  const origFailedAt = new Date('2026-12-20T10:00:00.000Z');
+
+  graphClient.isConfigured = () => true;
+  TenantUser.find = () => ({ select: () => ({ lean: async () => [{ graphId: 'user-1' }] }) });
+  graphClient.get = async (url) => {
+    requestedUrls.push(url);
+    return { value: [ndrMsg] };
+  };
+  EmailLog.findOne = async ({ emailId }) =>
+    emailId === 'email-long-1'
+      ? {
+          emailId: 'email-long-1',
+          status: 'failed',
+          failedAt: origFailedAt,
+          batchId: null,
+          error: {
+            code: 'NDR_BOUNCE',
+            message: ndrMsg.bodyPreview,
+            isBounce: true,
+          },
+        }
+      : null;
+  EmailLog.updateOne = async (filter, update) => {
+    updatedCalls.push({ filter, update });
+    return { modifiedCount: 1 };
+  };
+
+  try {
+    const beforeCall = Date.now();
+    const res = await backfillInboxNdrs();
+    assert.equal(res.updatedLogs, 1);
+    assert.equal(updatedCalls.length, 1);
+    assert.equal(updatedCalls[0].update.$set.failedAt, origFailedAt);
+    assert.equal(updatedCalls[0].update.$set.error.statusCode, '554.30');
+    assert.ok(updatedCalls[0].update.$set.error.message.length > 255);
+
+    // Default since should be ~14 days ago
+    const m = requestedUrls[0].match(/receivedDateTime ge ([^&]+)/);
+    assert.ok(m, 'Expected receivedDateTime filter in Graph query');
+    const daysAgo = (beforeCall - new Date(m[1]).getTime()) / (24 * 60 * 60 * 1000);
+    assert.ok(daysAgo >= 13.9 && daysAgo <= 14.1, `Expected ~14 days ago, got ${daysAgo}`);
   } finally {
     TenantUser.find = origUsersFind;
     EmailLog.findOne = origLogFindOne;

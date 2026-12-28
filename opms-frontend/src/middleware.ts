@@ -37,7 +37,7 @@ async function exchangeHandoff(code: string): Promise<IssuedSession | null> {
     const res = await fetch(`${authServiceBase()}/api/auth/handoff/exchange`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code }),
+      body: JSON.stringify({ code, portal_code: "opms", device_type: "web" }),
     });
     if (!res.ok) return null;
     const data = (await res.json()) as {

@@ -97,7 +97,12 @@ export default function LoginPage() {
     }
 
     try {
-      const res = await loginMut({ email, password }).unwrap();
+      const res = await loginMut({
+        email,
+        password,
+        portal_code: "lead_manager",
+        device_type: "web",
+      }).unwrap();
       if (!hasLeadManagerPortalAccess(res.user)) {
         throw new Error(
           "Access denied: You do not have permission for the Lead Manager portal.",

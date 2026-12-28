@@ -3,6 +3,7 @@
 import React from "react";
 import {
   AlertCircle,
+  Camera,
   Clock,
   DollarSign,
   MapPin,
@@ -294,191 +295,86 @@ export function UserPolicyRulesPanel({
           </div>
         </div>
 
-        {/* 3. Expense Claims & Allowance Limits */}
+        {/* 3. Geolocation Settings */}
         <div className="rounded-2xl border border-border bg-card p-5 shadow-2xs space-y-4">
-          <div className="flex items-center gap-2 border-b border-border pb-3">
-            <DollarSign className="h-4 w-4 text-emerald-500" />
+          <div className="flex items-center gap-2 border-b border-border pb-2.5">
+            <MapPin className="h-4 w-4 text-sky-500" />
             <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
-              3. Expense &amp; Allowance Limits
+              3. Geolocation Settings (My Scope)
             </h3>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
-            <div>
-              <label className="font-semibold text-foreground flex items-center justify-between">
-                <span>Daily Outstation Limit (₹)</span>
-                {isOverridden("dailyOutstationAllowanceLimit") && (
-                  <span className="text-[9px] font-bold text-primary uppercase">Custom</span>
-                )}
-              </label>
-              <input
-                type="number"
-                min={0}
-                disabled={readOnly}
-                value={Number(val("dailyOutstationAllowanceLimit", 600))}
-                onChange={(e) => setField("dailyOutstationAllowanceLimit", Number(e.target.value))}
-                className="mt-1 w-full rounded-xl border border-border bg-surface-muted px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
-              />
-            </div>
-
-            <div>
-              <label className="font-semibold text-foreground flex items-center justify-between">
-                <span>2-Wheeler Fuel (₹/km)</span>
-                {isOverridden("fuelRateTwoWheelerPerKm") && (
-                  <span className="text-[9px] font-bold text-primary uppercase">Custom</span>
-                )}
-              </label>
-              <input
-                type="number"
-                step="0.5"
-                min={0}
-                disabled={readOnly}
-                value={Number(val("fuelRateTwoWheelerPerKm", 3.5))}
-                onChange={(e) => setField("fuelRateTwoWheelerPerKm", Number(e.target.value))}
-                className="mt-1 w-full rounded-xl border border-border bg-surface-muted px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
-              />
-            </div>
-
-            <div>
-              <label className="font-semibold text-foreground flex items-center justify-between">
-                <span>4-Wheeler Fuel (₹/km)</span>
-                {isOverridden("fuelRateFourWheelerPerKm") && (
-                  <span className="text-[9px] font-bold text-primary uppercase">Custom</span>
-                )}
-              </label>
-              <input
-                type="number"
-                step="0.5"
-                min={0}
-                disabled={readOnly}
-                value={Number(val("fuelRateFourWheelerPerKm", 6.0))}
-                onChange={(e) => setField("fuelRateFourWheelerPerKm", Number(e.target.value))}
-                className="mt-1 w-full rounded-xl border border-border bg-surface-muted px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
-              />
-            </div>
-
-            <div>
-              <label className="font-semibold text-foreground flex items-center justify-between">
-                <span>Receipt Threshold (₹)</span>
-                {isOverridden("receiptRequiredThresholdAmount") && (
-                  <span className="text-[9px] font-bold text-primary uppercase">Custom</span>
-                )}
-              </label>
-              <input
-                type="number"
-                min={0}
-                disabled={readOnly}
-                value={Number(val("receiptRequiredThresholdAmount", 200))}
-                onChange={(e) => setField("receiptRequiredThresholdAmount", Number(e.target.value))}
-                className="mt-1 w-full rounded-xl border border-border bg-surface-muted px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
-              />
-            </div>
-
-            <div>
-              <label className="font-semibold text-foreground flex items-center justify-between">
-                <span>Submission Window (Days)</span>
-                {isOverridden("expenseSubmissionWindowDays") && (
-                  <span className="text-[9px] font-bold text-primary uppercase">Custom</span>
-                )}
-              </label>
-              <input
-                type="number"
-                min={0}
-                disabled={readOnly}
-                value={Number(val("expenseSubmissionWindowDays", 3))}
-                onChange={(e) => setField("expenseSubmissionWindowDays", Number(e.target.value))}
-                className="mt-1 w-full rounded-xl border border-border bg-surface-muted px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2 pt-1 text-xs">
+          <div className="space-y-2 text-xs">
             <label className="flex items-center justify-between rounded-xl border border-border/60 bg-surface-muted/50 px-3 py-2 cursor-pointer">
-              <span className="font-semibold text-foreground">Two-Level Approval Required</span>
+              <span className="font-semibold text-foreground">Attendance Geolocation</span>
               <input
                 type="checkbox"
                 disabled={readOnly}
-                checked={Boolean(val("twoLevelApprovalRequired", false))}
-                onChange={(e) => setField("twoLevelApprovalRequired", e.target.checked)}
+                checked={Boolean(val("attendanceGeolocationRequired", false))}
+                onChange={(e) => setField("attendanceGeolocationRequired", e.target.checked)}
+                className="h-4 w-4 accent-primary"
+              />
+            </label>
+            <label className="flex items-center justify-between rounded-xl border border-border/60 bg-surface-muted/50 px-3 py-2 cursor-pointer">
+              <span className="font-semibold text-foreground">Field Visits Check-In Geolocation</span>
+              <input
+                type="checkbox"
+                disabled={readOnly}
+                checked={Boolean(val("visitCheckInGeolocationRequired", false))}
+                onChange={(e) => setField("visitCheckInGeolocationRequired", e.target.checked)}
+                className="h-4 w-4 accent-primary"
+              />
+            </label>
+            <label className="flex items-center justify-between rounded-xl border border-border/60 bg-surface-muted/50 px-3 py-2 cursor-pointer">
+              <span className="font-semibold text-foreground">Field Visits Check-Out Geolocation</span>
+              <input
+                type="checkbox"
+                disabled={readOnly}
+                checked={Boolean(val("visitCheckOutGeolocationRequired", false))}
+                onChange={(e) => setField("visitCheckOutGeolocationRequired", e.target.checked)}
                 className="h-4 w-4 accent-primary"
               />
             </label>
           </div>
         </div>
 
-        {/* 4. Field Visits & GPS Geofencing */}
+        {/* 6. Selfie Settings */}
         <div className="rounded-2xl border border-border bg-card p-5 shadow-2xs space-y-4">
-          <div className="flex items-center gap-2 border-b border-border pb-3">
-            <MapPin className="h-4 w-4 text-sky-500" />
+          <div className="flex items-center gap-2 border-b border-border pb-2.5">
+            <Camera className="h-4 w-4 text-emerald-500" />
             <h3 className="text-xs font-black uppercase tracking-wider text-foreground">
-              4. Field Visits &amp; GPS Geofencing
+              4. Selfie Settings (My Scope)
             </h3>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 text-xs">
-            <div>
-              <label className="font-semibold text-foreground flex items-center justify-between">
-                <span>Geofence Tolerance (m)</span>
-                {isOverridden("geofenceToleranceMeters") && (
-                  <span className="text-[9px] font-bold text-primary uppercase">Custom</span>
-                )}
-              </label>
-              <input
-                type="number"
-                min={50}
-                disabled={readOnly}
-                value={Number(val("geofenceToleranceMeters", 500))}
-                onChange={(e) => setField("geofenceToleranceMeters", Number(e.target.value))}
-                className="mt-1 w-full rounded-xl border border-border bg-surface-muted px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
-              />
-            </div>
-
-            <div>
-              <label className="font-semibold text-foreground flex items-center justify-between">
-                <span>Min Visit Duration (min)</span>
-                {isOverridden("minVisitDurationMinutes") && (
-                  <span className="text-[9px] font-bold text-primary uppercase">Custom</span>
-                )}
-              </label>
-              <input
-                type="number"
-                min={0}
-                disabled={readOnly}
-                value={Number(val("minVisitDurationMinutes", 15))}
-                onChange={(e) => setField("minVisitDurationMinutes", Number(e.target.value))}
-                className="mt-1 w-full rounded-xl border border-border bg-surface-muted px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
-              />
-            </div>
-          </div>
-
-          <div className="space-y-2 pt-1 text-xs">
+          <div className="space-y-2 text-xs">
             <label className="flex items-center justify-between rounded-xl border border-border/60 bg-surface-muted/50 px-3 py-2 cursor-pointer">
-              <span className="font-semibold text-foreground">Mandatory GPS Check-In</span>
+              <span className="font-semibold text-foreground">Attendance Selfie</span>
               <input
                 type="checkbox"
                 disabled={readOnly}
-                checked={Boolean(val("mandatoryGpsCheckIn", true))}
-                onChange={(e) => setField("mandatoryGpsCheckIn", e.target.checked)}
+                checked={Boolean(val("attendanceSelfieRequired", false))}
+                onChange={(e) => setField("attendanceSelfieRequired", e.target.checked)}
                 className="h-4 w-4 accent-primary"
               />
             </label>
             <label className="flex items-center justify-between rounded-xl border border-border/60 bg-surface-muted/50 px-3 py-2 cursor-pointer">
-              <span className="font-semibold text-foreground">Mandatory Visit Photo</span>
+              <span className="font-semibold text-foreground">Field Visits Check-In Selfie</span>
               <input
                 type="checkbox"
                 disabled={readOnly}
-                checked={Boolean(val("mandatoryVisitPhoto", false))}
-                onChange={(e) => setField("mandatoryVisitPhoto", e.target.checked)}
+                checked={Boolean(val("visitCheckInSelfieRequired", false))}
+                onChange={(e) => setField("visitCheckInSelfieRequired", e.target.checked)}
                 className="h-4 w-4 accent-primary"
               />
             </label>
             <label className="flex items-center justify-between rounded-xl border border-border/60 bg-surface-muted/50 px-3 py-2 cursor-pointer">
-              <span className="font-semibold text-foreground">Allow Offline Visit Logging</span>
+              <span className="font-semibold text-foreground">Field Visits Check-Out Selfie</span>
               <input
                 type="checkbox"
                 disabled={readOnly}
-                checked={Boolean(val("allowOfflineVisitLogging", true))}
-                onChange={(e) => setField("allowOfflineVisitLogging", e.target.checked)}
+                checked={Boolean(val("visitCheckOutSelfieRequired", false))}
+                onChange={(e) => setField("visitCheckOutSelfieRequired", e.target.checked)}
                 className="h-4 w-4 accent-primary"
               />
             </label>

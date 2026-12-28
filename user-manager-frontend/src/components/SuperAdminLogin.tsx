@@ -87,8 +87,8 @@ export function SuperAdminLogin({
     if (typeof window !== "undefined") {
       const sp = new URLSearchParams(window.location.search);
       const err = sp.get("error");
-      if (err === "access_denied" || err === "unauthorized") {
-        setError("Access Denied: Only users with User Manager portal access can access this portal.");
+      if (err === "access_denied" || err === "unauthorized" || err === "device_not_allowed") {
+        setError("Access Denied: Only users with web-enabled User Manager portal access can access this portal.");
       }
     }
   }, []);
@@ -103,7 +103,12 @@ export function SuperAdminLogin({
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: email.trim(), password }),
+        body: JSON.stringify({
+          email: email.trim(),
+          password,
+          portal_code: "user_manager",
+          device_type: "web",
+        }),
       });
 
       const data = await res.json();

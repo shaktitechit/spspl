@@ -107,9 +107,33 @@ export function ExpenseListSection({
     (userSettingsData as any)?.effectivePolicies ||
     portalSettingsData ||
     getPortalAdminSettings();
+  const expenseTemplate = (userSettingsData as any)?.expenseTemplate || null;
+  const effectiveExpenseRules: Array<any> = Array.isArray((userSettingsData as any)?.effectiveExpenseRules)
+    ? (userSettingsData as any).effectiveExpenseRules
+    : [];
   const expenseWindowDays = Math.max(1, Number(effectivePolicy?.expenseSubmissionWindowDays ?? 3));
   const bikeRate = Number(effectivePolicy?.fuelRateTwoWheelerPerKm ?? 3.5);
   const fourWheelerRate = Number(effectivePolicy?.fuelRateFourWheelerPerKm ?? 6.0);
+  const dailyOutstationLimit = Number(effectivePolicy?.dailyOutstationAllowanceLimit ?? 600);
+  const receiptThreshold = Number(effectivePolicy?.receiptRequiredThresholdAmount ?? 200);
+  const twoLevelApproval = Boolean(effectivePolicy?.twoLevelApprovalRequired);
+
+  function matchExpenseRule(exp: WorkPlanExpenseRecord) {
+    if (!effectiveExpenseRules.length) return null;
+    const cat = String(exp.category || "");
+    const sub = String(exp.sub_category || "").toLowerCase();
+    return (
+      effectiveExpenseRules.find(
+        (r) =>
+          r.category === cat &&
+          r.sub_category &&
+          sub &&
+          String(r.sub_category).toLowerCase() === sub
+      ) ||
+      effectiveExpenseRules.find((r) => r.category === cat && !r.sub_category) ||
+      null
+    );
+  }
 
   const windowOpen = isElevated || canAddExpenseForPlanDate(plan.plan_date, new Date(), expenseWindowDays);
   const windowHint = isElevated
@@ -219,7 +243,7 @@ export function ExpenseListSection({
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
           {draftCount > 0 && (windowOpen || isManager) ? (
             <button
               type="button"
@@ -248,6 +272,38 @@ export function ExpenseListSection({
             <Plus className="h-4 w-4" />
             Add Expense Claim
           </button>
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-[11px] flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <span className="font-bold text-primary">
+            Expense Template: {expenseTemplate?.name || "Portal Default Policy"}
+          </span>
+          <span className="text-muted">•</span>
+          <span className="font-semibold text-foreground">
+            Claimed: ₹{formatMoney(plan.expense_total)}
+            {dailyOutstationLimit > 0 ? ` / ₹${dailyOutstationLimit} Daily Limit` : ""}
+          </span>
+          {dailyOutstationLimit > 0 && Number(plan.expense_total || 0) > dailyOutstationLimit && (
+            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400">
+              Exceeds Daily Limit
+            </span>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-muted">
+          <span>2W: ₹{bikeRate}/km</span>
+          <span>•</span>
+          <span>4W: ₹{fourWheelerRate}/km</span>
+          <span>•</span>
+          <span>Receipt &gt; ₹{receiptThreshold}</span>
+          <span>•</span>
+          <span>Window: {expenseWindowDays}d</span>
+          {twoLevelApproval && (
+            <span className="rounded bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-bold text-sky-600 dark:text-sky-400">
+              2-Level Approval
+            </span>
+          )}
         </div>
       </div>
 
@@ -491,7 +547,37 @@ export function ExpenseListSection({
                         ) : null}
                       </td>
                       <td className="px-4 py-3 font-medium tabular-nums text-foreground">
-                        ₹{formatMoney(exp.amount)}
+                        <div>₹{formatMoney(exp.amount)}</div>
+                        {(() => {
+                          const rule = matchExpenseRule(exp);
+                          if (!rule) return null;
+                          const cap = Number(rule.max_amount || 0);
+                          const exceedsCap = cap > 0 && Number(exp.amount || 0) > cap;
+                          const hasAtt =
+                            Boolean(exp.receipt_attachment) ||
+                            (Array.isArray(exp.attachments) && exp.attachments.length > 0);
+                          const missingReceipt = Boolean(rule.receipt_required) && !hasAtt;
+                          return (
+                            <div className="mt-0.5 flex flex-wrap gap-1 text-[10px]">
+                              {cap > 0 && (
+                                <span
+                                  className={`rounded px-1.5 py-0.2 font-semibold ${
+                                    exceedsCap
+                                      ? "bg-rose-500/15 text-rose-600 dark:text-rose-400"
+                                      : "bg-surface-muted text-muted"
+                                  }`}
+                                >
+                                  {exceedsCap ? `Exceeds Cap ₹${cap}` : `Cap ₹${cap}`}
+                                </span>
+                              )}
+                              {missingReceipt && (
+                                <span className="rounded bg-amber-500/15 px-1.5 py-0.2 font-semibold text-amber-600 dark:text-amber-400">
+                                  Receipt Missing
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
                       <td className="px-4 py-3 font-bold tabular-nums">
                         {(exp as any).authorized_amount != null || exp.status === "authorized" || exp.status === "approved" ? (
@@ -662,6 +748,7 @@ export function ExpenseListSection({
           defaultDate={plan.plan_date}
           planStatus={plan.status}
           salesUserId={planSalesUserId}
+          isReviewScope={isManager}
           windowDays={expenseWindowDays}
           onClose={() => {
             setFormOpen(false);

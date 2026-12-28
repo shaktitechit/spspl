@@ -31,6 +31,7 @@ const emailLogSchema = new mongoose.Schema(
     failedAt: { type: Date },
     error: {
       code: { type: String },
+      statusCode: { type: String },
       message: { type: String },
       graphStatusCode: { type: Number },
       isBounce: { type: Boolean, default: false },

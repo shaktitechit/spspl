@@ -117,6 +117,34 @@ async function assertDepartmentExists(departmentCode) {
   return code;
 }
 
+const VALID_DEVICES = new Set(['web', 'mobile_app']);
+const DEFAULT_ALLOWED_DEVICES = ['web', 'mobile_app'];
+
+function normalizeAllowedDevices(rawDevices) {
+  if (rawDevices === undefined) {
+    return [...DEFAULT_ALLOWED_DEVICES];
+  }
+  if (!Array.isArray(rawDevices)) {
+    throw new ApiError(400, 'allowed_devices must be an array');
+  }
+  const seen = new Set();
+  const normalized = [];
+  for (const d of rawDevices) {
+    const val = String(d || '').trim().toLowerCase();
+    if (!VALID_DEVICES.has(val)) {
+      throw new ApiError(400, `Invalid allowed_device "${d}". Allowed values: web, mobile_app`);
+    }
+    if (!seen.has(val)) {
+      seen.add(val);
+      normalized.push(val);
+    }
+  }
+  if (normalized.length === 0) {
+    throw new ApiError(400, 'At least one allowed device (web or mobile_app) is required per portal');
+  }
+  return normalized;
+}
+
 async function resolvePortalsForUser(portalsArray) {
   if (!Array.isArray(portalsArray)) return [];
   const resolved = [];
@@ -142,11 +170,13 @@ async function resolvePortalsForUser(portalsArray) {
         .map((r) => String(r || '').trim().toLowerCase())
         .filter(Boolean);
       const singleRole = normalizedRoles.length > 0 ? [normalizedRoles[0]] : [];
+      const allowedDevices = normalizeAllowedDevices(item.allowed_devices);
 
       resolved.push({
         portal: portalDoc._id,
         portal_code: portalDoc.code,
         access_roles: singleRole,
+        allowed_devices: allowedDevices,
       });
     }
   }

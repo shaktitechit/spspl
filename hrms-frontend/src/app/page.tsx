@@ -106,7 +106,12 @@ export default function LoginPage() {
 
     try {
       setAuthError(null);
-      const res = await loginMut({ email, password }).unwrap();
+      const res = await loginMut({
+        email,
+        password,
+        portal_code: "hrms",
+        device_type: "web",
+      }).unwrap();
       if (!res?.token || !res?.user) {
         toast.error("Invalid login response");
         return;

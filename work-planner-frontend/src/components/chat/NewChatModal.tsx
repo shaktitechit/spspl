@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import { X, Users, MessageSquare, Check } from "lucide-react";
 import { useGetUsersQuery } from "@/store/api/authApiSlice";
+import { useGetHelpDeskUsersQuery } from "@/store/api/helpDeskApiSlice";
 import {
   useCreateDirectConversationMutation,
   useCreateGroupConversationMutation,
@@ -18,7 +19,17 @@ interface NewChatModalProps {
 
 export function NewChatModal({ open, onClose, onCreated }: NewChatModalProps) {
   const { currentUserId, joinRoom } = useChat();
-  const { data: users = [] } = useGetUsersQuery(undefined, { skip: !open });
+  const { data: authUsers = [] } = useGetUsersQuery(undefined, { skip: !open });
+  const { data: helpDeskUsers = [] } = useGetHelpDeskUsersQuery(undefined, { skip: !open });
+
+  const users = useMemo(() => {
+    const map = new Map<string, any>();
+    [...helpDeskUsers, ...authUsers].forEach((u: any) => {
+      const uid = String(u?._id || u?.id || "");
+      if (uid && !map.has(uid)) map.set(uid, u);
+    });
+    return Array.from(map.values());
+  }, [authUsers, helpDeskUsers]);
 
   const [mode, setMode] = useState<"direct" | "group">("direct");
   const [groupName, setGroupName] = useState("");

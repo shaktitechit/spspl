@@ -15,12 +15,14 @@ import type { HelpDeskStats } from "@/types/helpDesk";
 interface HelpDeskStatsCardsProps {
   stats?: HelpDeskStats;
   activeScope: string;
-  onSelectScope: (scope: "all" | "tagged" | "created" | "needs_my_approval") => void;
+  isAdmin?: boolean;
+  onSelectScope: (scope: "replier" | "creator" | "admin" | "needs_my_approval") => void;
 }
 
 export function HelpDeskStatsCards({
   stats,
   activeScope,
+  isAdmin = false,
   onSelectScope,
 }: HelpDeskStatsCardsProps) {
   const taggedCount = stats?.tagged_to_me_open ?? 0;
@@ -31,11 +33,11 @@ export function HelpDeskStatsCards({
 
   return (
     <div className="flex overflow-x-auto sm:grid sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4 no-scrollbar pb-1 sm:pb-0 scroll-smooth snap-x snap-mandatory">
-      {/* 1. Tagged to Me / Assigned */}
+      {/* 1. Replier Queue (Tagged to Me) */}
       <div
-        onClick={() => onSelectScope("tagged")}
+        onClick={() => onSelectScope("replier")}
         className={`relative overflow-hidden rounded-2xl border p-3.5 sm:p-5 transition-all duration-200 cursor-pointer select-none min-w-[170px] sm:min-w-0 flex-1 shrink-0 snap-start active:scale-[0.98] ${
-          activeScope === "tagged"
+          activeScope === "replier" || activeScope === "tagged"
             ? "border-amber-500/50 bg-amber-500/10 ring-2 ring-amber-500/30 shadow-md"
             : "border-border bg-card hover:bg-surface-muted/60 hover:border-border/80 shadow-xs"
         }`}
@@ -43,7 +45,7 @@ export function HelpDeskStatsCards({
         <div className="flex items-center justify-between">
           <span className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
             <UserCheck className="h-3.5 w-3.5" />
-            Tagged to Me
+            Replier Queue
           </span>
           <div className="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
             <UserCheck className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
@@ -60,11 +62,11 @@ export function HelpDeskStatsCards({
         </div>
       </div>
 
-      {/* 2. My Created Tickets */}
+      {/* 2. My Created Tickets (Creator Scope) */}
       <div
-        onClick={() => onSelectScope("created")}
+        onClick={() => onSelectScope("creator")}
         className={`relative overflow-hidden rounded-2xl border p-3.5 sm:p-5 transition-all duration-200 cursor-pointer select-none min-w-[170px] sm:min-w-0 flex-1 shrink-0 snap-start active:scale-[0.98] ${
-          activeScope === "created"
+          activeScope === "creator" || activeScope === "created"
             ? "border-primary/50 bg-primary/10 ring-2 ring-primary/30 shadow-md"
             : "border-border bg-card hover:bg-surface-muted/60 hover:border-border/80 shadow-xs"
         }`}
@@ -72,7 +74,7 @@ export function HelpDeskStatsCards({
         <div className="flex items-center justify-between">
           <span className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
             <Send className="h-3.5 w-3.5" />
-            Created by Me
+            Creator Tickets
           </span>
           <div className="flex h-7 w-7 sm:h-8 sm:w-8 items-center justify-center rounded-xl bg-primary/15 text-primary">
             <Send className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
@@ -120,11 +122,11 @@ export function HelpDeskStatsCards({
         </div>
       </div>
 
-      {/* 4. Resolved This Month */}
+      {/* 4. Resolved This Month / Admin Scope */}
       <div
-        onClick={() => onSelectScope("all")}
+        onClick={() => onSelectScope(isAdmin ? "admin" : "creator")}
         className={`relative overflow-hidden rounded-2xl border p-3.5 sm:p-5 transition-all duration-200 cursor-pointer select-none min-w-[170px] sm:min-w-0 flex-1 shrink-0 snap-start active:scale-[0.98] ${
-          activeScope === "all"
+          activeScope === "admin" || activeScope === "all"
             ? "border-cyan-500/50 bg-cyan-500/10 ring-2 ring-cyan-500/30 shadow-md"
             : "border-border bg-card hover:bg-surface-muted/60 hover:border-border/80 shadow-xs"
         }`}

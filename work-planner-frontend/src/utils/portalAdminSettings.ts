@@ -46,6 +46,14 @@ export interface PortalAdminSettings {
   mandatoryVisitPhoto: boolean;
   minVisitDurationMinutes: number;
   allowOfflineVisitLogging: boolean;
+  attendanceGeolocationRequired: boolean;
+  visitCheckInGeolocationRequired: boolean;
+  visitCheckOutGeolocationRequired: boolean;
+  liveTrackingEnabled: boolean;
+  liveTrackingIntervalSeconds: number;
+  attendanceSelfieRequired: boolean;
+  visitCheckInSelfieRequired: boolean;
+  visitCheckOutSelfieRequired: boolean;
   clientTypes: ClientTypeRule[];
 
   // Expense Claims & Reimbursement
@@ -161,6 +169,14 @@ export const DEFAULT_PORTAL_ADMIN_SETTINGS: PortalAdminSettings = {
   mandatoryVisitPhoto: false,
   minVisitDurationMinutes: 15,
   allowOfflineVisitLogging: true,
+  attendanceGeolocationRequired: false,
+  visitCheckInGeolocationRequired: false,
+  visitCheckOutGeolocationRequired: false,
+  liveTrackingEnabled: false,
+  liveTrackingIntervalSeconds: 60,
+  attendanceSelfieRequired: false,
+  visitCheckInSelfieRequired: false,
+  visitCheckOutSelfieRequired: false,
   clientTypes: DEFAULT_CLIENT_TYPES,
 
   dailyOutstationAllowanceLimit: 800,

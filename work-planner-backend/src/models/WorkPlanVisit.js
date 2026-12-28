@@ -155,6 +155,20 @@ const workPlanVisitSchema = new mongoose.Schema(
     meeting_with_engineer: { type: Boolean },
     new_product_introduced: { type: Boolean },
     order_received: { type: Boolean },
+    visit_question_template: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "VisitQuestionTemplate",
+      default: null,
+    },
+    custom_question_answers: [
+      {
+        question_id: { type: String, trim: true },
+        label: { type: String, trim: true },
+        input_type: { type: String, trim: true },
+        expected_answer: { type: String, trim: true },
+        answer: { type: mongoose.Schema.Types.Mixed },
+      },
+    ],
     next_followup_date: Date,
     rescheduled_date: Date,
     deletedAt: { type: Date, default: null, index: true },

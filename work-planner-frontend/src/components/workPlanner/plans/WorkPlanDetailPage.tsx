@@ -32,10 +32,13 @@ import {
   Users,
   Sparkles,
   StickyNote,
+  Download,
 } from "lucide-react";
 import { toast } from "sonner";
+import { useLiveLocationTracker } from "@/hooks/useLiveLocationTracker";
 import {
   useGetPlanQuery,
+  useGetUserSettingsQuery,
   useLazyGetPlansQuery,
   useSubmitPlanMutation,
   useApprovePlanMutation,
@@ -83,6 +86,10 @@ import { VisitFormModal } from "../tasks-visits/VisitFormModal";
 import { dedupeGeoParts } from "@/lib/partyGeo";
 import { WorkFormModal } from "../tasks-visits/WorkFormModal";
 import { ItemStatusRemarksModal } from "../tasks-visits/ItemStatusRemarksModal";
+import { VisitCheckInModal } from "../tasks-visits/VisitCheckInModal";
+import { VisitCheckOutModal } from "../tasks-visits/VisitCheckOutModal";
+import { CompleteWorkModal } from "../tasks-visits/CompleteWorkModal";
+import { InProgressWorkModal } from "../tasks-visits/InProgressWorkModal";
 import { SeniorRemarksModal } from "../senior-remarks/SeniorRemarksModal";
 import { RejectWorkPlanModal } from "./RejectWorkPlanModal";
 import { ExpenseListSection } from "../expenses/ExpenseListSection";
@@ -90,11 +97,12 @@ import { DayEndSection } from "../day-end/DayEndSection";
 import { DayEndMailModal } from "../day-end/DayEndMailModal";
 import { DayEndViewModal } from "../day-end/DayEndViewModal";
 import { CopyWorkPlanModal } from "./CopyWorkPlanModal";
-import { PlanAiAnalysisModal } from "./PlanAiAnalysisModal";
 import { DirectiveThreadModal } from "./DirectiveThreadModal";
 import { FilePreviewModal, useFilePreview } from "../shared/FilePreviewModal";
 import { ImportNotesModal } from "../notes/ImportNotesModal";
 import { ConfirmDeleteModal } from "../shared/ConfirmDeleteModal";
+import { usePdfCompanyLetterhead } from "../shared/pdfCompanyLetterhead";
+import { downloadDayEndReportPdf, downloadPlanDetailsPdf } from "./workPlanDetailPdf";
 import type { SeniorRemarkFeedItem } from "@/types/workPlanner";
 
 interface WorkPlanDetailPageProps {
@@ -115,6 +123,34 @@ function RichTextDisplay({ content, className = "" }: { content?: string; classN
   return <div className={`whitespace-pre-line break-words [overflow-wrap:anywhere] ${className}`}>{content}</div>;
 }
 
+function extractVisitDefaultAddress(v: any): string {
+  if (!v) return "";
+  const direct = [v.address, v.city, v.district, v.state, v.country]
+    .filter((x) => typeof x === "string" && x.trim())
+    .join(", ");
+  if (direct) return direct;
+  const partyObj = typeof v.party === "object" && v.party ? v.party : null;
+  const raw = partyObj?.billing_address ?? partyObj?.address ?? "";
+  if (typeof raw === "string") return raw.trim();
+  if (raw && typeof raw === "object") {
+    return [
+      raw.line1,
+      raw.line2,
+      raw.street,
+      raw.address,
+      raw.city,
+      raw.district,
+      raw.state,
+      raw.country,
+      raw.pincode,
+      raw.postal_code,
+    ]
+      .filter((x) => typeof x === "string" && x.trim())
+      .join(", ");
+  }
+  return "";
+}
+
 export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
   const router = useRouter();
   const sessionUser = useMemo(() => readSessionFromStorage()?.user, []);
@@ -131,6 +167,39 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
   }
 
   const { data: plan, isLoading: loading, refetch: loadPlan } = useGetPlanQuery(planId);
+  const letterhead = usePdfCompanyLetterhead();
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const earlyPlanOwnerId = plan?.sales_user
+    ? typeof plan.sales_user === "object"
+      ? String((plan.sales_user as any)._id || (plan.sales_user as any).id || "")
+      : String(plan.sales_user)
+    : "";
+  const earlyIsOwnPlan = Boolean(currentUserId && earlyPlanOwnerId && currentUserId === earlyPlanOwnerId);
+  const earlyIsReviewScope = !earlyIsOwnPlan && (adminRole || elevatedRole);
+  const { data: mySettingsData } = useGetUserSettingsQuery(currentUserId, {
+    skip: !currentUserId || earlyIsReviewScope,
+  });
+  const { data: ownerSettingsData } = useGetUserSettingsQuery(earlyPlanOwnerId, {
+    skip: !earlyPlanOwnerId,
+  });
+  const effectiveVisitQuestions: any[] = Array.isArray(
+    (ownerSettingsData as any)?.effectiveVisitQuestions ||
+      (mySettingsData as any)?.effectiveVisitQuestions
+  )
+    ? ((ownerSettingsData as any)?.effectiveVisitQuestions ||
+        (mySettingsData as any)?.effectiveVisitQuestions)
+    : [];
+  const myEffectivePolicies: Record<string, any> =
+    (mySettingsData as any)?.effectivePolicies || {};
+  useLiveLocationTracker({
+    enabled:
+      Boolean(plan) &&
+      !earlyIsReviewScope &&
+      plan?.status !== "completed" &&
+      Boolean(myEffectivePolicies.liveTrackingEnabled),
+    intervalSeconds: Number(myEffectivePolicies.liveTrackingIntervalSeconds || 60),
+    workPlanId: planId,
+  });
   const [lazyGetPlans] = useLazyGetPlansQuery();
   const [actionLoading, setActionLoading] = useState(false);
 
@@ -157,6 +226,10 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
 
   const [workModalOpen, setWorkModalOpen] = useState(false);
   const [editingWork, setEditingWork] = useState<WorkPlanWorkRecord | null>(null);
+  const [checkInTarget, setCheckInTarget] = useState<WorkPlanVisitRecord | null>(null);
+  const [checkOutTarget, setCheckOutTarget] = useState<WorkPlanVisitRecord | null>(null);
+  const [inProgressWorkTarget, setInProgressWorkTarget] = useState<WorkPlanWorkRecord | null>(null);
+  const [completeWorkTarget, setCompleteWorkTarget] = useState<WorkPlanWorkRecord | null>(null);
   const [importNotesMode, setImportNotesMode] = useState<"visits" | "tasks" | null>(null);
 
   const [statusRemarksTarget, setStatusRemarksTarget] = useState<{
@@ -178,7 +251,6 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
   const [dayEndMailModalOpen, setDayEndMailModalOpen] = useState(false);
   const [dayEndViewModalOpen, setDayEndViewModalOpen] = useState(false);
   const [copyModalOpen, setCopyModalOpen] = useState(false);
-  const [planAiModalOpen, setPlanAiModalOpen] = useState(false);
   const [threadModalOpen, setThreadModalOpen] = useState(false);
   const [selectedThreadItem, setSelectedThreadItem] = useState<SeniorRemarkFeedItem | null>(null);
   const [deleteItemTarget, setDeleteItemTarget] = useState<{
@@ -214,7 +286,6 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
     dayEndViewModalOpen ||
     copyModalOpen ||
     threadModalOpen ||
-    planAiModalOpen ||
     rejectPlanModalOpen ||
     Boolean(previewDoc);
 
@@ -552,29 +623,51 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
   const visits = plan.visits || [];
   const works = plan.works || [];
 
+  const planOwnerId = plan.sales_user
+    ? typeof plan.sales_user === "object"
+      ? String((plan.sales_user as any)._id || (plan.sales_user as any).id || "")
+      : String(plan.sales_user)
+    : "";
+  const isOwnPlan = Boolean(currentUserId && planOwnerId && currentUserId === planOwnerId);
+  const scope: "admin" | "senior" | "my" = isOwnPlan
+    ? "my"
+    : adminRole
+      ? "admin"
+      : elevatedRole
+        ? "senior"
+        : "my";
+  const isAdminScope = scope === "admin";
+  const isSeniorScope = scope === "senior";
+  const isReviewScope = isAdminScope || isSeniorScope;
+
   const visitsPlan = isVisitsPlan(plan.plan_type);
   const taskPlan = isWorkTaskPlan(plan.plan_type);
   const leavePlan = isLeavePlan(plan.plan_type);
 
   const canCompleteAction = true;
   const showStructureActions = !isCompleted;
-
-  const allowedStatuses = new Set(["pending", "in_progress", "completed"]);
+  const hasCheckedOutVisit = visits.some((v) =>
+    ["checked_out", "completed"].includes(String(v.status || "").toLowerCase())
+  );
+  const canEditPlan = showStructureActions && (isReviewScope || !hasCheckedOutVisit);
 
   const allVisitsFinished =
     visits.length > 0 &&
-    visits.every((v) => v.status && allowedStatuses.has(v.status));
+    visits.every((v) => String(v.status || "").toLowerCase() === "completed");
 
   const allTasksFinished =
     works.length > 0 &&
-    works.every((w) => w.status && allowedStatuses.has(w.status));
+    works.every((w) => {
+      const s = String(w.status || "").toLowerCase();
+      return s === "in_progress" || s === "completed";
+    });
 
   const canCompletePlan =
     isPlanned &&
     (visitsPlan ? allVisitsFinished : taskPlan ? allTasksFinished : isDayEndEligible(visits, works));
 
   return (
-    <div className="space-y-6 font-sans">
+    <div className="space-y-6 font-sans min-w-0 overflow-x-hidden">
       {/* Top Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-card p-4 rounded-xl border border-border">
         <div className="flex items-start sm:items-center gap-3">
@@ -589,6 +682,17 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
               <h1 className="text-lg sm:text-xl font-bold text-foreground">
                 Work Plan ({formatPlanDate(plan.plan_date)})
               </h1>
+              <span
+                className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-bold border ${
+                  isAdminScope
+                    ? "bg-purple-500/15 border-purple-500/30 text-purple-600 dark:text-purple-400"
+                    : isSeniorScope
+                      ? "bg-sky-500/15 border-sky-500/30 text-sky-600 dark:text-sky-400"
+                      : "bg-emerald-500/15 border-emerald-500/30 text-emerald-600 dark:text-emerald-400"
+                }`}
+              >
+                {isAdminScope ? "Admin Scope" : isSeniorScope ? "Senior Scope" : "My Scope"}
+              </span>
               {renderPlanStatusBadge(plan.status)}
               {plan.is_late_submission && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 border border-amber-500/30 px-2.5 py-0.5 text-[11px] font-bold text-amber-600 dark:text-amber-400">
@@ -633,7 +737,7 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
         </div>
 
         {/* Action Controls */}
-        <div className="flex flex-wrap items-center gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-border/60">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center gap-2 w-full sm:w-auto pt-2 sm:pt-0 border-t sm:border-t-0 border-border/60">
           {!isCompleted && !leavePlan && (
             <button
               type="button"
@@ -670,15 +774,21 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
             </button>
           )}
 
-          {/* 360 AI Analysis Trigger */}
           <button
             type="button"
-            onClick={() => setPlanAiModalOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-bold text-primary hover:bg-primary/20 transition cursor-pointer shadow-xs"
-            title="Generate 360° AI Analysis for this work plan, visits, and tasks"
+            disabled={downloadingPdf}
+            onClick={() => {
+              if (!plan) return;
+              setDownloadingPdf(true);
+              void downloadPlanDetailsPdf(plan, letterhead, effectiveVisitQuestions)
+                .catch((err) => toast.error(err?.message || "Failed to download Plan PDF"))
+                .finally(() => setDownloadingPdf(false));
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-surface-muted transition cursor-pointer disabled:opacity-50"
+            title="Download Work Plan Details PDF with Company Letterhead"
           >
-            <Sparkles className="h-4 w-4 text-primary" />
-            AI 360° Analysis
+            <Download className="h-4 w-4 text-primary" />
+            {downloadingPdf ? "Generating PDF..." : "Plan PDF"}
           </button>
 
           <button
@@ -690,7 +800,7 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
             Copy
           </button>
 
-          {showStructureActions && (
+          {canEditPlan && (
             <Link
               href={`/dashboard/plans/new?edit=${planId}`}
               className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-surface-muted transition"
@@ -796,12 +906,7 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
 
         {/* Plan Senior Remarks Card — visible to both Senior Authority and Concerned Executive */}
         {(() => {
-          const planOwnerId = plan.sales_user
-            ? typeof plan.sales_user === "object"
-              ? String((plan.sales_user as any)._id || (plan.sales_user as any).id || "")
-              : String(plan.sales_user)
-            : "";
-          const isSeniorViewing = elevatedRole && currentUserId !== planOwnerId;
+          const isSeniorViewing = isReviewScope;
           const hasRemarks =
             Boolean(plan.manager_remarks) ||
             (Array.isArray(plan.authority_remarks) && plan.authority_remarks.length > 0);
@@ -1209,6 +1314,52 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
                         </div>
                       ) : null}
 
+                      {Array.isArray((v as any).custom_question_answers) && (v as any).custom_question_answers.length > 0 ? (
+                        <div className="rounded-lg border border-border bg-surface-muted/50 p-2.5 space-y-1.5">
+                          <span className="text-[11px] font-bold uppercase tracking-wide text-muted block">
+                            Checkout Checklist
+                          </span>
+                          <div className="flex flex-wrap gap-1.5">
+                            {(v as any).custom_question_answers.map((qa: any, qIdx: number) => {
+                              const raw = qa.answer;
+                              const norm = String(raw ?? "").trim().toLowerCase();
+                              const isBool =
+                                qa.input_type === "boolean" ||
+                                typeof raw === "boolean" ||
+                                norm === "yes" ||
+                                norm === "no" ||
+                                norm === "true" ||
+                                norm === "false";
+                              const isYes = raw === true || raw === 1 || norm === "yes" || norm === "true" || norm === "1";
+                              const displayVal = isBool
+                                ? raw === null || raw === undefined || norm === ""
+                                  ? "—"
+                                  : isYes
+                                    ? "✓ Yes"
+                                    : "✗ No"
+                                : raw !== undefined && raw !== null && String(raw).trim() !== ""
+                                  ? String(raw)
+                                  : "—";
+                              return (
+                                <span
+                                  key={qa.question_id || qIdx}
+                                  className={`inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] font-semibold border ${
+                                    isBool
+                                      ? isYes
+                                        ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/30"
+                                        : "bg-card text-muted border-border"
+                                      : "bg-sky-500/10 text-sky-700 dark:text-sky-300 border-sky-500/30"
+                                  }`}
+                                >
+                                  <span>{qa.label || "Question"}:</span>
+                                  <span>{displayVal}</span>
+                                </span>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ) : null}
+
                       {(() => {
                         const hasRemarks =
                           Boolean(v.manager_remarks) ||
@@ -1341,10 +1492,10 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
                     </div>
 
                     {/* Visit actions */}
-                    {((elevatedRole && currentUserId !== (plan.sales_user ? (typeof plan.sales_user === "object" ? String((plan.sales_user as any)._id || (plan.sales_user as any).id || "") : String(plan.sales_user)) : "")) || showStructureActions || (Array.isArray(v.authority_remarks) && v.authority_remarks.length > 0)) && (
+                    {(isReviewScope || showStructureActions || (Array.isArray(v.authority_remarks) && v.authority_remarks.length > 0)) && (
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-2.5 border-t border-border mt-3 min-w-0">
                         <div className="flex flex-wrap items-center gap-2 min-w-0">
-                          {elevatedRole && currentUserId !== (plan.sales_user ? (typeof plan.sales_user === "object" ? String((plan.sales_user as any)._id || (plan.sales_user as any).id || "") : String(plan.sales_user)) : "") && (
+                          {isReviewScope && (
                             <button
                               type="button"
                               onClick={() =>
@@ -1374,62 +1525,56 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
                             </button>
                           )}
 
-                          {v.status === "completed" ? (
+                          {v.status === "completed" ? null : v.status === "checked_in" ? (
                             <button
                               type="button"
                               disabled={!canCompleteAction && !elevatedRole}
-                              onClick={() => setStatusRemarksTarget({ type: "visit", item: v })}
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 px-3 py-1.5 text-xs font-bold text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 transition disabled:opacity-50 cursor-pointer shrink-0"
+                              onClick={() => setCheckOutTarget(v)}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 text-white px-3 py-1.5 text-xs font-bold shadow-xs hover:bg-sky-700 transition disabled:opacity-50 cursor-pointer shrink-0"
                             >
-                              <Edit3 className="h-3.5 w-3.5 shrink-0" />
-                              <span>Edit Outcome</span>
+                              <UserCheck className="h-3.5 w-3.5 shrink-0" />
+                              <span>Check Out</span>
                             </button>
-                          ) : v.status === "checked_in" ? (
-                            <div className="flex flex-wrap items-center gap-2">
-                              <button
-                                type="button"
-                                disabled={!canCompleteAction && !elevatedRole}
-                                onClick={() => setStatusRemarksTarget({ type: "visit", item: v })}
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 text-white px-3 py-1.5 text-xs font-bold shadow-xs hover:bg-sky-700 transition disabled:opacity-50 cursor-pointer shrink-0"
-                              >
-                                <UserCheck className="h-3.5 w-3.5 shrink-0" />
-                                <span>Check Out</span>
-                              </button>
-                              <button
-                                type="button"
-                                disabled={!canCompleteAction && !elevatedRole}
-                                onClick={() => setStatusRemarksTarget({ type: "visit", item: v })}
-                                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 text-white px-3 py-1.5 text-xs font-bold shadow-xs hover:bg-emerald-700 transition disabled:opacity-50 cursor-pointer shrink-0"
-                              >
-                                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                                <span>Complete Outcome</span>
-                              </button>
-                            </div>
                           ) : v.status === "checked_out" ? (
                             <button
                               type="button"
                               disabled={!canCompleteAction && !elevatedRole}
-                              onClick={() => setStatusRemarksTarget({ type: "visit", item: v })}
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 text-white px-3 py-1.5 text-xs font-bold shadow-xs hover:bg-emerald-700 transition disabled:opacity-50 cursor-pointer shrink-0"
-                            >
-                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                              <span>Complete Outcome</span>
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              disabled={!canCompleteAction && !elevatedRole}
-                              onClick={() => setStatusRemarksTarget({ type: "visit", item: v })}
-                              className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground px-3 py-1.5 text-xs font-bold shadow-xs hover:opacity-90 transition disabled:opacity-50 cursor-pointer shrink-0"
+                              onClick={() => setCheckOutTarget(v)}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 text-white px-3 py-1.5 text-xs font-bold shadow-xs hover:bg-sky-700 transition disabled:opacity-50 cursor-pointer shrink-0"
                             >
                               <UserCheck className="h-3.5 w-3.5 shrink-0" />
-                              <span>{elevatedRole ? "Update Status" : "Check In"}</span>
+                              <span>Check Out</span>
                             </button>
+                          ) : (
+                            <div className="flex flex-wrap items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={!canCompleteAction && !elevatedRole}
+                                onClick={() => setCheckInTarget(v)}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-primary text-primary-foreground px-3 py-1.5 text-xs font-bold shadow-xs hover:opacity-90 transition disabled:opacity-50 cursor-pointer shrink-0"
+                              >
+                                <UserCheck className="h-3.5 w-3.5 shrink-0" />
+                                <span>Check In</span>
+                              </button>
+                              {isReviewScope && (
+                                <button
+                                  type="button"
+                                  onClick={() => setStatusRemarksTarget({ type: "visit", item: v })}
+                                  className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs font-semibold text-foreground hover:bg-surface-muted transition cursor-pointer shrink-0"
+                                >
+                                  <span>Update Status</span>
+                                </button>
+                              )}
+                            </div>
                           )}
                         </div>
 
                         <div className="flex items-center gap-1 shrink-0">
-                          {showStructureActions && (
+                          {showStructureActions &&
+                            (isReviewScope ||
+                              !["checked_out", "completed"].includes(
+                                String(v.status || "").toLowerCase()
+                              )) && (
                             <button
                               type="button"
                               onClick={() => {
@@ -1443,7 +1588,12 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
                             </button>
                           )}
 
-                          {showStructureActions && (elevatedRole || !isManagerOrAdminCreatedItem(v)) ? (
+                          {showStructureActions &&
+                          (isReviewScope ||
+                            !["checked_out", "completed"].includes(
+                              String(v.status || "").toLowerCase()
+                            )) &&
+                          (elevatedRole || !isManagerOrAdminCreatedItem(v)) ? (
                             <button
                               type="button"
                               onClick={() => handleRemoveVisit(vId, v)}
@@ -1544,9 +1694,9 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
                       </div>
 
                       {/* Work Task actions */}
-                      {((elevatedRole && currentUserId !== (plan.sales_user ? (typeof plan.sales_user === "object" ? String((plan.sales_user as any)._id || (plan.sales_user as any).id || "") : String(plan.sales_user)) : "")) || showStructureActions) && (
+                      {(isReviewScope || showStructureActions) && (
                         <div className="flex flex-wrap items-center gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-border/50">
-                          {elevatedRole && currentUserId !== (plan.sales_user ? (typeof plan.sales_user === "object" ? String((plan.sales_user as any)._id || (plan.sales_user as any).id || "") : String(plan.sales_user)) : "") && (
+                          {isReviewScope && (
                             <button
                               type="button"
                               onClick={() =>
@@ -1572,16 +1722,29 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
                             </button>
                           )}
 
-                          <button
-                            type="button"
-                            disabled={!canCompleteAction && !elevatedRole}
-                            onClick={() => setStatusRemarksTarget({ type: "task", item: w })}
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-primary/20 bg-primary/10 text-primary px-3 py-1 text-xs font-bold hover:bg-primary/20 transition disabled:opacity-50 cursor-pointer shrink-0"
-                          >
-                            <MessageSquare className="h-3.5 w-3.5 shrink-0" />
-                            <span>{w.status === "completed" ? "Edit Outcome" : "Update Status"}</span>
-                          </button>
-                          {showStructureActions && (
+                          {w.status !== "completed" && (
+                            <button
+                              type="button"
+                              disabled={!canCompleteAction && !elevatedRole}
+                              onClick={() => setInProgressWorkTarget(w)}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-600 text-white px-3 py-1 text-xs font-bold hover:bg-amber-700 transition disabled:opacity-50 cursor-pointer shrink-0"
+                            >
+                              <Clock className="h-3.5 w-3.5 shrink-0" />
+                              <span>{w.status === "in_progress" ? "Update In Progress" : "In Progress"}</span>
+                            </button>
+                          )}
+                          {w.status !== "completed" && (
+                            <button
+                              type="button"
+                              disabled={!canCompleteAction && !elevatedRole}
+                              onClick={() => setCompleteWorkTarget(w)}
+                              className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 text-white px-3 py-1 text-xs font-bold hover:bg-emerald-700 transition disabled:opacity-50 cursor-pointer shrink-0"
+                            >
+                              <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                              <span>Complete</span>
+                            </button>
+                          )}
+                          {showStructureActions && w.status !== "completed" && (
                             <button
                               type="button"
                               onClick={() => {
@@ -1596,7 +1759,7 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
                           )}
                           {showStructureActions && (
                             isRolledOver ? (
-                              canRemoveWork ? (
+                              canRemoveWork && String(w.status || "").toLowerCase() === "in_progress" ? (
                                 <button
                                   type="button"
                                   onClick={() => handleRollbackWork(wId, w)}
@@ -1607,7 +1770,7 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
                                   <span className="hidden sm:inline">Roll Back</span>
                                 </button>
                               ) : null
-                            ) : canRemoveWork ? (
+                            ) : canRemoveWork && w.status !== "completed" ? (
                               <button
                                 type="button"
                                 onClick={() => handleRemoveWork(wId, w)}
@@ -1790,7 +1953,7 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
             </h2>
           </div>
 
-          <ExpenseListSection plan={plan} isManager={elevatedRole} onRefresh={() => { loadPlan(); }} />
+          <ExpenseListSection plan={plan} isManager={isReviewScope} onRefresh={() => { loadPlan(); }} />
         </div>
       )}
 
@@ -1804,13 +1967,20 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
           actionLoading={actionLoading}
           onOpenMailModal={() => setDayEndMailModalOpen(true)}
           onOpenViewModal={() => setDayEndViewModalOpen(true)}
+          onDownloadDayEndPdf={() => {
+            if (!plan) return;
+            setDownloadingPdf(true);
+            void downloadDayEndReportPdf(plan, letterhead, effectiveVisitQuestions)
+              .catch((err) => toast.error(err?.message || "Failed to download Day-End PDF"))
+              .finally(() => setDownloadingPdf(false));
+          }}
         />
       )}
 
       {/* Sticky Mobile Quick Action Dock (< md) */}
       {!leavePlan && !isCompleted && !isAnyModalOpen && (
         <div className="fixed bottom-20 inset-x-3 z-30 md:hidden pointer-events-none">
-          <div className="mx-auto max-w-lg rounded-2xl border border-border/80 bg-card/90 p-2 shadow-2xl backdrop-blur-xl pointer-events-auto flex items-center justify-between gap-2">
+          <div className="mx-auto max-w-lg rounded-2xl border border-border/80 bg-card/90 p-2 shadow-2xl backdrop-blur-xl pointer-events-auto flex flex-wrap items-center justify-between gap-2">
             {visitsPlan && showStructureActions && (
               <button
                 type="button"
@@ -1851,15 +2021,6 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
             >
               <CheckCircle2 className="h-4 w-4" />
               <span>Day End</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setPlanAiModalOpen(true)}
-              className="inline-flex items-center justify-center rounded-xl border border-primary/30 bg-primary/15 p-2.5 text-primary active:scale-95 transition"
-              title="AI 360° Analysis"
-            >
-              <Sparkles className="h-4 w-4" />
             </button>
           </div>
         </div>
@@ -1966,6 +2127,163 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
         />
       )}
 
+      {checkInTarget && (
+        <VisitCheckInModal
+          open={Boolean(checkInTarget)}
+          visitTitle={
+            typeof checkInTarget.party === "object"
+              ? (checkInTarget.party as any)?.party_name || "Field Visit"
+              : checkInTarget.party_name || "Field Visit"
+          }
+          defaultAddress={extractVisitDefaultAddress(checkInTarget)}
+          isReviewScope={isReviewScope}
+          initialRemarks={checkInTarget.in_progress_remarks}
+          isSaving={actionLoading}
+          onClose={() => setCheckInTarget(null)}
+          onConfirm={async (payload) => {
+            setActionLoading(true);
+            try {
+              const vId = checkInTarget._id || checkInTarget.id || "";
+              await checkInMut({ planId, visitId: vId, body: payload }).unwrap();
+              toast.success("Visit checked in");
+              setCheckInTarget(null);
+            } catch (err: unknown) {
+              toast.error(err instanceof Error ? err.message : "Failed to check in");
+            } finally {
+              setActionLoading(false);
+            }
+          }}
+        />
+      )}
+
+      {checkOutTarget && (
+        <VisitCheckOutModal
+          open={Boolean(checkOutTarget)}
+          visitTitle={
+            typeof checkOutTarget.party === "object"
+              ? (checkOutTarget.party as any)?.party_name || "Field Visit"
+              : checkOutTarget.party_name || "Field Visit"
+          }
+          defaultAddress={extractVisitDefaultAddress(checkOutTarget)}
+          planOwnerId={planOwnerId}
+          isReviewScope={isReviewScope}
+          initialOutcome={checkOutTarget.outcome}
+          initialVisitAnswers={{
+            meeting_with_doctor: checkOutTarget.meeting_with_doctor,
+            meeting_with_purchase: checkOutTarget.meeting_with_purchase,
+            meeting_with_finance: checkOutTarget.meeting_with_finance,
+            meeting_with_engineer: checkOutTarget.meeting_with_engineer,
+            new_product_introduced: checkOutTarget.new_product_introduced,
+            order_received: checkOutTarget.order_received,
+          }}
+          isSaving={actionLoading}
+          onClose={() => setCheckOutTarget(null)}
+          onConfirm={async (payload) => {
+            setActionLoading(true);
+            try {
+              const vId = checkOutTarget._id || checkOutTarget.id || "";
+              await checkOutMut({
+                planId,
+                visitId: vId,
+                body: {
+                  lat: payload.lat,
+                  lng: payload.lng,
+                  address: payload.address,
+                  selfie_url: payload.selfie_url,
+                  outcome: payload.outcome,
+                  location_source: payload.location_source,
+                },
+              }).unwrap();
+              await completeVisitMut({
+                planId,
+                visitId: vId,
+                body: {
+                  outcome: payload.outcome || "Completed",
+                  ...(payload.visitAnswers || {}),
+                  ...(payload.visit_question_template
+                    ? { visit_question_template: payload.visit_question_template }
+                    : {}),
+                  custom_question_answers: payload.custom_question_answers,
+                },
+              }).unwrap();
+              await loadPlan();
+              toast.success("Visit checked out & completed");
+              setCheckOutTarget(null);
+            } catch (err: unknown) {
+              toast.error(err instanceof Error ? err.message : "Failed to check out");
+            } finally {
+              setActionLoading(false);
+            }
+          }}
+        />
+      )}
+
+      {inProgressWorkTarget && (
+        <InProgressWorkModal
+          open={Boolean(inProgressWorkTarget)}
+          taskTitle={inProgressWorkTarget.title}
+          isReviewScope={isReviewScope}
+          initialRemarks={inProgressWorkTarget.in_progress_remarks}
+          initialManagerRemarks={inProgressWorkTarget.manager_remarks}
+          isSaving={actionLoading}
+          onClose={() => setInProgressWorkTarget(null)}
+          onConfirm={async (remarks, managerRemarks) => {
+            setActionLoading(true);
+            try {
+              const wId = inProgressWorkTarget._id || inProgressWorkTarget.id || "";
+              await updateWorkMut({
+                planId,
+                workId: wId,
+                body: {
+                  status: "in_progress",
+                  in_progress_remarks: remarks,
+                  ...(managerRemarks ? { manager_remarks: managerRemarks } : {}),
+                },
+              }).unwrap();
+              toast.success("Task marked as In Progress");
+              setInProgressWorkTarget(null);
+            } catch (err: unknown) {
+              toast.error(err instanceof Error ? err.message : "Failed to update task");
+            } finally {
+              setActionLoading(false);
+            }
+          }}
+        />
+      )}
+
+      {completeWorkTarget && (
+        <CompleteWorkModal
+          open={Boolean(completeWorkTarget)}
+          taskTitle={completeWorkTarget.title}
+          isReviewScope={isReviewScope}
+          initialRemarks={completeWorkTarget.completion_remarks || completeWorkTarget.outcome}
+          initialManagerRemarks={completeWorkTarget.manager_remarks}
+          isSaving={actionLoading}
+          onClose={() => setCompleteWorkTarget(null)}
+          onComplete={async ({ remarks, managerRemarks }) => {
+            setActionLoading(true);
+            try {
+              const wId = completeWorkTarget._id || completeWorkTarget.id || "";
+              await updateWorkMut({
+                planId,
+                workId: wId,
+                body: {
+                  status: "completed",
+                  completion_remarks: remarks,
+                  ...(managerRemarks ? { manager_remarks: managerRemarks } : {}),
+                },
+              }).unwrap();
+              toast.success("Work task completed");
+              setCompleteWorkTarget(null);
+            } catch (err: unknown) {
+              toast.error(err instanceof Error ? err.message : "Failed to complete task");
+            } finally {
+              setActionLoading(false);
+            }
+          }}
+        />
+      )}
+
       {statusRemarksTarget && (
         <ItemStatusRemarksModal
           open={Boolean(statusRemarksTarget)}
@@ -2012,7 +2330,7 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
           }
           isSaving={actionLoading}
           onClose={() => setStatusRemarksTarget(null)}
-          onConfirm={async ({ status, remarks, managerRemarks, visitAnswers, selfieUrl, lat, lng }) => {
+          onConfirm={async ({ status, remarks, managerRemarks, visitAnswers, selfieUrl, lat, lng, address, locationSource }) => {
             setActionLoading(true);
             try {
               if (statusRemarksTarget.type === "visit") {
@@ -2022,8 +2340,10 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
                   status,
                   manager_remarks: managerRemarks !== undefined ? managerRemarks : undefined,
                   selfie_url: selfieUrl || undefined,
-                  lat: lat || undefined,
-                  lng: lng || undefined,
+                  lat: lat ?? undefined,
+                  lng: lng ?? undefined,
+                  address: address || undefined,
+                  location_source: locationSource || undefined,
                 };
                 if (status === "checked_in") {
                   body.in_progress_remarks = remarks;
@@ -2132,6 +2452,8 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
         planId={planId}
         plan={plan}
         sessionUser={sessionUser}
+        scope={scope}
+        isReviewScope={isReviewScope}
         isOpen={dayEndMailModalOpen}
         onClose={() => setDayEndMailModalOpen(false)}
         onCompleteSuccess={() => {
@@ -2146,6 +2468,13 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
         dayEnd={plan.day_end}
         isOpen={dayEndViewModalOpen}
         onClose={() => setDayEndViewModalOpen(false)}
+        onDownloadPdf={() => {
+          if (!plan) return;
+          setDownloadingPdf(true);
+          void downloadDayEndReportPdf(plan, letterhead)
+            .catch((err) => toast.error(err?.message || "Failed to download Day-End PDF"))
+            .finally(() => setDownloadingPdf(false));
+        }}
       />
 
       {copyModalOpen && (
@@ -2168,6 +2497,8 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
         <DirectiveThreadModal
           open={threadModalOpen}
           item={selectedThreadItem}
+          scope={scope}
+          isReviewScope={isReviewScope}
           onClose={() => {
             setThreadModalOpen(false);
             setSelectedThreadItem(null);
@@ -2175,16 +2506,6 @@ export function WorkPlanDetailPage({ planId }: WorkPlanDetailPageProps) {
           onSuccess={() => {
             loadPlan();
           }}
-        />
-      )}
-
-      {planAiModalOpen && (
-        <PlanAiAnalysisModal
-          open={planAiModalOpen}
-          planId={planId}
-          planDate={plan.plan_date}
-          executiveName={salesUserLabel(plan.sales_user)}
-          onClose={() => setPlanAiModalOpen(false)}
         />
       )}
 

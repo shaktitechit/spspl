@@ -33,6 +33,11 @@ const portalAccessSchema = {
       items: { type: 'string' },
       example: ['super_admin'],
     },
+    allowed_devices: {
+      type: 'array',
+      items: { type: 'string', enum: ['web', 'mobile_app'] },
+      example: ['web', 'mobile_app'],
+    },
   },
 };
 

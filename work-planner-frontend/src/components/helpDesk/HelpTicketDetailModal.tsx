@@ -84,6 +84,7 @@ function getUserDepartmentName(u: any): string {
 interface HelpTicketDetailModalProps {
   ticketId: string | null;
   isOpen: boolean;
+  activeScope?: "replier" | "creator" | "admin" | "needs_my_approval";
   onClose: () => void;
   onOpenResolveModal: (ticket: HelpTicketRecord) => void;
 }
@@ -205,6 +206,7 @@ function getFileIcon(att: HelpTicketAttachment) {
 export function HelpTicketDetailModal({
   ticketId,
   isOpen,
+  activeScope,
   onClose,
   onOpenResolveModal,
 }: HelpTicketDetailModalProps) {
@@ -539,6 +541,21 @@ export function HelpTicketDetailModal({
                       </span>
                       <span className="hidden md:inline-block rounded-md bg-card/60 px-2 py-0.5 text-[10px] font-medium text-muted border border-border">
                         {CATEGORY_LABELS[ticket.category] || ticket.category}
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[9px] sm:text-[10px] font-bold ${
+                          activeScope === "admin" || (!isCreator && !isTagged && isWpAdmin(currentUser))
+                            ? "bg-violet-500/15 text-violet-400 border-violet-500/30"
+                            : activeScope === "creator" || isCreator
+                              ? "bg-primary/15 text-primary border-primary/30"
+                              : "bg-amber-500/15 text-amber-400 border-amber-500/30"
+                        }`}
+                      >
+                        {activeScope === "admin" || (!isCreator && !isTagged && isWpAdmin(currentUser))
+                          ? "Admin Scope"
+                          : activeScope === "creator" || (isCreator && activeScope !== "replier")
+                            ? "Creator Scope"
+                            : "Replier Scope"}
                       </span>
                     </>
                   )}

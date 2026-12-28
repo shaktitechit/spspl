@@ -676,6 +676,10 @@ export default function PortalDetailPage() {
                       : matchingAssignment?.access_role
                       ? [matchingAssignment.access_role]
                       : [];
+                    const devicesInPortal: string[] =
+                      Array.isArray(matchingAssignment?.allowed_devices) && matchingAssignment.allowed_devices.length > 0
+                        ? matchingAssignment.allowed_devices
+                        : ["web", "mobile_app"];
 
                     return (
                       <tr key={uid} className="hover:bg-surface-muted transition">
@@ -696,20 +700,32 @@ export default function PortalDetailPage() {
                         </td>
 
                         <td className="px-4 py-3">
-                          {rolesInPortal.length > 0 ? (
+                          <div className="space-y-1">
+                            {rolesInPortal.length > 0 ? (
+                              <div className="flex flex-wrap gap-1">
+                                {rolesInPortal.map((r, rIdx) => (
+                                  <span
+                                    key={rIdx}
+                                    className="inline-flex items-center rounded-full bg-primary/10 border border-primary/20 text-primary px-2 py-0.5 text-3xs font-semibold capitalize"
+                                  >
+                                    {r}
+                                  </span>
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="text-xs text-muted italic">General access</span>
+                            )}
                             <div className="flex flex-wrap gap-1">
-                              {rolesInPortal.map((r, rIdx) => (
+                              {devicesInPortal.map((d) => (
                                 <span
-                                  key={rIdx}
-                                  className="inline-flex items-center rounded-full bg-primary/10 border border-primary/20 text-primary px-2 py-0.5 text-3xs font-semibold capitalize"
+                                  key={d}
+                                  className="inline-flex items-center rounded-md border border-border bg-surface-muted px-1.5 py-0.5 text-3xs font-medium text-muted"
                                 >
-                                  {r}
+                                  {d === "mobile_app" ? "Mobile App" : "Web"}
                                 </span>
                               ))}
                             </div>
-                          ) : (
-                            <span className="text-xs text-muted italic">General access</span>
-                          )}
+                          </div>
                         </td>
 
                         <td className="px-4 py-3 text-center">

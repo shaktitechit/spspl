@@ -18,6 +18,10 @@ const userSchema = new mongoose.Schema(
         portal: { type: mongoose.Schema.Types.ObjectId, ref: "Portal" },
         portal_code: { type: String, required: true, trim: true },
         access_roles: [{ type: String, trim: true }],
+        allowed_devices: {
+          type: [{ type: String, enum: ['web', 'mobile_app'] }],
+          default: ['web', 'mobile_app'],
+        },
       },
     ],
     is_active: { type: Boolean, default: true },

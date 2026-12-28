@@ -6,6 +6,7 @@ const mongoose = require('mongoose');
 const { getModels } = require('../../data/mongoRegistry');
 const { ApiError } = require('../../utils/ApiError');
 const { isWpAdmin, isWpManager, isWpCoordinator, isWpElevated, isSuperAdminBypass } = require('../workPlanner/workPlanner.constants');
+const { getVisibleSalesUserIds } = require('../workPlanner/teamVisibility.service');
 const { PROJECT_STATUS, STEP_STATUS, PROJECT_ROLES } = require('./project.constants');
 
 function getUserId(user) {
@@ -216,8 +217,25 @@ async function listProjects(query = {}, currentUser) {
     });
   }
 
-  // Non-elevated users see projects where they are creator, manager, member, or assigned team
-  if (!isSuperAdminBypass(currentUser) && !isWpAdmin(currentUser) && !isWpElevated(currentUser)) {
+  const isAdminUser = isSuperAdminBypass(currentUser) || isWpAdmin(currentUser);
+  const isElevatedUser = isAdminUser || isWpElevated(currentUser);
+  const requestedScope = ['organization', 'team', 'my'].includes(String(query.scope))
+    ? String(query.scope)
+    : isAdminUser
+      ? 'organization'
+      : isElevatedUser
+        ? 'team'
+        : 'my';
+
+  let effectiveScope = requestedScope;
+  if (effectiveScope === 'organization' && !isAdminUser) {
+    effectiveScope = isElevatedUser ? 'team' : 'my';
+  }
+  if (effectiveScope === 'team' && !isElevatedUser) {
+    effectiveScope = 'my';
+  }
+
+  if (effectiveScope === 'my') {
     const userScope = [
       { created_by: userId },
       { project_manager_id: userId },
@@ -227,6 +245,29 @@ async function listProjects(query = {}, currentUser) {
       userScope.push({ assigned_team_ids: currentUser.department });
     }
     andClauses.push({ $or: userScope });
+  } else if (effectiveScope === 'team') {
+    const visibleIds = await getVisibleSalesUserIds(currentUser);
+    if (Array.isArray(visibleIds) && visibleIds.length > 0) {
+      const teamScope = [
+        { created_by: { $in: visibleIds } },
+        { project_manager_id: { $in: visibleIds } },
+        { 'members.user_id': { $in: visibleIds } },
+      ];
+      if (currentUser?.department) {
+        teamScope.push({ assigned_team_ids: currentUser.department });
+      }
+      andClauses.push({ $or: teamScope });
+    } else if (!isAdminUser) {
+      const userScope = [
+        { created_by: userId },
+        { project_manager_id: userId },
+        { 'members.user_id': userId },
+      ];
+      if (currentUser?.department) {
+        userScope.push({ assigned_team_ids: currentUser.department });
+      }
+      andClauses.push({ $or: userScope });
+    }
   }
 
   if (andClauses.length > 0) {

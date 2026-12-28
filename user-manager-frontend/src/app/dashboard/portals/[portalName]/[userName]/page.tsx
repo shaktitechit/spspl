@@ -31,7 +31,12 @@ import {
 import { readSessionFromStorage } from "@/utils/authStorage";
 import { API_BASE, getAuthHeaders, extractList } from "@/utils/apiHelpers";
 import { DeptBadge } from "@/components/DeptBadge";
-import type { Portal, UserPortalAssignment } from "@/types/userManager";
+import {
+  ALLOWED_DEVICE_OPTIONS,
+  type AllowedDevice,
+  type Portal,
+  type UserPortalAssignment,
+} from "@/types/userManager";
 
 type TabType = "overview" | "roles" | "portals" | "account";
 
@@ -55,8 +60,9 @@ export default function PortalUserDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  // Portal Access Roles Editing State
+  // Portal Access Roles & Devices Editing State
   const [selectedRoles, setSelectedRoles] = useState<string[]>([]);
+  const [selectedDevices, setSelectedDevices] = useState<AllowedDevice[]>(["web", "mobile_app"]);
   const [isSavingRoles, setIsSavingRoles] = useState(false);
 
   useEffect(() => {
@@ -158,7 +164,13 @@ export default function PortalUserDetailPage() {
         ? [currentAssignment.access_role]
         : [];
 
+      const devices: AllowedDevice[] =
+        Array.isArray(currentAssignment?.allowed_devices) && currentAssignment.allowed_devices.length > 0
+          ? currentAssignment.allowed_devices
+          : ["web", "mobile_app"];
+
       setSelectedRoles(roles);
+      setSelectedDevices(devices);
     } catch (e: any) {
       setError(e?.message || "Failed to load details.");
     } finally {
@@ -203,6 +215,7 @@ export default function PortalUserDetailPage() {
             portal_code: portal.code,
             portal_name: portal.name,
             access_roles: selectedRoles,
+            allowed_devices: selectedDevices,
           };
         }
         return p;
@@ -214,6 +227,7 @@ export default function PortalUserDetailPage() {
           portal_code: portal.code,
           portal_name: portal.name,
           access_roles: selectedRoles,
+          allowed_devices: selectedDevices,
         },
       ];
     }
@@ -245,6 +259,14 @@ export default function PortalUserDetailPage() {
     setSelectedRoles((prev) =>
       prev.includes(role) ? prev.filter((r) => r !== role) : [...prev, role]
     );
+  };
+
+  const toggleDeviceSelection = (device: AllowedDevice) => {
+    setSelectedDevices((prev) => {
+      const exists = prev.includes(device);
+      if (exists && prev.length === 1) return prev;
+      return exists ? prev.filter((d) => d !== device) : [...prev, device];
+    });
   };
 
   if (isLoading) {
@@ -628,6 +650,38 @@ export default function PortalUserDetailPage() {
                   </button>
                 );
               })}
+            </div>
+
+            <div className="pt-4 border-t border-border space-y-3">
+              <p className="font-semibold text-foreground">
+                Allowed Devices for {targetUser.name} in {portal?.name}:
+              </p>
+              <div className="flex flex-wrap gap-4">
+                {ALLOWED_DEVICE_OPTIONS.map((dev) => {
+                  const isChecked = selectedDevices.includes(dev.value);
+                  const isLastChecked = isChecked && selectedDevices.length === 1;
+                  return (
+                    <label
+                      key={dev.value}
+                      className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition select-none ${
+                        isChecked
+                          ? "border-primary bg-primary/10 text-foreground"
+                          : "border-border bg-card text-muted"
+                      } ${isLastChecked ? "cursor-not-allowed opacity-80" : "cursor-pointer"}`}
+                      title={isLastChecked ? "At least one device must remain selected" : undefined}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        disabled={isLastChecked}
+                        onChange={() => toggleDeviceSelection(dev.value)}
+                        className="h-4 w-4 rounded border-border text-primary focus:ring-primary/40 accent-primary"
+                      />
+                      <span>{dev.label}</span>
+                    </label>
+                  );
+                })}
+              </div>
             </div>
 
             <div className="pt-4 border-t border-border flex justify-end">

@@ -21,8 +21,15 @@ function extractOpmsEmailId(msg) {
   return null;
 }
 
+const DEFAULT_NDR_BACKFILL_DAYS = 14;
+
+function defaultNdrBackfillSince() {
+  return new Date(Date.now() - DEFAULT_NDR_BACKFILL_DAYS * 24 * 60 * 60 * 1000);
+}
+
 /**
  * Marks the original EmailLog as failed (isBounce: true) for an NDR message.
+ * Also enriches existing bounced logs if a fuller reason or statusCode is extracted.
  * @param {object} msg
  * @returns {Promise<{ matched: boolean, updated: boolean, emailId?: string }>}
  */
@@ -38,28 +45,48 @@ async function handleNdrMessage(msg) {
       to: ndr.failedRecipient,
       status: { $in: ['sent', 'queued', 'sending'] },
     }).sort({ sentAt: -1 });
+    if (!logDoc) {
+      logDoc = await EmailLog.findOne({
+        to: ndr.failedRecipient,
+        status: 'failed',
+        'error.isBounce': true,
+      }).sort({ failedAt: -1 });
+    }
   }
 
   if (!logDoc) return { matched: true, updated: false };
-  if (logDoc.status === 'failed' && logDoc.error?.isBounce) {
+
+  const wasAlreadyFailedBounce = logDoc.status === 'failed' && Boolean(logDoc.error?.isBounce);
+  const existingMessage = logDoc.error?.message || '';
+  const hasLongerReason = Boolean(ndr.reason && ndr.reason.length > existingMessage.length);
+  const hasNewStatusCode = Boolean(ndr.statusCode && !logDoc.error?.statusCode);
+
+  if (wasAlreadyFailedBounce && !hasLongerReason && !hasNewStatusCode) {
     return { matched: true, updated: false, emailId: logDoc.emailId };
   }
+
+  const nextMessage =
+    ndr.reason && ndr.reason.length >= existingMessage.length ? ndr.reason : existingMessage;
+  const nextStatusCode = ndr.statusCode || logDoc.error?.statusCode;
 
   await EmailLog.updateOne(
     { emailId: logDoc.emailId },
     {
       $set: {
         status: 'failed',
-        failedAt: new Date(),
+        failedAt: logDoc.failedAt || new Date(),
         error: {
           code: 'NDR_BOUNCE',
-          message: ndr.reason,
+          ...(nextStatusCode ? { statusCode: nextStatusCode } : {}),
+          message: nextMessage,
           isBounce: true,
         },
       },
     }
   );
-  await updateBatchCounters(logDoc.batchId);
+  if (!wasAlreadyFailedBounce) {
+    await updateBatchCounters(logDoc.batchId);
+  }
   return { matched: true, updated: true, emailId: logDoc.emailId };
 }
 
@@ -204,12 +231,15 @@ async function renewSubscriptions() {
  * and marks matching EmailLog records as failed (isBounce: true).
  * @param {{ since?: string | Date }} [options]
  */
-async function backfillInboxNdrs({ since = '2026-12-23T00:00:00Z' } = {}) {
+async function backfillInboxNdrs({ since } = {}) {
   if (!graphClient.isConfigured()) {
     return { scannedUsers: 0, matchedNdrs: 0, updatedLogs: 0, skipped: true };
   }
 
-  const sinceIso = new Date(since).toISOString();
+  const sinceDate = since ? new Date(since) : defaultNdrBackfillSince();
+  const sinceIso = Number.isNaN(sinceDate.getTime())
+    ? defaultNdrBackfillSince().toISOString()
+    : sinceDate.toISOString();
   const activeUsers = await TenantUser.find({ isActive: true }).select('graphId').lean();
 
   let scannedUsers = 0;

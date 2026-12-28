@@ -113,7 +113,12 @@ function LoginForm() {
         return;
       }
       try {
-        const data = await login({ email: trimmed, password }).unwrap();
+        const data = await login({
+          email: trimmed,
+          password,
+          portal_code: "opms",
+          device_type: "web",
+        }).unwrap();
         if (!hasOpmsAccess(data?.user)) {
           dispatch(medicaApi.util.resetApiState());
           dispatch(logout());

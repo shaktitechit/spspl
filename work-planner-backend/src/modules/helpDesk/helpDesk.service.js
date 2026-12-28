@@ -137,7 +137,11 @@ async function generateTicketNumber() {
  */
 async function createTicket(user, payload) {
   const { HelpTicket, User } = getModels();
-  const userId = user._id || user.id;
+  const actorUserId = String(user._id || user.id);
+  const superAdmin = isSuperAdmin(user);
+  const raiseScope = ['creator', 'replier', 'admin'].includes(String(payload.raise_scope))
+    ? String(payload.raise_scope)
+    : 'creator';
 
   if (!payload.title || !payload.title.trim()) {
     throw new Error('Ticket title/subject is required');
@@ -146,13 +150,29 @@ async function createTicket(user, payload) {
     throw new Error('Ticket description is required');
   }
 
+  let effectiveCreatorId = actorUserId;
+  if (
+    superAdmin &&
+    raiseScope === 'admin' &&
+    payload.created_by_user_id &&
+    mongoose.Types.ObjectId.isValid(String(payload.created_by_user_id))
+  ) {
+    const targetCreator = await User.findOne({
+      _id: String(payload.created_by_user_id),
+      is_active: { $ne: false },
+    }).lean();
+    if (targetCreator) {
+      effectiveCreatorId = String(targetCreator._id);
+    }
+  }
+
   // Creator snapshot
-  const creatorDoc = await User.findById(userId).lean();
+  const creatorDoc = await User.findById(effectiveCreatorId).lean();
   const creatorSnapshot = {
     name: creatorDoc?.name || user.name || 'User',
     email: creatorDoc?.email || user.email || '',
     department: creatorDoc?.department || user.department || '',
-    role: user.role || user.wp_role || 'Executive',
+    role: creatorDoc?.role || creatorDoc?.wp_role || user.role || user.wp_role || 'Executive',
   };
 
   // Process tagged users
@@ -162,11 +182,21 @@ async function createTicket(user, payload) {
       ? payload.tagged_users.map((t) => (typeof t === 'object' ? t.user || t._id || t.id : t))
       : [];
 
+  const includeSelfAsReplier = Boolean(payload.include_self_as_replier || raiseScope === 'replier');
+  const candidateTaggedIds = includeSelfAsReplier
+    ? [...rawTaggedIds, actorUserId]
+    : rawTaggedIds;
+
   const distinctTaggedIds = [
     ...new Set(
-      rawTaggedIds
+      candidateTaggedIds
         .map((id) => String(id).trim())
-        .filter((id) => id && id !== String(userId) && mongoose.Types.ObjectId.isValid(id))
+        .filter(
+          (id) =>
+            id &&
+            mongoose.Types.ObjectId.isValid(id) &&
+            (id !== String(effectiveCreatorId) || (includeSelfAsReplier && id === actorUserId))
+        )
     ),
   ];
 
@@ -195,19 +225,19 @@ async function createTicket(user, payload) {
     category: payload.category || 'general_requirement',
     priority: payload.priority || 'medium',
     status: 'open',
-    created_by: userId,
+    created_by: effectiveCreatorId,
     creator_snapshot: creatorSnapshot,
-    company_id: user.company_id || creatorDoc?.company_id || null,
+    company_id: creatorDoc?.company_id || user.company_id || null,
     tagged_users: taggedUsersData,
     member_read_state: [
       {
-        user: userId,
+        user: actorUserId,
         last_read_at: new Date(),
         last_read_reply_id: null,
       },
     ],
     related_entity: payload.related_entity || { entity_type: 'none' },
-    attachments: sanitizeAttachments(payload.attachments, userId, creatorSnapshot.name),
+    attachments: sanitizeAttachments(payload.attachments, actorUserId, user.name || creatorSnapshot.name),
     due_date: payload.due_date ? new Date(payload.due_date) : null,
     last_activity_at: new Date(),
   });
@@ -267,12 +297,18 @@ async function listTickets(user, query = {}) {
   // Access / Scope control:
   // Non-super-admins MUST ONLY see tickets they created or are tagged in.
   const scope = query.scope || 'all';
-  if (scope === 'tagged') {
+  if (scope === 'tagged' || scope === 'replier') {
     conditions.push({ 'tagged_users.user': userId });
-  } else if (scope === 'created') {
+  } else if (scope === 'created' || scope === 'creator') {
     conditions.push({ created_by: userId });
   } else if (scope === 'needs_my_approval') {
     conditions.push({ created_by: userId, status: 'solution_proposed' });
+  } else if (scope === 'admin') {
+    if (!superAdmin) {
+      conditions.push({
+        $or: [{ created_by: userId }, { 'tagged_users.user': userId }],
+      });
+    }
   } else {
     // scope === 'all' or any default
     if (!superAdmin) {
@@ -1056,6 +1092,7 @@ async function getHelpDeskStats(user) {
     resolvedThisMonth,
     urgentCount,
     totalAllOpen,
+    adminAllOpen,
   ] = await Promise.all([
     HelpTicket.countDocuments({
       'tagged_users.user': userId,
@@ -1089,6 +1126,12 @@ async function getHelpDeskStats(user) {
       status: { $in: ['open', 'in_progress', 'solution_proposed', 'reopened'] },
       deletedAt: null,
     }),
+    superAdmin
+      ? HelpTicket.countDocuments({
+          status: { $in: ['open', 'in_progress', 'solution_proposed', 'reopened'] },
+          deletedAt: null,
+        })
+      : Promise.resolve(0),
   ]);
 
   return {
@@ -1098,6 +1141,7 @@ async function getHelpDeskStats(user) {
     resolved_this_month: resolvedThisMonth,
     urgent_count: urgentCount,
     total_all_open: totalAllOpen,
+    admin_all_open: superAdmin ? adminAllOpen : totalAllOpen,
   };
 }
 

@@ -130,6 +130,13 @@ export function hasWorkPlannerPortalAccess(user: AuthUser | any | null | undefin
   });
 
   if (!wpPortal) return false;
+  if (
+    Array.isArray(wpPortal.allowed_devices) &&
+    wpPortal.allowed_devices.length > 0 &&
+    !wpPortal.allowed_devices.some((d: unknown) => String(d || "").trim().toLowerCase() === "web")
+  ) {
+    return false;
+  }
 
   const roles: string[] = Array.isArray(wpPortal.access_roles)
     ? wpPortal.access_roles
@@ -165,6 +172,15 @@ export function getWpAccessRoles(user: AuthUser | any | null | undefined): strin
       (typeof p.portal === "object" ? p.portal?.code || p.portal?.portal_code : p.portal);
     return String(code || "").toLowerCase().trim() === "work_planner";
   });
+
+  if (
+    wpPortal &&
+    Array.isArray(wpPortal.allowed_devices) &&
+    wpPortal.allowed_devices.length > 0 &&
+    !wpPortal.allowed_devices.some((d: unknown) => String(d || "").trim().toLowerCase() === "web")
+  ) {
+    return [];
+  }
 
   if (!wpPortal) {
     if (uAny.wp_role) {

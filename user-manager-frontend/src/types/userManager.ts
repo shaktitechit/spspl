@@ -48,12 +48,20 @@ export interface Portal {
   updatedAt?: string;
 }
 
+export type AllowedDevice = "web" | "mobile_app";
+
+export const ALLOWED_DEVICE_OPTIONS: { value: AllowedDevice; label: string }[] = [
+  { value: "web", label: "Web" },
+  { value: "mobile_app", label: "Mobile App" },
+];
+
 export interface UserPortalAssignment {
   portal?: string | Portal;
   portal_id?: string;
   portal_code: string;
   portal_name?: string;
   access_roles: string[];
+  allowed_devices?: AllowedDevice[];
 }
 
 export interface AuthUser {

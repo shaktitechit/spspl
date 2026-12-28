@@ -41,7 +41,6 @@ import { ConfirmDeleteWorkPlanModal } from "./ConfirmDeleteWorkPlanModal";
 import { DownloadWorkPlansModal } from "./DownloadWorkPlansModal";
 import { DownloadExpensesModal } from "../expenses/DownloadExpensesModal";
 import {
-  WORK_PLAN_STATUS_TABS,
   WORK_PLAN_TYPE_TABS,
   canEditPlan,
   formatDiscussionMethod,
@@ -103,7 +102,7 @@ export function WorkPlansPage({ forcedScope }: WorkPlansPageProps = {}) {
   const initialFrom = searchParams.get("from") || "";
   const initialTo = searchParams.get("to") || "";
 
-  const [statusFilter, setStatusFilter] = useState(initialStatus);
+  const [statusFilter] = useState(initialStatus);
   const [planTypeFilter, setPlanTypeFilter] = useState(initialPlanType);
   const [searchQuery, setSearchQuery] = useState(initialSearch);
   const [selectedExecutiveFilter, setSelectedExecutiveFilter] = useState<string>(initialExecutive);
@@ -279,7 +278,7 @@ export function WorkPlansPage({ forcedScope }: WorkPlansPageProps = {}) {
     scope === "organization" ? Building2 : scope === "team" ? Users : User;
 
   return (
-    <div className="space-y-3.5 sm:space-y-4 font-sans w-full max-w-full">
+    <div className="space-y-3.5 sm:space-y-4 font-sans w-full max-w-full min-w-0 overflow-x-hidden">
       {isDayEndPendingRedirect && (
         <div className="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 sm:p-4 flex items-start gap-2.5 text-xs text-amber-700 dark:text-amber-300">
           <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
@@ -308,10 +307,10 @@ export function WorkPlansPage({ forcedScope }: WorkPlansPageProps = {}) {
             {headerMeta.subtitle}
           </p>
         </div>
-        <div className="flex items-center gap-2 overflow-x-auto scrollbar-none pb-0.5 sm:flex-wrap">
+        <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto">
           <Link
             href="/dashboard/plans/calendar"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-surface-muted active:scale-95 transition shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-surface-muted active:scale-95 transition shrink-0"
           >
             <CalendarDays className="h-4 w-4 text-primary" />
             <span>Calendar</span>
@@ -319,7 +318,7 @@ export function WorkPlansPage({ forcedScope }: WorkPlansPageProps = {}) {
           <button
             type="button"
             onClick={() => setDownloadOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-surface-muted active:scale-95 transition shrink-0 cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-surface-muted active:scale-95 transition shrink-0 cursor-pointer"
           >
             <FileSpreadsheet className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
             <span>Plans Report</span>
@@ -327,14 +326,14 @@ export function WorkPlansPage({ forcedScope }: WorkPlansPageProps = {}) {
           <button
             type="button"
             onClick={() => setExpenseReportOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-surface-muted active:scale-95 transition shrink-0 cursor-pointer"
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3 py-2 text-xs font-semibold text-foreground hover:bg-surface-muted active:scale-95 transition shrink-0 cursor-pointer"
           >
             <FileSpreadsheet className="h-4 w-4 text-teal-600 dark:text-teal-400" />
             <span>Expense Report</span>
           </button>
           <Link
             href="/dashboard/plans/new"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 sm:px-4 py-2 text-xs font-bold text-primary-foreground hover:bg-primary-hover shadow-xs active:scale-95 transition shrink-0"
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-primary px-3.5 sm:px-4 py-2 text-xs font-bold text-primary-foreground hover:bg-primary-hover shadow-xs active:scale-95 transition shrink-0"
           >
             <Plus className="h-4 w-4" />
             <span>New Plan</span>
@@ -423,29 +422,8 @@ export function WorkPlansPage({ forcedScope }: WorkPlansPageProps = {}) {
         </div>
       </div>
 
-      {/* Status tabs */}
-      <div className="flex items-center gap-1 rounded-xl border border-border bg-card p-1.5 overflow-x-auto scrollbar-none">
-        {WORK_PLAN_STATUS_TABS.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => {
-              setStatusFilter(tab.id);
-              setCurrentPage(1);
-            }}
-            className={`rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap active:scale-95 transition shrink-0 cursor-pointer ${
-              statusFilter === tab.id
-                ? "bg-primary text-primary-foreground shadow-xs"
-                : "text-muted hover:bg-surface-muted hover:text-foreground"
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
-
       {/* Filters bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 bg-card p-3 rounded-2xl border border-border shadow-2xs">
+      <div className="flex items-center gap-2 bg-card p-3 rounded-2xl border border-border shadow-2xs">
         <div className="relative flex-1 min-w-0">
           <Search className="absolute left-3 top-2.5 h-4 w-4 text-muted pointer-events-none" />
           <input
@@ -461,54 +439,30 @@ export function WorkPlansPage({ forcedScope }: WorkPlansPageProps = {}) {
           />
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-          <select
-            value={planTypeFilter}
-            onChange={(e) => {
-              setPlanTypeFilter(e.target.value);
-              setCurrentPage(1);
-            }}
-            className="flex-1 sm:flex-initial rounded-xl border border-border bg-surface-muted px-3 py-2 text-xs text-foreground outline-none focus:border-primary"
-          >
-            {WORK_PLAN_TYPE_TABS.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.label}
-              </option>
-            ))}
-          </select>
+        <select
+          value={planTypeFilter}
+          onChange={(e) => {
+            setPlanTypeFilter(e.target.value);
+            setCurrentPage(1);
+          }}
+          className="w-32 sm:w-40 shrink-0 rounded-xl border border-border bg-surface-muted px-2.5 py-2 text-xs text-foreground outline-none focus:border-primary"
+        >
+          {WORK_PLAN_TYPE_TABS.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.label}
+            </option>
+          ))}
+        </select>
 
-          <div className="flex items-center gap-1.5 flex-1 sm:flex-initial">
-            <input
-              type="date"
-              value={dateFrom}
-              onChange={(e) => {
-                setDateFrom(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="w-full sm:w-auto rounded-xl border border-border bg-surface-muted px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
-            />
-            <span className="text-xs text-muted shrink-0">to</span>
-            <input
-              type="date"
-              value={dateTo}
-              onChange={(e) => {
-                setDateTo(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="w-full sm:w-auto rounded-xl border border-border bg-surface-muted px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
-            />
-          </div>
-
-          <button
-            type="button"
-            onClick={loadData}
-            disabled={loading}
-            className="rounded-xl p-2 text-muted hover:bg-surface-muted hover:text-foreground active:scale-95 transition cursor-pointer shrink-0"
-            title="Refresh"
-          >
-            <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={loadData}
+          disabled={loading}
+          className="rounded-xl p-2 text-muted hover:bg-surface-muted hover:text-foreground active:scale-95 transition cursor-pointer shrink-0"
+          title="Refresh"
+        >
+          <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin" : ""}`} />
+        </button>
       </div>
 
       {/* Mobile Touch Cards View (< md) */}
@@ -524,7 +478,14 @@ export function WorkPlansPage({ forcedScope }: WorkPlansPageProps = {}) {
         ) : (
           filteredPlans.map((r) => {
             const id = planIdOf(r);
-            const canEdit = canEditPlan(r.status, { isAdmin: elevatedRole });
+            const hasCheckedOut =
+              Array.isArray(r.visits) &&
+              r.visits.some((v: any) =>
+                ["checked_out", "completed"].includes(String(v?.status || "").toLowerCase())
+              );
+            const canEdit =
+              canEditPlan(r.status, { isAdmin: elevatedRole }) &&
+              (elevatedRole || !hasCheckedOut);
 
             return (
               <div
@@ -548,13 +509,13 @@ export function WorkPlansPage({ forcedScope }: WorkPlansPageProps = {}) {
                   <div className="shrink-0">{renderPlanStatusBadge(r.status)}</div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 text-xs text-muted pt-1 border-t border-border/50">
-                  <div>
+                <div className="grid grid-cols-2 gap-2 text-xs text-muted pt-1 border-t border-border/50 min-w-0">
+                  <div className="min-w-0">
                     <span className="text-[10px] uppercase font-bold text-muted/80 block">Activity</span>
-                    <span className="font-medium text-foreground">{planActivityLabel(r)}</span>
+                    <span className="font-medium text-foreground break-words">{planActivityLabel(r)}</span>
                   </div>
                   {(r.location || r.city || r.district || r.state) ? (
-                    <div>
+                    <div className="min-w-0">
                       <span className="text-[10px] uppercase font-bold text-muted/80 block">Location</span>
                       <span className="font-medium text-foreground truncate block">
                         {r.location ||
@@ -577,7 +538,7 @@ export function WorkPlansPage({ forcedScope }: WorkPlansPageProps = {}) {
                   </div>
                 )}
 
-                <div className="flex items-center justify-between gap-2 pt-2 border-t border-border/60">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/60">
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
@@ -650,7 +611,14 @@ export function WorkPlansPage({ forcedScope }: WorkPlansPageProps = {}) {
               ) : (
                 filteredPlans.map((r) => {
                   const id = planIdOf(r);
-                  const canEdit = canEditPlan(r.status, { isAdmin: elevatedRole });
+                  const hasCheckedOut =
+                    Array.isArray(r.visits) &&
+                    r.visits.some((v: any) =>
+                      ["checked_out", "completed"].includes(String(v?.status || "").toLowerCase())
+                    );
+                  const canEdit =
+                    canEditPlan(r.status, { isAdmin: elevatedRole }) &&
+                    (elevatedRole || !hasCheckedOut);
 
                   return (
                     <tr key={id} className="hover:bg-surface-muted/50 transition">
@@ -810,6 +778,7 @@ export function WorkPlansPage({ forcedScope }: WorkPlansPageProps = {}) {
         <DownloadWorkPlansModal
           open={downloadOpen}
           plans={filteredPlans}
+          initialScope={scope}
           onClose={() => setDownloadOpen(false)}
         />
       ) : null}
@@ -817,6 +786,7 @@ export function WorkPlansPage({ forcedScope }: WorkPlansPageProps = {}) {
       {expenseReportOpen ? (
         <DownloadExpensesModal
           open={expenseReportOpen}
+          initialScope={scope}
           onClose={() => setExpenseReportOpen(false)}
         />
       ) : null}

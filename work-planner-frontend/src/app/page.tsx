@@ -97,7 +97,12 @@ export default function LoginPage() {
     }
 
     try {
-      const res = await loginMut({ email, password }).unwrap();
+      const res = await loginMut({
+        email,
+        password,
+        portal_code: "work_planner",
+        device_type: "web",
+      }).unwrap();
       if (!hasWorkPlannerPortalAccess(res.user)) {
         throw new Error(
           "Access denied: You do not have permission for the Work Planner portal.",

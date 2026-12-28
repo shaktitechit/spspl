@@ -15,6 +15,7 @@ import {
   FileSpreadsheet,
   File,
   Users,
+  Download,
 } from "lucide-react";
 import type { WorkPlanRecord } from "@/types/workPlanner";
 import { useGetUserSettingsQuery } from "@/store/api/workPlannerApiSlice";
@@ -29,6 +30,7 @@ interface DayEndSectionProps {
   actionLoading: boolean;
   onOpenMailModal: () => void;
   onOpenViewModal: () => void;
+  onDownloadDayEndPdf?: () => void;
 }
 
 function formatFileSize(bytes?: number): string {
@@ -74,6 +76,7 @@ export function DayEndSection({
   actionLoading,
   onOpenMailModal,
   onOpenViewModal,
+  onDownloadDayEndPdf,
 }: DayEndSectionProps) {
   const [bodyExpanded, setBodyExpanded] = useState(true);
   const sessionToken = readSessionFromStorage()?.token;
@@ -164,14 +167,26 @@ export function DayEndSection({
           )}
 
           {dayEnd && (
-            <button
-              type="button"
-              onClick={onOpenViewModal}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-surface-muted active:scale-95 transition cursor-pointer"
-            >
-              <ExternalLink className="h-3.5 w-3.5 text-muted" />
-              Open Full Screen
-            </button>
+            <>
+              <button
+                type="button"
+                onClick={onOpenViewModal}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-foreground hover:bg-surface-muted active:scale-95 transition cursor-pointer"
+              >
+                <ExternalLink className="h-3.5 w-3.5 text-muted" />
+                Open Full Screen
+              </button>
+              {onDownloadDayEndPdf && (
+                <button
+                  type="button"
+                  onClick={onDownloadDayEndPdf}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 active:scale-95 transition cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Day-End PDF
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>

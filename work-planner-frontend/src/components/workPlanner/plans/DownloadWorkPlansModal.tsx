@@ -27,7 +27,12 @@ import {
   MessageSquare,
   CalendarClock,
 } from "lucide-react";
-import { useLazyGetPlansQuery, useGetMyTeamQuery, useGetTeamTreeQuery } from "@/store/api/workPlannerApiSlice";
+import {
+  useLazyGetPlansQuery,
+  useGetMyTeamQuery,
+  useGetTeamTreeQuery,
+  useGetVisitQuestionTemplatesQuery,
+} from "@/store/api/workPlannerApiSlice";
 import type { WorkPlanRecord, WorkPlanVisitRecord, WorkPlanWorkRecord, AuthorityRemarkItem } from "@/types/workPlanner";
 import {
   formatDiscussionMethod,
@@ -41,6 +46,8 @@ import {
   stripHtml,
 } from "../shared/workPlanUtils";
 import { calculateDateRange, type DateFilterPreset, toYmdString } from "../dashboard/DashboardDateFilter";
+import { getAllowedScopesForUser, getDefaultScopeForUser } from "../dashboard/DashboardFilterBar";
+import type { DashboardScope } from "../dashboard/types";
 import { usePdfCompanyLetterhead } from "../shared/pdfCompanyLetterhead";
 import { downloadPdfReport } from "../shared/exportPdfReport";
 import { downloadExcelReport } from "../shared/exportExcelReport";
@@ -109,6 +116,7 @@ function renderSupervisoryRemarksCell(
 export type DownloadWorkPlansModalProps = {
   open: boolean;
   plans?: WorkPlanRecord[];
+  initialScope?: DashboardScope;
   onClose: () => void;
 };
 
@@ -118,6 +126,7 @@ type ActivityTypeFilter = "all" | "visits" | "tasks";
 export function DownloadWorkPlansModal({
   open,
   plans: initialPlans = [],
+  initialScope,
   onClose,
 }: DownloadWorkPlansModalProps) {
   const letterhead = usePdfCompanyLetterhead();
@@ -125,6 +134,16 @@ export function DownloadWorkPlansModal({
   const adminRole = isWpAdmin(sessionUser);
   const managerRole = isWpManager(sessionUser);
   const elevatedRole = isWpElevated(sessionUser);
+  const allowedScopes = useMemo(() => getAllowedScopesForUser(sessionUser), [sessionUser]);
+  const [reportScope, setReportScope] = useState<DashboardScope>(
+    () => initialScope || getDefaultScopeForUser(sessionUser)
+  );
+
+  useEffect(() => {
+    if (open && initialScope) {
+      setReportScope(initialScope);
+    }
+  }, [open, initialScope]);
 
   const [downloading, setDownloading] = useState(false);
   const [downloadingExcel, setDownloadingExcel] = useState(false);
@@ -153,6 +172,11 @@ export function DownloadWorkPlansModal({
   // Team tree queries (elevated users only)
   const { data: tree } = useGetTeamTreeQuery(undefined, { skip: !adminRole });
   const { data: myTeamData } = useGetMyTeamQuery(undefined, { skip: !elevatedRole || adminRole });
+  const { data: visitTemplatesData } = useGetVisitQuestionTemplatesQuery(undefined, { skip: !open });
+  const visitTemplates = useMemo<any[]>(() => {
+    const raw = (visitTemplatesData as any)?.data || visitTemplatesData;
+    return Array.isArray(raw) ? raw : [];
+  }, [visitTemplatesData]);
 
   // Build team options for the dropdown
   const teamOptions = useMemo<Array<{ id: string; name: string; memberIds: string[] }>>(() => {
@@ -181,6 +205,7 @@ export function DownloadWorkPlansModal({
   }, [teamFilter, teamOptions]);
 
   // Expand / Collapse state for Parent Work Plans (Map of planId -> boolean)
+  const [collapsedUsers, setCollapsedUsers] = useState<Record<string, boolean>>({});
   const [collapsedPlanIds, setCollapsedPlanIds] = useState<Record<string, boolean>>({});
   const [allCollapsed, setAllCollapsed] = useState(false);
   const [fetchPlans] = useLazyGetPlansQuery();
@@ -200,6 +225,7 @@ export function DownloadWorkPlansModal({
           limit: 200,
           include_visits: "true",
           include_works: "true",
+          scope: reportScope,
         };
 
         if (datePreset !== "all") {
@@ -232,7 +258,7 @@ export function DownloadWorkPlansModal({
     if (open) {
       loadReportData();
     }
-  }, [open, datePreset, customFrom, customTo, statusFilter, planTypeFilter]);
+  }, [open, reportScope, datePreset, customFrom, customTo, statusFilter, planTypeFilter]);
 
   // Reset Filters Handler
   const resetFilters = () => {
@@ -379,15 +405,61 @@ export function DownloadWorkPlansModal({
             const checkOutTime = v.actual_check_out ? formatTime(v.actual_check_out) : (v.check_out_time || "");
             const actualTime = checkInTime || checkOutTime ? `In: ${checkInTime} / Out: ${checkOutTime}` : "—";
 
-            // Checklist indicators
-            const checklist = [];
-            if (v.meeting_with_doctor) checklist.push("Doctor: Yes");
-            if (v.meeting_with_purchase) checklist.push("Purchase: Yes");
-            if (v.meeting_with_finance) checklist.push("Finance: Yes");
-            if (v.meeting_with_engineer) checklist.push("Engineer: Yes");
-            if (v.new_product_introduced) checklist.push("New Product: Yes");
-            if (v.order_received) checklist.push("Order Received: Yes");
-            const checklistNotes = checklist.length > 0 ? checklist.join(" | ") : "—";
+            // Checklist from Visit Question Template (custom_question_answers or assigned/default template)
+            let checklistNotes = "—";
+            const customAnswers = Array.isArray((v as any).custom_question_answers)
+              ? (v as any).custom_question_answers
+              : [];
+            if (customAnswers.length > 0) {
+              const parts = customAnswers.map((qa: any) => {
+                const lbl = String(qa.label || "Question");
+                const raw = qa.answer;
+                const norm = String(raw ?? "").trim().toLowerCase();
+                const isBool =
+                  qa.input_type === "boolean" ||
+                  typeof raw === "boolean" ||
+                  norm === "yes" ||
+                  norm === "no" ||
+                  norm === "true" ||
+                  norm === "false";
+                if (isBool) {
+                  if (raw === null || raw === undefined || norm === "") return `${lbl}: —`;
+                  const isYes = raw === true || raw === 1 || norm === "yes" || norm === "true" || norm === "1";
+                  return `${lbl}: ${isYes ? "Yes" : "No"}`;
+                }
+                return `${lbl}: ${raw !== undefined && raw !== null && String(raw).trim() !== "" ? String(raw) : "—"}`;
+              });
+              checklistNotes = parts.join(" | ") || "—";
+            } else if (visitTemplates.length > 0) {
+              const tplId = String((v as any).visit_question_template || "");
+              const tpl =
+                visitTemplates.find((t: any) => String(t._id || t.id) === tplId) ||
+                visitTemplates.find((t: any) => t.is_default) ||
+                visitTemplates[0];
+              const qs = Array.isArray(tpl?.questions) ? tpl.questions : [];
+              if (qs.length > 0) {
+                checklistNotes = qs
+                  .map((q: any) => {
+                    const lbl = String(q.label || "Question");
+                    const qId = String(q._id || q.id || "");
+                    let val: unknown = qId && (v as any)[qId] !== undefined ? (v as any)[qId] : undefined;
+                    if (val === undefined) {
+                      const lower = lbl.toLowerCase();
+                      if (lower.includes("doctor")) val = v.meeting_with_doctor;
+                      else if (lower.includes("purchase")) val = v.meeting_with_purchase;
+                      else if (lower.includes("finance")) val = v.meeting_with_finance;
+                      else if (lower.includes("engineer")) val = v.meeting_with_engineer;
+                      else if (lower.includes("new product") || lower.includes("product")) val = v.new_product_introduced;
+                      else if (lower.includes("order")) val = v.order_received;
+                    }
+                    if (q.input_type === "boolean") {
+                      return `${lbl}: ${val === undefined || val === null ? "—" : Boolean(val) ? "Yes" : "No"}`;
+                    }
+                    return `${lbl}: ${val !== undefined && val !== null && String(val).trim() !== "" ? String(val) : "—"}`;
+                  })
+                  .join(" | ");
+              }
+            }
 
             const managerRemarks = v.manager_remarks || "";
             const authorityRemarks = v.authority_remarks || [];
@@ -604,6 +676,7 @@ export function DownloadWorkPlansModal({
     partyTitleFilter,
     contactDetailsFilter,
     searchQuery,
+    visitTemplates,
   ]);
 
   // Overall Metrics Summary
@@ -619,6 +692,53 @@ export function DownloadWorkPlansModal({
     );
     const completedPlans = filteredPlanTree.filter((p) => p.planStatus === "completed").length;
     return { totalPlans, totalVisits, totalTasks, completedPlans };
+  }, [filteredPlanTree]);
+
+  const groupedPlanByUserAndDate = useMemo(() => {
+    const userMap = new Map<
+      string,
+      {
+        userId: string;
+        userName: string;
+        totalPlans: number;
+        totalVisits: number;
+        totalTasks: number;
+        dateMap: Map<string, typeof filteredPlanTree>;
+      }
+    >();
+
+    filteredPlanTree.forEach((p) => {
+      const uid = String(
+        (typeof p.salesUser === "object" && p.salesUser ? (p.salesUser as any)._id || (p.salesUser as any).id : p.salesUser) ||
+          salesUserLabel(p.salesUser) ||
+          "unknown"
+      );
+      const uname = salesUserLabel(p.salesUser) || "Executive";
+      const dateKey = String(p.planDate || "").slice(0, 10) || "unknown";
+      if (!userMap.has(uid)) {
+        userMap.set(uid, {
+          userId: uid,
+          userName: uname,
+          totalPlans: 0,
+          totalVisits: 0,
+          totalTasks: 0,
+          dateMap: new Map(),
+        });
+      }
+      const ug = userMap.get(uid)!;
+      ug.totalPlans += 1;
+      ug.totalVisits += p.visits.length;
+      ug.totalTasks += p.tasks.length;
+      if (!ug.dateMap.has(dateKey)) ug.dateMap.set(dateKey, []);
+      ug.dateMap.get(dateKey)!.push(p);
+    });
+
+    return Array.from(userMap.values())
+      .sort((a, b) => a.userName.localeCompare(b.userName))
+      .map((ug) => ({
+        ...ug,
+        dates: Array.from(ug.dateMap.entries()).sort((a, b) => b[0].localeCompare(a[0])),
+      }));
   }, [filteredPlanTree]);
 
   // Count active filters
@@ -1009,71 +1129,90 @@ export function DownloadWorkPlansModal({
       const rows: Array<Record<string, string | number | null | undefined>> = [];
       let planIndex = 0;
 
-      filteredPlanTree.forEach((p) => {
-        planIndex += 1;
-        const execName = salesUserLabel(p.salesUser);
-        const parentLocation = p.planLocation || "—";
-
-        // 1. Work Plan Row
-        const discSummary = p.isDiscussedWithManager
-          ? `Discussed with ${p.discussedManagerName || "Manager"} (${formatDiscussionMethod(p.discussionMethod)})`
-          : "";
+      groupedPlanByUserAndDate.forEach((ug) => {
         rows.push({
           _rowType: "WORK PLAN",
-          hierarchyId: `${planIndex}`,
-          rowType: "WORK PLAN",
-          date: formatPlanDate(p.planDate),
-          executive: execName,
-          parentPlanLocation: parentLocation,
-          activity: p.planType === "Visits" ? `Visits Plan (${p.visits.length} Visits)` : `${p.planType} Plan (${p.tasks.length} Tasks)`,
-          details: [p.planRemarks, discSummary].filter(Boolean).join(" | ") || "—",
-          plannedTime: "Full Day",
-          status: p.planStatus.toUpperCase(),
-          remarks: [p.planRemarks, discSummary].filter(Boolean).join(" | ") || "—",
-          supervisoryRemarks: p.supervisoryRemarks || "—",
+          hierarchyId: "USER",
+          rowType: "EXECUTIVE",
+          date: "—",
+          executive: ug.userName,
+          parentPlanLocation: `${ug.dates.length} Date(s)`,
+          activity: `${ug.totalPlans} Plan(s) · ${ug.totalVisits} Visits · ${ug.totalTasks} Tasks`,
+          details: "—",
+          plannedTime: "—",
+          status: "GROUP",
+          remarks: "—",
+          supervisoryRemarks: "—",
         });
 
-        // 2. Field Visits Rows
-        p.visits.forEach((v, vIdx) => {
-          const outcomeText = v.outcome ? stripHtml(v.outcome) : "";
-          const notesText = v.checklistNotes ? stripHtml(v.checklistNotes) : "";
-          const timeDisplay = v.rescheduledDate
-            ? `${v.plannedTime || "—"} (Resch: ${v.rescheduledDate})`
-            : (v.plannedTime || "—");
-          rows.push({
-            _rowType: "FIELD VISIT",
-            hierarchyId: `${planIndex}.${vIdx + 1}`,
-            rowType: "FIELD VISIT",
-            date: formatPlanDate(p.planDate),
-            executive: execName,
-            parentPlanLocation: parentLocation,
-            activity: `Field Visit: ${v.partyName}`,
-            details: `${v.contactInfo ? v.contactInfo + " | " : ""}${v.address}`,
-            plannedTime: timeDisplay,
-            status: v.status.toUpperCase(),
-            remarks: `${outcomeText ? "Outcome: " + outcomeText : ""}${notesText ? " Notes: " + notesText : ""}` || "—",
-            supervisoryRemarks: v.supervisoryRemarks || "—",
-          });
-        });
+        ug.dates.forEach(([dateKey, datePlans]) => {
+          datePlans.forEach((p) => {
+            planIndex += 1;
+            const execName = salesUserLabel(p.salesUser);
+            const parentLocation = p.planLocation || "—";
 
-        // 3. Work Tasks Rows
-        p.tasks.forEach((w, wIdx) => {
-          const timeDisplay = w.rescheduledDate
-            ? `${w.plannedTime || "—"} (Resch: ${w.rescheduledDate})`
-            : (w.plannedTime || "—");
-          rows.push({
-            _rowType: "WORK TASK",
-            hierarchyId: `${planIndex}.${p.visits.length + wIdx + 1}`,
-            rowType: "WORK TASK",
-            date: formatPlanDate(p.planDate),
-            executive: execName,
-            parentPlanLocation: parentLocation,
-            activity: `Work Task: ${w.title}`,
-            details: stripHtml(w.description) || "—",
-            plannedTime: timeDisplay,
-            status: w.status.toUpperCase(),
-            remarks: stripHtml(w.remarks) || "—",
-            supervisoryRemarks: w.supervisoryRemarks || "—",
+            // 1. Work Plan Row
+            const discSummary = p.isDiscussedWithManager
+              ? `Discussed with ${p.discussedManagerName || "Manager"} (${formatDiscussionMethod(p.discussionMethod)})`
+              : "";
+            rows.push({
+              _rowType: "WORK PLAN",
+              hierarchyId: `${planIndex}`,
+              rowType: "WORK PLAN",
+              date: formatPlanDate(p.planDate || dateKey),
+              executive: execName,
+              parentPlanLocation: parentLocation,
+              activity: p.planType === "Visits" ? `Visits Plan (${p.visits.length} Visits)` : `${p.planType} Plan (${p.tasks.length} Tasks)`,
+              details: [p.planRemarks, discSummary].filter(Boolean).join(" | ") || "—",
+              plannedTime: "Full Day",
+              status: p.planStatus.toUpperCase(),
+              remarks: [p.planRemarks, discSummary].filter(Boolean).join(" | ") || "—",
+              supervisoryRemarks: p.supervisoryRemarks || "—",
+            });
+
+            // 2. Field Visits Rows
+            p.visits.forEach((v, vIdx) => {
+              const outcomeText = v.outcome ? stripHtml(v.outcome) : "";
+              const notesText = v.checklistNotes ? stripHtml(v.checklistNotes) : "";
+              const timeDisplay = v.rescheduledDate
+                ? `${v.plannedTime || "—"} (Resch: ${v.rescheduledDate})`
+                : (v.plannedTime || "—");
+              rows.push({
+                _rowType: "FIELD VISIT",
+                hierarchyId: `${planIndex}.${vIdx + 1}`,
+                rowType: "FIELD VISIT",
+                date: formatPlanDate(p.planDate),
+                executive: execName,
+                parentPlanLocation: parentLocation,
+                activity: `Field Visit: ${v.partyName}`,
+                details: `${v.contactInfo ? v.contactInfo + " | " : ""}${v.address}`,
+                plannedTime: timeDisplay,
+                status: v.status.toUpperCase(),
+                remarks: [outcomeText ? `Outcome: ${outcomeText}` : "", notesText && notesText !== "—" ? `Checklist: ${notesText}` : ""].filter(Boolean).join(" | ") || "—",
+                supervisoryRemarks: v.supervisoryRemarks || "—",
+              });
+            });
+
+            // 3. Work Tasks Rows
+            p.tasks.forEach((w, wIdx) => {
+              const timeDisplay = w.rescheduledDate
+                ? `${w.plannedTime || "—"} (Resch: ${w.rescheduledDate})`
+                : (w.plannedTime || "—");
+              rows.push({
+                _rowType: "WORK TASK",
+                hierarchyId: `${planIndex}.${p.visits.length + wIdx + 1}`,
+                rowType: "WORK TASK",
+                date: formatPlanDate(p.planDate),
+                executive: execName,
+                parentPlanLocation: parentLocation,
+                activity: `Work Task: ${w.title}`,
+                details: stripHtml(w.description) || "—",
+                plannedTime: timeDisplay,
+                status: w.status.toUpperCase(),
+                remarks: stripHtml(w.remarks) || "—",
+                supervisoryRemarks: w.supervisoryRemarks || "—",
+              });
+            });
           });
         });
       });
@@ -1083,6 +1222,7 @@ export function DownloadWorkPlansModal({
       const timestamp = new Date().toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
 
       const activeFilterPanel: Array<{ label: string; value: string }> = [
+        { label: "Scope", value: allowedScopes.find((s) => s.id === reportScope)?.label || reportScope },
         { label: "Date Filter", value: datePreset === "custom" ? `${customFrom} to ${customTo}` : datePreset.toUpperCase() },
         { label: "Plan Type", value: planTypeFilter === "all" ? "All Types" : planTypeFilter },
         { label: "Activity / Items", value: activityTypeFilter === "all" ? "All (Visits & Tasks)" : activityTypeFilter === "visits" ? "Field Visits Only" : "Work Tasks Only" },
@@ -1271,8 +1411,8 @@ export function DownloadWorkPlansModal({
         {/* Dedicated Expandable Filter Panel */}
         {showFilterPanel && (
           <div className="border-b border-border bg-card p-4 space-y-3 shadow-inner">
-            <div className="flex items-center justify-between border-b border-border/50 pb-2">
-              <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 pb-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <Filter className="h-4 w-4 text-primary" />
                 <h4 className="text-xs font-bold uppercase tracking-wider text-foreground">
                   Work Plan & Field Activity Filter Panel
@@ -1281,13 +1421,37 @@ export function DownloadWorkPlansModal({
                   <span className="text-[11px] text-muted">({activeFiltersCount} active filters)</span>
                 )}
               </div>
-              <button
-                type="button"
-                onClick={resetFilters}
-                className="inline-flex items-center gap-1 text-xs text-rose-500 hover:underline font-semibold"
-              >
-                <RotateCcw className="h-3 w-3" /> Reset All Filters
-              </button>
+              <div className="flex items-center gap-3 flex-wrap">
+                {allowedScopes.length > 1 && (
+                  <div className="inline-flex items-center rounded-lg border border-border bg-surface p-0.5">
+                    {allowedScopes.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => {
+                          setReportScope(s.id);
+                          setTeamFilter("all");
+                          setExecutiveFilter("");
+                        }}
+                        className={`rounded-md px-2.5 py-1 text-[11px] font-semibold transition cursor-pointer ${
+                          reportScope === s.id
+                            ? "bg-primary text-primary-foreground shadow-xs"
+                            : "text-muted hover:text-foreground"
+                        }`}
+                      >
+                        {s.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="inline-flex items-center gap-1 text-xs text-rose-500 hover:underline font-semibold"
+                >
+                  <RotateCcw className="h-3 w-3" /> Reset All Filters
+                </button>
+              </div>
             </div>
 
             {/* Filter Controls Grid */}
@@ -1408,8 +1572,8 @@ export function DownloadWorkPlansModal({
                 />
               </div>
 
-              {/* 9. Team Filter (elevated users only) */}
-              {elevatedRole && teamOptions.length > 0 && (
+              {/* 9. Team Filter (elevated users only, non-my scope) */}
+              {reportScope !== "mine" && elevatedRole && teamOptions.length > 0 && (
                 <div className="space-y-1">
                   <label className="text-[11px] font-semibold text-muted flex items-center gap-1">
                     <Network className="h-3 w-3" /> Team
@@ -1548,7 +1712,55 @@ export function DownloadWorkPlansModal({
               </thead>
               <tbody className="divide-y divide-border/60">
                 {viewMode === "tree" ? (
-                  filteredPlanTree.map((p, pIdx) => {
+                  groupedPlanByUserAndDate.map((ug) => {
+                    const userCollapsed = Boolean(collapsedUsers[ug.userId]);
+                    return (
+                      <tbody key={`user-${ug.userId}`} className="contents">
+                        <tr className="border-y-2 border-primary/20 bg-primary/5 font-bold text-foreground">
+                          <td colSpan={13} className="px-3 py-2">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setCollapsedUsers((prev) => ({
+                                  ...prev,
+                                  [ug.userId]: !prev[ug.userId],
+                                }))
+                              }
+                              className="flex items-center justify-between w-full text-left cursor-pointer"
+                            >
+                              <div className="flex items-center gap-2">
+                                {userCollapsed ? (
+                                  <ChevronRight className="h-4 w-4 text-primary" />
+                                ) : (
+                                  <ChevronDown className="h-4 w-4 text-primary" />
+                                )}
+                                <span className="text-xs sm:text-sm font-extrabold text-primary">
+                                  {ug.userName}
+                                </span>
+                                <span className="text-[11px] font-normal text-muted">
+                                  ({ug.dates.length} Dates · {ug.totalPlans} Plans · {ug.totalVisits} Visits · {ug.totalTasks} Tasks)
+                                </span>
+                              </div>
+                            </button>
+                          </td>
+                        </tr>
+                        {!userCollapsed &&
+                          ug.dates.flatMap(([dateKey, datePlans]) => [
+                            <tr
+                              key={`date-${ug.userId}-${dateKey}`}
+                              className="border-b border-border bg-surface-muted/50 text-xs font-bold text-foreground"
+                            >
+                              <td colSpan={13} className="px-5 py-1.5">
+                                <div className="flex items-center gap-2">
+                                  <Calendar className="h-3.5 w-3.5 text-primary" />
+                                  <span>{formatPlanDate(dateKey)}</span>
+                                  <span className="text-[11px] font-normal text-muted">
+                                    ({datePlans.length} {datePlans.length === 1 ? "plan" : "plans"})
+                                  </span>
+                                </div>
+                              </td>
+                            </tr>,
+                            ...datePlans.map((p, pIdx) => {
                     const parentId = p.planId || `p-${pIdx}`;
                     const isCollapsed = Boolean(collapsedPlanIds[parentId]);
                     const parentRowIndex = pIdx + 1;
@@ -1826,6 +2038,10 @@ export function DownloadWorkPlansModal({
                             ))}
                           </>
                         )}
+                      </tbody>
+                    );
+                  })
+                          ])}
                       </tbody>
                     );
                   })

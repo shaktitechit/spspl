@@ -258,6 +258,14 @@ export function PortalsSection() {
     const portals = Array.isArray(user?.portals) ? user.portals : [];
     for (const item of portals) {
       if (!item || typeof item !== "object") continue;
+      const rawDevices = (item as { allowed_devices?: unknown[] }).allowed_devices;
+      if (
+        Array.isArray(rawDevices) &&
+        rawDevices.length > 0 &&
+        !rawDevices.some((d) => String(d || "").trim().toLowerCase() === "web")
+      ) {
+        continue;
+      }
       const code = String(
         (item as { portal_code?: string }).portal_code || "",
       );

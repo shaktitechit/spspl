@@ -5,7 +5,10 @@ import type { AuthUser, UserSession } from "@/types/hrms";
 export const authApiSlice = baseApi.injectEndpoints({
   overrideExisting: true,
   endpoints: (builder) => ({
-    login: builder.mutation<UserSession, { email?: string; password?: string }>({
+    login: builder.mutation<
+      UserSession,
+      { email?: string; password?: string; portal_code?: string; device_type?: "web" | "mobile_app" }
+    >({
       query: (credentials) => ({
         url: AUTH_API.login,
         method: "POST",

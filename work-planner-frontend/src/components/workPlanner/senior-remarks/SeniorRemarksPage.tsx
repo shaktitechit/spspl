@@ -1132,6 +1132,8 @@ export function SeniorRemarksPage() {
         <DirectiveThreadModal
           open={Boolean(selectedThreadItem)}
           item={selectedThreadItem}
+          scope={scope === "mine" ? "my" : adminRole ? "admin" : "senior"}
+          isReviewScope={scope !== "mine" && elevatedRole}
           onClose={() => setSelectedThreadItem(null)}
           onSuccess={() => {
             refetch();

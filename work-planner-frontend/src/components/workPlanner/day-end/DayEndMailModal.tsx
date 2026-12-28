@@ -41,6 +41,8 @@ interface DayEndMailModalProps {
   planId: string;
   plan: WorkPlanRecord;
   sessionUser?: { name?: string; email?: string } | null;
+  scope?: "my" | "senior" | "admin";
+  isReviewScope?: boolean;
   isOpen: boolean;
   onClose: () => void;
   onCompleteSuccess: () => void;
@@ -97,7 +99,9 @@ function generateDayEndHtmlTemplate(
   executiveName: string,
   executiveEmail: string,
   fromName?: string,
-  fromEmail?: string
+  fromEmail?: string,
+  effectiveVisitQuestions?: any[],
+  isReviewScope?: boolean
 ): string {
   const planDateStr = plan.plan_date
     ? new Date(plan.plan_date).toLocaleDateString("en-GB", {
@@ -140,43 +144,128 @@ function generateDayEndHtmlTemplate(
           ? `${v.planned_start_time}${v.planned_end_time ? " - " + v.planned_end_time : ""}`
           : "—";
 
+        const escapeHtmlStr = (val: unknown) =>
+          String(val ?? "")
+            .replace(/&/g, "&amp;")
+            .replace(/</g, "&lt;")
+            .replace(/>/g, "&gt;")
+            .replace(/"/g, "&quot;");
+
         let remarksHtml = "—";
         if (status === "completed") {
           const out = v.outcome || "";
-          const outHtml = out ? `<div style="color: #15803d; font-weight: 500; margin-bottom: 6px;">${out}</div>` : "";
+          const outHtml = out ? `<div style="color: #15803d; font-weight: 500; margin-bottom: 6px;">${escapeHtmlStr(out)}</div>` : "";
 
-          const hasChecklist = [
-            v.meeting_with_doctor,
-            v.meeting_with_purchase,
-            v.meeting_with_finance,
-            v.meeting_with_engineer,
-            v.new_product_introduced,
-            v.order_received,
-          ].some((val) => val !== undefined && val !== null);
-
+          const customAnswers = Array.isArray(v.custom_question_answers) ? v.custom_question_answers : [];
           let checklistHtml = "";
-          if (hasChecklist) {
-            const renderTag = (label: string, val?: boolean) => {
-              const isYes = Boolean(val);
-              const style = isYes
-                ? "background-color: #dcfce7; color: #166534; border: 1px solid #bbf7d0;"
-                : "background-color: #f1f5f9; color: #64748b; border: 1px solid #e2e8f0;";
-              return `<span style="display: inline-block; padding: 2px 6px; margin: 2px 4px 2px 0; border-radius: 4px; font-size: 10px; font-weight: 600; ${style}">${label}: ${isYes ? "✓ Yes" : "✗ No"}</span>`;
-            };
+
+          if (customAnswers.length > 0) {
+            const tagsHtml = customAnswers
+              .map((qa) => {
+                const label = escapeHtmlStr(qa.label || "Question");
+                const rawAns = qa.answer;
+                const normAns = String(rawAns ?? "").trim().toLowerCase();
+                const isBool =
+                  qa.input_type === "boolean" ||
+                  typeof rawAns === "boolean" ||
+                  normAns === "yes" ||
+                  normAns === "no" ||
+                  normAns === "true" ||
+                  normAns === "false";
+                if (isBool) {
+                  if (rawAns === null || rawAns === undefined || normAns === "") {
+                    return `<span style="display: inline-block; padding: 2px 6px; margin: 2px 4px 2px 0; border-radius: 4px; font-size: 10px; font-weight: 600; background-color: #f1f5f9; color: #64748b; border: 1px solid #e2e8f0;">${label}: —</span>`;
+                  }
+                  const isYes = rawAns === true || rawAns === 1 || normAns === "yes" || normAns === "true" || normAns === "1";
+                  const style = isYes
+                    ? "background-color: #dcfce7; color: #166534; border: 1px solid #bbf7d0;"
+                    : "background-color: #f1f5f9; color: #64748b; border: 1px solid #e2e8f0;";
+                  return `<span style="display: inline-block; padding: 2px 6px; margin: 2px 4px 2px 0; border-radius: 4px; font-size: 10px; font-weight: 600; ${style}">${label}: ${isYes ? "✓ Yes" : "✗ No"}</span>`;
+                }
+                const ansStr =
+                  rawAns !== undefined && rawAns !== null && String(rawAns).trim() !== ""
+                    ? escapeHtmlStr(rawAns)
+                    : "—";
+                return `<span style="display: inline-block; padding: 2px 6px; margin: 2px 4px 2px 0; border-radius: 4px; font-size: 10px; font-weight: 600; background-color: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe;">${label}: ${ansStr}</span>`;
+              })
+              .join("");
 
             checklistHtml = `
               <div style="margin-top: 4px; padding-top: 4px; border-top: 1px dashed #cbd5e1;">
                 <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase; margin-bottom: 2px; letter-spacing: 0.5px;">Checklist:</div>
-                <div>
-                  ${renderTag("Doctor", v.meeting_with_doctor)}
-                  ${renderTag("Purchase", v.meeting_with_purchase)}
-                  ${renderTag("Finance", v.meeting_with_finance)}
-                  ${renderTag("Engineer", v.meeting_with_engineer)}
-                  ${renderTag("New Product", v.new_product_introduced)}
-                  ${renderTag("Order", v.order_received)}
-                </div>
+                <div>${tagsHtml}</div>
               </div>
             `;
+          } else if (Array.isArray(effectiveVisitQuestions) && effectiveVisitQuestions.length > 0) {
+            const resolveLegacyForQuestion = (q: any): unknown => {
+              const qId = String(q._id || q.id || "");
+              if (qId && (v as any)[qId] !== undefined) return (v as any)[qId];
+              const lbl = String(q.label || "").toLowerCase();
+              if (lbl.includes("doctor")) return v.meeting_with_doctor;
+              if (lbl.includes("purchase")) return v.meeting_with_purchase;
+              if (lbl.includes("finance")) return v.meeting_with_finance;
+              if (lbl.includes("engineer")) return v.meeting_with_engineer;
+              if (lbl.includes("new product") || lbl.includes("product")) return v.new_product_introduced;
+              if (lbl.includes("order")) return v.order_received;
+              return undefined;
+            };
+            const tagsHtml = effectiveVisitQuestions
+              .map((q: any) => {
+                const label = escapeHtmlStr(q.label || "Question");
+                const legacyVal = resolveLegacyForQuestion(q);
+                if (q.input_type === "boolean") {
+                  if (legacyVal === undefined || legacyVal === null) {
+                    return `<span style="display: inline-block; padding: 2px 6px; margin: 2px 4px 2px 0; border-radius: 4px; font-size: 10px; font-weight: 600; background-color: #f1f5f9; color: #64748b; border: 1px solid #e2e8f0;">${label}: —</span>`;
+                  }
+                  const isYes = Boolean(legacyVal);
+                  const style = isYes
+                    ? "background-color: #dcfce7; color: #166534; border: 1px solid #bbf7d0;"
+                    : "background-color: #f1f5f9; color: #64748b; border: 1px solid #e2e8f0;";
+                  return `<span style="display: inline-block; padding: 2px 6px; margin: 2px 4px 2px 0; border-radius: 4px; font-size: 10px; font-weight: 600; ${style}">${label}: ${isYes ? "✓ Yes" : "✗ No"}</span>`;
+                }
+                return `<span style="display: inline-block; padding: 2px 6px; margin: 2px 4px 2px 0; border-radius: 4px; font-size: 10px; font-weight: 600; background-color: #f1f5f9; color: #64748b; border: 1px solid #e2e8f0;">${label}: ${legacyVal !== undefined && legacyVal !== null ? escapeHtmlStr(legacyVal) : "—"}</span>`;
+              })
+              .join("");
+
+            checklistHtml = `
+              <div style="margin-top: 4px; padding-top: 4px; border-top: 1px dashed #cbd5e1;">
+                <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase; margin-bottom: 2px; letter-spacing: 0.5px;">Checklist:</div>
+                <div>${tagsHtml}</div>
+              </div>
+            `;
+          } else {
+            const hasChecklist = [
+              v.meeting_with_doctor,
+              v.meeting_with_purchase,
+              v.meeting_with_finance,
+              v.meeting_with_engineer,
+              v.new_product_introduced,
+              v.order_received,
+            ].some((val) => val !== undefined && val !== null);
+
+            if (hasChecklist) {
+              const renderTag = (label: string, val?: boolean) => {
+                const isYes = Boolean(val);
+                const style = isYes
+                  ? "background-color: #dcfce7; color: #166534; border: 1px solid #bbf7d0;"
+                  : "background-color: #f1f5f9; color: #64748b; border: 1px solid #e2e8f0;";
+                return `<span style="display: inline-block; padding: 2px 6px; margin: 2px 4px 2px 0; border-radius: 4px; font-size: 10px; font-weight: 600; ${style}">${label}: ${isYes ? "✓ Yes" : "✗ No"}</span>`;
+              };
+
+              checklistHtml = `
+                <div style="margin-top: 4px; padding-top: 4px; border-top: 1px dashed #cbd5e1;">
+                  <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase; margin-bottom: 2px; letter-spacing: 0.5px;">Checklist:</div>
+                  <div>
+                    ${renderTag("Doctor", v.meeting_with_doctor)}
+                    ${renderTag("Purchase", v.meeting_with_purchase)}
+                    ${renderTag("Finance", v.meeting_with_finance)}
+                    ${renderTag("Engineer", v.meeting_with_engineer)}
+                    ${renderTag("New Product", v.new_product_introduced)}
+                    ${renderTag("Order", v.order_received)}
+                  </div>
+                </div>
+              `;
+            }
           }
           remarksHtml = outHtml || checklistHtml ? `${outHtml}${checklistHtml}` : "—";
         } else if (status === "in_progress") {
@@ -303,7 +392,7 @@ function generateDayEndHtmlTemplate(
   <div style="background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin-bottom: 20px;">
     <h2 style="margin: 0 0 12px 0; color: #0f172a; font-size: 18px;">Day End Report — Summary</h2>
     <p style="margin: 4px 0; font-size: 14px;"><strong>Executive:</strong> ${executiveName} ${executiveEmail ? `(${executiveEmail})` : ""}</p>
-    ${fromEmail && executiveEmail && fromEmail.toLowerCase().trim() !== executiveEmail.toLowerCase().trim() ? `<p style="margin: 4px 0; font-size: 14px;"><strong>Submitted By:</strong> ${fromName || fromEmail} (${fromEmail})</p>` : ""}
+    ${(isReviewScope || (fromEmail && executiveEmail && fromEmail.toLowerCase().trim() !== executiveEmail.toLowerCase().trim())) ? `<p style="margin: 4px 0; font-size: 14px;"><strong>Submitted By${isReviewScope ? " (Senior/Admin)" : ""}:</strong> ${fromName || fromEmail} ${fromEmail ? `(${fromEmail})` : ""}</p>` : ""}
     <p style="margin: 4px 0; font-size: 14px;"><strong>Plan Date:</strong> ${planDateStr}</p>
     <p style="margin: 4px 0; font-size: 14px;"><strong>Plan Type:</strong> ${plan.plan_type || "Visits"} | <strong>Location:</strong> ${plan.location || "N/A"}</p>
     <p style="margin: 4px 0; font-size: 14px;"><strong>Total Expenses Logged:</strong> ₹${expensesTotal.toLocaleString("en-IN")}</p>
@@ -327,6 +416,8 @@ export function DayEndMailModal({
   planId,
   plan,
   sessionUser,
+  scope,
+  isReviewScope,
   isOpen,
   onClose,
   onCompleteSuccess,
@@ -336,15 +427,21 @@ export function DayEndMailModal({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const currentSessionUser = sessionUser || readSessionFromStorage()?.user;
-  const adminRole = isWpAdmin(currentSessionUser as any);
-  const isElevatedNonAdmin = isWpElevated(currentSessionUser as any) && !adminRole;
+  const resolvedScope: "my" | "senior" | "admin" =
+    scope || (isReviewScope ? "senior" : "my");
+  const reviewMode =
+    typeof isReviewScope === "boolean"
+      ? isReviewScope
+      : resolvedScope === "senior" || resolvedScope === "admin";
+  const adminRole = reviewMode && (resolvedScope === "admin" || isWpAdmin(currentSessionUser as any));
 
   // Fetch prefilled Day End draft from backend
   const { data: draftData, isLoading: draftLoading } = useGetDayEndDraftQuery(planId, {
-    skip: !isOpen,
+    skip: !isOpen || !planId,
+    refetchOnMountOrArgChange: true,
   });
-  const { data: usersData } = useGetUsersQuery(undefined, { skip: !isOpen || !adminRole });
-  const { data: myTeamData } = useGetMyTeamQuery(undefined, { skip: !isOpen || !isElevatedNonAdmin });
+  const { data: usersData } = useGetUsersQuery(undefined, { skip: !isOpen || !reviewMode });
+  const { data: myTeamData } = useGetMyTeamQuery(undefined, { skip: !isOpen || !reviewMode });
   const { data: eligibleManagersData } = useGetEligibleManagersQuery(undefined, { skip: !isOpen });
 
   const [uploadAttachmentMut] = useUploadWorkPlanAttachmentMutation();
@@ -682,34 +779,64 @@ export function DayEndMailModal({
 
       setCcEmails(Array.from(combinedCcSet));
     }
+  }, [isOpen, draftData, effectiveSettings, plan, availableManagers, fromName, fromEmail, planId]);
 
-    // Initialize/update Subject and Body from draftData or fallback generator
-    const draftKey = draftData ? `${planId}-${draftData.subject || "draft"}-${draftData.body_html ? "body" : ""}` : null;
-    if (draftData && appliedDraftKeyRef.current !== draftKey) {
-      if (!userEditedSubjectRef.current && draftData.subject) {
+  const effectiveVisitQuestions = useMemo(
+    () =>
+      Array.isArray((effectiveSettings as any)?.effectiveVisitQuestions)
+        ? (effectiveSettings as any).effectiveVisitQuestions
+        : [],
+    [effectiveSettings]
+  );
+
+  // Initialize/update Subject from draftData or fallback, and always keep Body synced with live plan + checkout template until user edits
+  useEffect(() => {
+    if (!isOpen || !plan) return;
+    const planDateStr = plan.plan_date
+      ? new Date(plan.plan_date).toLocaleDateString("en-GB", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+        })
+      : new Date().toLocaleDateString("en-GB");
+    const defaultSubject = `Day End Report — ${executiveDisplayName} (${planDateStr})`;
+
+    if (!userEditedSubjectRef.current) {
+      if (draftData?.subject) {
         setSubject(draftData.subject);
+      } else if (!subject) {
+        setSubject(defaultSubject);
       }
-      if (!userEditedBodyRef.current && draftData.body_html) {
-        setBodyHtml(draftData.body_html);
-      }
-      appliedDraftKeyRef.current = draftKey;
-    } else if (!draftData && !bodyHtml) {
-      // Immediate client-side fallback generation so the editor is never blank
-      const fallbackHtml = generateDayEndHtmlTemplate(
+    }
+
+    if (!userEditedBodyRef.current) {
+      const liveHtml = generateDayEndHtmlTemplate(
         plan,
         executiveDisplayName,
         executiveDisplayEmail,
         fromName,
-        fromEmail
+        fromEmail,
+        effectiveVisitQuestions,
+        reviewMode
       );
-      if (!userEditedBodyRef.current) {
-        setBodyHtml(fallbackHtml);
-      }
-      if (!userEditedSubjectRef.current && !subject) {
-        setSubject(defaultSubject);
-      }
+      setBodyHtml(liveHtml);
     }
-  }, [isOpen, draftData, effectiveSettings, plan, availableManagers, fromName, fromEmail, planId]);
+
+    if (draftData) {
+      appliedDraftKeyRef.current = `${planId}-${draftData.subject || "draft"}`;
+    }
+  }, [
+    isOpen,
+    draftData,
+    plan,
+    planId,
+    executiveDisplayName,
+    executiveDisplayEmail,
+    fromName,
+    fromEmail,
+    effectiveVisitQuestions,
+    reviewMode,
+  ]);
 
   // Handle adding CC tag
   const handleAddCc = (emailToAdd: string) => {
@@ -846,8 +973,18 @@ function extractErrorMessage(err: unknown, fallbackMsg: string): string {
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
               <h3 className="text-sm sm:text-base font-bold text-foreground truncate">Day End Report Mail</h3>
-              <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] sm:text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 shrink-0">
-                Official Completion Dispatch
+              <span
+                className={`rounded-full px-2 py-0.5 text-[10px] sm:text-[11px] font-semibold shrink-0 ${
+                  reviewMode
+                    ? "bg-indigo-500/15 text-indigo-600 dark:text-indigo-400"
+                    : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                }`}
+              >
+                {resolvedScope === "admin"
+                  ? "Admin Scope"
+                  : resolvedScope === "senior"
+                  ? "Senior Scope"
+                  : "My Scope"}
               </span>
             </div>
             <p className="text-[11px] sm:text-xs text-muted line-clamp-1 sm:line-clamp-2">
@@ -887,7 +1024,14 @@ function extractErrorMessage(err: unknown, fallbackMsg: string): string {
         </div>
       </div>
 
-      {isPastDayEndCutoff && (
+      {reviewMode && (
+        <div className="mx-4 mt-3 rounded-xl border border-indigo-500/30 bg-indigo-500/10 px-3.5 py-2 text-xs font-medium text-indigo-700 dark:text-indigo-300">
+          Completing Day-End on behalf of <strong>{executiveDisplayName}</strong>
+          {isPastDayEndCutoff ? " • Senior/Admin Override (Day-End cutoff bypassed)" : ""}
+        </div>
+      )}
+
+      {!reviewMode && isPastDayEndCutoff && (
         <div className="mx-4 mt-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs font-medium text-amber-600 dark:text-amber-400">
           Past your <strong>{dayEndCutoffTime}</strong> Day-End cutoff — this submission will be recorded as a <strong>Late Day-End</strong>.
         </div>

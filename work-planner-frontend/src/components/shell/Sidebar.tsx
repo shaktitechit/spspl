@@ -93,13 +93,9 @@ export function Sidebar({
   const isPlansActive =
     (pathname.startsWith("/dashboard/plans") && !pathname.startsWith("/dashboard/plans/calendar")) ||
     pathname.startsWith("/dashboard/team-plans");
-  const isTasksVisitsActive =
-    pathname.startsWith("/dashboard/tasks-visits") ||
-    pathname.startsWith("/dashboard/team-tasks-visits");
   const isCalendarActive = pathname.startsWith("/dashboard/plans/calendar");
   const isSeniorRemarksActive = pathname.startsWith("/dashboard/senior-remarks");
   const isExpensesActive = pathname.startsWith("/dashboard/expenses");
-  const isAnalyticsActive = pathname.startsWith("/dashboard/analytics");
   const isAssignedUsersActive = pathname.startsWith("/dashboard/assigned-users");
   const isMyTeamActive = pathname.startsWith("/dashboard/my-team");
   const isOrganisationActive =
@@ -236,21 +232,6 @@ export function Sidebar({
             {!desktopCollapsed && <span>Plans</span>}
           </Link>
 
-          {/* Tasks & Visits (Unified for all roles) */}
-          <Link
-            href="/dashboard/tasks-visits"
-            onClick={() => setMobileNavOpen(false)}
-            className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
-              isTasksVisitsActive
-                ? "bg-primary/15 border border-primary/30 text-primary font-bold shadow-xs"
-                : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
-            }`}
-            title="Tasks & Visits"
-          >
-            <CheckSquare className={`h-4 w-4 shrink-0 ${isTasksVisitsActive ? "text-primary" : ""}`} />
-            {!desktopCollapsed && <span>Tasks &amp; Visits</span>}
-          </Link>
-
           {/* Calendar View */}
           <Link
             href="/dashboard/plans/calendar"
@@ -356,28 +337,6 @@ export function Sidebar({
                     Live
                   </span>
                 )}
-              </div>
-            )}
-          </Link>
-
-          {/* 360° AI Analytics */}
-          <Link
-            href="/dashboard/analytics"
-            onClick={() => setMobileNavOpen(false)}
-            className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
-              isAnalyticsActive
-                ? "bg-primary/15 border border-primary/30 text-primary font-bold shadow-xs"
-                : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
-            }`}
-            title="360° AI Work Plan & Caliber Analytics"
-          >
-            <Sparkles className={`h-4 w-4 shrink-0 ${isAnalyticsActive ? "text-primary animate-pulse" : "text-primary/70"}`} />
-            {!desktopCollapsed && (
-              <div className="flex items-center justify-between flex-1 min-w-0">
-                <span className="truncate">360° AI Analytics</span>
-                <span className="ml-1 text-[8px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-primary/20 text-primary border border-primary/30 shrink-0">
-                  AI
-                </span>
               </div>
             )}
           </Link>

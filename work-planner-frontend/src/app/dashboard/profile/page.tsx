@@ -162,7 +162,6 @@ export default function ProfilePage() {
         <UserSettingsPage
           userId={String(user._id || (user as any).id || "")}
           hideBreadcrumb={true}
-          readOnly={true}
         />
       ) : (
         <>

@@ -134,7 +134,7 @@ export function getExpensePortalEntry(user: AuthUser | any | null | undefined): 
     ? uAny.portal_access
     : [];
 
-  return (
+  const entry =
     portals.find((p: any) => {
       if (!p) return false;
       const code = String(
@@ -149,8 +149,16 @@ export function getExpensePortalEntry(user: AuthUser | any | null | undefined): 
         code === "expense_portal" ||
         code === "expense_management"
       );
-    }) || null
-  );
+    }) || null;
+  if (!entry) return null;
+  if (
+    Array.isArray(entry.allowed_devices) &&
+    entry.allowed_devices.length > 0 &&
+    !entry.allowed_devices.some((d: unknown) => String(d || "").trim().toLowerCase() === "web")
+  ) {
+    return null;
+  }
+  return entry;
 }
 
 export function getExpenseAccessRoles(user: AuthUser | any | null | undefined): string[] {

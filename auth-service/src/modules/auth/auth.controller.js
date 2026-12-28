@@ -1,5 +1,5 @@
 const authService = require('./auth.service');
-const { validateLoginBody } = require('./auth.validation');
+const { validateLoginBody, normalizeDeviceContext } = require('./auth.validation');
 const {
   setAuthCookies,
   clearAuthCookies,
@@ -25,8 +25,8 @@ function sendAuthPayload(res, result) {
 
 async function login(req, res, next) {
   try {
-    const { email, password } = validateLoginBody(req.body);
-    const result = await authService.login(email, password);
+    const { email, password, deviceType, portalCode } = validateLoginBody(req.body, req.headers);
+    const result = await authService.login(email, password, { deviceType, portalCode });
     sendAuthPayload(res, result);
   } catch (err) {
     next(err);
@@ -95,7 +95,8 @@ async function createHandoff(req, res, next) {
 async function exchangeHandoff(req, res, next) {
   try {
     const code = req.body?.code || req.body?.handoff;
-    const result = await authService.exchangeHandoff(code);
+    const { deviceType, portalCode } = normalizeDeviceContext(req.body, req.headers);
+    const result = await authService.exchangeHandoff(code, { deviceType, portalCode });
     sendAuthPayload(res, result);
   } catch (err) {
     clearAuthCookies(res);

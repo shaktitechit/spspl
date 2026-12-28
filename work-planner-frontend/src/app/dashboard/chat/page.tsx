@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { useGetConversationsQuery } from "@/store/api/chatApiSlice";
 import { useGetUsersQuery } from "@/store/api/authApiSlice";
+import { useGetHelpDeskUsersQuery } from "@/store/api/helpDeskApiSlice";
 import { useChat } from "@/hooks/useChat";
 import { useCall } from "@/components/chat/CallProvider";
 import {
@@ -59,7 +60,17 @@ export default function ChatHubPage() {
   } = useChat();
   const { inCall, audioAvailable, videoAvailable, startCall } = useCall();
   const { data: convData } = useGetConversationsQuery();
-  const { data: users = [] } = useGetUsersQuery();
+  const { data: authUsers = [] } = useGetUsersQuery();
+  const { data: helpDeskUsers = [] } = useGetHelpDeskUsersQuery();
+
+  const users = useMemo(() => {
+    const map = new Map<string, any>();
+    [...helpDeskUsers, ...authUsers].forEach((u: any) => {
+      const uid = String(u?._id || u?.id || "");
+      if (uid && !map.has(uid)) map.set(uid, u);
+    });
+    return Array.from(map.values());
+  }, [authUsers, helpDeskUsers]);
 
   const [selectedId, setSelectedId] = useState<string | null>(() => searchParams.get("conv"));
   const [newChatOpen, setNewChatOpen] = useState(false);

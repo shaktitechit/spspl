@@ -7,6 +7,8 @@ import { unwrapEnvelope, type ApiEnvelope } from "../unwrap";
 export type LoginPayload = {
   email: string;
   password: string;
+  portal_code?: string;
+  device_type?: "web" | "mobile_app";
 };
 
 export type LoginResult = {

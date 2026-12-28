@@ -91,7 +91,13 @@ function hasUserManagerPortalAccess(user: any): boolean {
     return code === "user_manager";
   });
 
-  return Boolean(p);
+  if (!p) return false;
+  if (Array.isArray(p.allowed_devices) && p.allowed_devices.length > 0) {
+    return p.allowed_devices.some(
+      (d: any) => String(d || "").toLowerCase().trim() === "web"
+    );
+  }
+  return true;
 }
 
 export async function middleware(request: NextRequest) {

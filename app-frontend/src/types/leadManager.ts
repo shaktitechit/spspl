@@ -5,6 +5,7 @@ export interface UserPortalAccess {
   portal_code: string;
   portal_name?: string;
   access_roles: string[];
+  allowed_devices?: ("web" | "mobile_app")[];
 }
 
 export interface AuthUser {

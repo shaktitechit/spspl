@@ -54,8 +54,9 @@ import {
   type UserPolicyOverrides,
   type UserWorkPlannerSettings,
 } from "@/utils/userWorkPlannerSettings";
-import { UserTemplatesConfigPage } from "./UserTemplatesConfigPage";
 import { UserPolicyRulesPanel } from "./UserPolicyRulesPanel";
+import { UserVisitQuestionsPanel } from "./UserVisitQuestionsPanel";
+import { UserExpenseTemplatePanel } from "./UserExpenseTemplatePanel";
 
 function getUserDepartmentName(u: any): string {
   if (!u || !u.department) return "";
@@ -79,15 +80,27 @@ const WORK_PLAN_TYPES = [
   { id: "Work From Office", label: "Work From Office (WFO)", description: "In-office task plans", icon: Briefcase, color: "emerald" },
 ];
 
-export function UserSettingsPage({ userId, hideBreadcrumb = false, readOnly = false }: UserSettingsPageProps) {
+export function UserSettingsPage({
+  userId: propUserId,
+  hideBreadcrumb = false,
+  readOnly: propReadOnly = false,
+}: UserSettingsPageProps) {
   const router = useRouter();
   const sessionUser = useMemo(() => readSessionFromStorage()?.user, []);
+  const currentUserId = String(sessionUser?._id || (sessionUser as any)?.id || "");
   const managerAccess = isManager(sessionUser);
   const adminAccess = isWpAdmin(sessionUser);
-  const isElevatedNonAdmin = isWpElevated(sessionUser) && !adminAccess;
-  const isSelf = Boolean(sessionUser) && String(sessionUser?._id || (sessionUser as any)?.id || "") === String(userId);
+  const elevatedAccess = isWpElevated(sessionUser);
+  const isElevatedNonAdmin = elevatedAccess && !adminAccess;
+  const [scope, setScope] = useState<"admin" | "senior" | "my">(() =>
+    adminAccess ? "admin" : elevatedAccess ? "senior" : "my"
+  );
+  const [selectedUserId, setSelectedUserId] = useState<string>(propUserId || currentUserId);
+  const userId = scope === "my" ? currentUserId : selectedUserId || propUserId || currentUserId;
+  const readOnly = Boolean(propReadOnly) || scope === "my" || !elevatedAccess;
+  const isSelf = Boolean(sessionUser) && currentUserId === String(userId);
   const canAccess = managerAccess || isSelf;
-  const teamDirectoryHref = adminAccess ? "/dashboard/organisation" : "/dashboard/my-team";
+  const teamDirectoryHref = adminAccess ? "/dashboard/organisation" : "/dashboard/assigned-users";
 
   const { data: usersData, isLoading: loadingUsers } = useGetUsersQuery(undefined, { skip: !adminAccess });
   const { data: myTeamData, isLoading: loadingMyTeam } = useGetMyTeamQuery(undefined, { skip: !isElevatedNonAdmin });
@@ -138,13 +151,17 @@ export function UserSettingsPage({ userId, hideBreadcrumb = false, readOnly = fa
 
   // Top-Level Main Navigation Tab State
   const [mainTab, setMainTab] = useState<
-    "plan_types" | "global_defaults" | "custom_tasks" | "templates" | "policy_rules"
+    "plan_types" | "global_defaults" | "custom_tasks" | "policy_rules" | "visit_questions" | "expense_template"
   >("plan_types");
 
   // Per-User Policy & Rules State
   const [useCustomPolicies, setUseCustomPolicies] = useState(false);
   const [policyOverrides, setPolicyOverrides] = useState<UserPolicyOverrides>({});
   const [effectivePolicies, setEffectivePolicies] = useState<Record<string, any>>({});
+  const [visitQuestionTemplateId, setVisitQuestionTemplateId] = useState("");
+  const [effectiveVisitQuestions, setEffectiveVisitQuestions] = useState<any[]>([]);
+  const [expenseTemplateId, setExpenseTemplateId] = useState("");
+  const [effectiveExpenseRules, setEffectiveExpenseRules] = useState<any[]>([]);
 
   // Global Settings State
   const [assignedManagerId, setAssignedManagerId] = useState("");
@@ -194,6 +211,18 @@ export function UserSettingsPage({ userId, hideBreadcrumb = false, readOnly = fa
       }
       if (dbSettings.effectivePolicies && typeof dbSettings.effectivePolicies === "object") {
         setEffectivePolicies(dbSettings.effectivePolicies);
+      }
+      if (dbSettings.visitQuestionTemplateId !== undefined) {
+        setVisitQuestionTemplateId(String(dbSettings.visitQuestionTemplateId || ""));
+      }
+      if (Array.isArray(dbSettings.effectiveVisitQuestions)) {
+        setEffectiveVisitQuestions(dbSettings.effectiveVisitQuestions);
+      }
+      if (dbSettings.expenseTemplateId !== undefined) {
+        setExpenseTemplateId(String(dbSettings.expenseTemplateId || ""));
+      }
+      if (Array.isArray(dbSettings.effectiveExpenseRules)) {
+        setEffectiveExpenseRules(dbSettings.effectiveExpenseRules);
       }
 
       if (dbSettings.planTypeSettings && typeof dbSettings.planTypeSettings === "object") {
@@ -448,6 +477,8 @@ export function UserSettingsPage({ userId, hideBreadcrumb = false, readOnly = fa
       planTypeSettings,
       customWorkTemplates,
       useCustomPolicies,
+      visitQuestionTemplateId: visitQuestionTemplateId || null,
+      expenseTemplateId: expenseTemplateId || null,
       policyOverrides,
     };
 
@@ -520,6 +551,71 @@ export function UserSettingsPage({ userId, hideBreadcrumb = false, readOnly = fa
             Back to {adminAccess ? "Assigned Teams" : "My Team"}
           </Link>
         )}
+
+        {/* Scope Selector & Target User Switcher */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-2xl border border-border bg-card p-3 shadow-2xs">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {adminAccess && (
+              <button
+                type="button"
+                onClick={() => setScope("admin")}
+                className={`rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                  scope === "admin"
+                    ? "bg-primary text-primary-foreground shadow-xs"
+                    : "bg-surface-muted text-muted hover:text-foreground"
+                }`}
+              >
+                Admin Scope
+              </button>
+            )}
+            {elevatedAccess && (
+              <button
+                type="button"
+                onClick={() => setScope("senior")}
+                className={`rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                  scope === "senior"
+                    ? "bg-primary text-primary-foreground shadow-xs"
+                    : "bg-surface-muted text-muted hover:text-foreground"
+                }`}
+              >
+                Senior Scope
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setScope("my")}
+              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+                scope === "my"
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "bg-surface-muted text-muted hover:text-foreground"
+              }`}
+            >
+              My Scope
+            </button>
+          </div>
+
+          {scope !== "my" && rawUsers.length > 0 && (
+            <div className="flex items-center gap-2 min-w-[220px]">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-muted whitespace-nowrap">
+                User:
+              </span>
+              <select
+                value={userId}
+                onChange={(e) => setSelectedUserId(e.target.value)}
+                className="w-full rounded-xl border border-border bg-surface-muted px-3 py-1.5 text-xs font-semibold text-foreground outline-none focus:border-primary"
+              >
+                {rawUsers.map((u: any) => {
+                  const uid = String(u._id || u.id || "");
+                  return (
+                    <option key={uid} value={uid}>
+                      {u.name || u.email} {uid === currentUserId ? "(Me)" : ""}
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+          )}
+        </div>
 
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mt-1">
           <div className="flex items-center gap-3">
@@ -649,21 +745,6 @@ export function UserSettingsPage({ userId, hideBreadcrumb = false, readOnly = fa
           </span>
         </button>
 
-        {adminAccess && (
-          <button
-            type="button"
-            onClick={() => setMainTab("templates")}
-            className={`flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap cursor-pointer ${
-              mainTab === "templates"
-                ? "bg-primary text-primary-foreground shadow-xs"
-                : "text-muted hover:text-foreground hover:bg-surface-muted"
-            }`}
-          >
-            <Compass className="h-4 w-4" />
-            Tasks &amp; Visits Templates
-          </button>
-        )}
-
         <button
           type="button"
           onClick={() => setMainTab("policy_rules")}
@@ -684,6 +765,32 @@ export function UserSettingsPage({ userId, hideBreadcrumb = false, readOnly = fa
               Custom
             </span>
           )}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setMainTab("visit_questions")}
+          className={`flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap ${
+            mainTab === "visit_questions"
+              ? "bg-primary text-primary-foreground shadow-xs"
+              : "text-muted hover:text-foreground hover:bg-surface-muted"
+          }`}
+        >
+          <FileText className="h-4 w-4" />
+          Visit Questions
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setMainTab("expense_template")}
+          className={`flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold rounded-xl transition-all whitespace-nowrap ${
+            mainTab === "expense_template"
+              ? "bg-primary text-primary-foreground shadow-xs"
+              : "text-muted hover:text-foreground hover:bg-surface-muted"
+          }`}
+        >
+          <FileText className="h-4 w-4" />
+          Expense Template
         </button>
       </div>
 
@@ -1122,11 +1229,6 @@ export function UserSettingsPage({ userId, hideBreadcrumb = false, readOnly = fa
         </div>
       )}
 
-      {/* Bottom Save Action Bar */}
-      {mainTab === "templates" && adminAccess && (
-        <UserTemplatesConfigPage userParam={userId} initialTab="tasks" embedded />
-      )}
-
       {mainTab === "policy_rules" && (
         <UserPolicyRulesPanel
           useCustomPolicies={useCustomPolicies}
@@ -1138,7 +1240,25 @@ export function UserSettingsPage({ userId, hideBreadcrumb = false, readOnly = fa
         />
       )}
 
-      {!readOnly && mainTab !== "templates" && (
+      {mainTab === "visit_questions" && (
+        <UserVisitQuestionsPanel
+          selectedTemplateId={visitQuestionTemplateId}
+          onSelectTemplateId={setVisitQuestionTemplateId}
+          effectiveVisitQuestions={effectiveVisitQuestions}
+          readOnly={readOnly}
+        />
+      )}
+
+      {mainTab === "expense_template" && (
+        <UserExpenseTemplatePanel
+          selectedTemplateId={expenseTemplateId}
+          onSelectTemplateId={setExpenseTemplateId}
+          effectiveExpenseRules={effectiveExpenseRules}
+          readOnly={readOnly}
+        />
+      )}
+
+      {!readOnly && (
         <div className="flex items-center justify-between border-t border-border/60 pt-4">
           <Link
             href={teamDirectoryHref}

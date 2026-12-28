@@ -65,7 +65,7 @@ exports.syncSubscriptions = asyncHandler(async (_req, res) => {
 });
 
 exports.backfillNdrs = asyncHandler(async (req, res) => {
-  const since = req.body?.since || req.query?.since || '2026-12-23T00:00:00Z';
-  const result = await webhookService.backfillInboxNdrs({ since });
+  const since = req.body?.since || req.query?.since;
+  const result = await webhookService.backfillInboxNdrs(since ? { since } : {});
   return res.json({ success: true, data: result });
 });

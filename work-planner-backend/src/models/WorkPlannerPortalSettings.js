@@ -109,6 +109,18 @@ const workPlannerPortalSettingsSchema = new mongoose.Schema(
     minVisitDurationMinutes: { type: Number, default: 15 },
     allowOfflineVisitLogging: { type: Boolean, default: true },
 
+    // 6. Geolocation & Live Tracking Settings
+    attendanceGeolocationRequired: { type: Boolean, default: false },
+    visitCheckInGeolocationRequired: { type: Boolean, default: false },
+    visitCheckOutGeolocationRequired: { type: Boolean, default: false },
+    liveTrackingEnabled: { type: Boolean, default: false },
+    liveTrackingIntervalSeconds: { type: Number, default: 60, min: 15, max: 600 },
+
+    // 7. Selfie Settings
+    attendanceSelfieRequired: { type: Boolean, default: false },
+    visitCheckInSelfieRequired: { type: Boolean, default: false },
+    visitCheckOutSelfieRequired: { type: Boolean, default: false },
+
     // Portal Identity & General Settings
     portalName: { type: String, default: 'Work Planner Portal', trim: true },
     portalDescription: { type: String, default: '', trim: true },

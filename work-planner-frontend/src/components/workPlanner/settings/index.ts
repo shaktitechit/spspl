@@ -1,4 +1,3 @@
-export * from "./PortalSettingsPage";
 export * from "./UserSettingsPage";
 export * from "./UserTemplatesConfigPage";
 export * from "./UserTasksConfigPage";

@@ -6,6 +6,7 @@ import {
   clearAuthCookies,
   effectiveAccessToken,
   fetchAuthRefreshFromCookies,
+  hasPortalDeviceAccessInToken,
   isRefreshCookieExpired,
 } from "@session-auth/middlewareAuth";
 
@@ -28,7 +29,7 @@ async function exchangeHandoff(code: string): Promise<IssuedSession | null> {
     const res = await fetch(`${authServiceBase()}/api/auth/handoff/exchange`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ code }),
+      body: JSON.stringify({ code, portal_code: "work_planner", device_type: "web" }),
     });
     if (!res.ok) return null;
     const data = (await res.json()) as {
@@ -93,6 +94,9 @@ export async function middleware(request: NextRequest) {
   const isProtectedRoute = pathname.startsWith("/dashboard");
 
   if (exchangedToken) {
+    if (!hasPortalDeviceAccessInToken(exchangedToken, "work_planner", "web")) {
+      return NextResponse.redirect(new URL("/?error=device_not_allowed", request.url));
+    }
     const cleanUrl = request.nextUrl.clone();
     cleanUrl.searchParams.delete("handoff");
     cleanUrl.searchParams.delete("token");
@@ -111,21 +115,29 @@ export async function middleware(request: NextRequest) {
   }
 
   if (refreshedSession) {
-    const response = isAuthRoute
-      ? NextResponse.redirect(
-          (() => {
-            const u = request.nextUrl.clone();
-            u.pathname = "/dashboard";
-            u.search = "";
-            return u;
-          })(),
-        )
-      : NextResponse.next();
+    const hasWebAccess = hasPortalDeviceAccessInToken(refreshedSession.token, "work_planner", "web");
+    if (isProtectedRoute && !hasWebAccess) {
+      return NextResponse.redirect(new URL("/?error=device_not_allowed", request.url));
+    }
+    const response =
+      isAuthRoute && hasWebAccess
+        ? NextResponse.redirect(
+            (() => {
+              const u = request.nextUrl.clone();
+              u.pathname = "/dashboard";
+              u.search = "";
+              return u;
+            })(),
+          )
+        : NextResponse.next();
     applyAuthSessionCookies(response, refreshedSession);
     return response;
   }
 
   if (isProtectedRoute && urlToken) {
+    if (!hasPortalDeviceAccessInToken(urlToken, "work_planner", "web")) {
+      return NextResponse.redirect(new URL("/?error=device_not_allowed", request.url));
+    }
     const response = NextResponse.next();
     applyAuthSessionCookies(response, urlToken);
     return response;
@@ -139,7 +151,16 @@ export async function middleware(request: NextRequest) {
     return NextResponse.redirect(redirectUrl);
   }
 
+  if (isProtectedRoute && effectiveToken) {
+    if (!hasPortalDeviceAccessInToken(effectiveToken, "work_planner", "web")) {
+      return NextResponse.redirect(new URL("/?error=device_not_allowed", request.url));
+    }
+  }
+
   if (isAuthRoute && effectiveToken) {
+    if (!hasPortalDeviceAccessInToken(effectiveToken, "work_planner", "web")) {
+      return NextResponse.next();
+    }
     const redirectUrl = request.nextUrl.clone();
     redirectUrl.pathname = "/dashboard";
     redirectUrl.search = "";

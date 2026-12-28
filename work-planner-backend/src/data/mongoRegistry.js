@@ -666,13 +666,22 @@ function registerModels() {
           index: true,
         },
         expense_date: { type: Date, required: true, index: true },
+        expense_type: { type: String, trim: true },
         category: {
           type: String,
-          enum: WORK_PLAN_EXPENSE_CATEGORIES,
+          trim: true,
           required: true,
           index: true,
         },
         sub_category: { type: String, trim: true },
+        custom_field_values: [
+          {
+            field_id: { type: String, trim: true },
+            label: { type: String, trim: true },
+            input_type: { type: String, trim: true },
+            value: { type: mongoose.Schema.Types.Mixed },
+          },
+        ],
         amount: { type: Number, required: true, min: 0 },
         payment_mode: {
           type: String,
@@ -698,6 +707,8 @@ function registerModels() {
         closing_reading: { type: Number, min: 0 },
         total_km: { type: Number, min: 0 },
         rate_per_km: { type: Number, default: 3.5 },
+        quantity: { type: Number, min: 0 },
+        unit_rate: { type: Number, min: 0 },
         start_reading_image: {
           type: mongoose.Schema.Types.ObjectId,
           ref: 'Attachment',
@@ -1194,6 +1205,18 @@ function registerModels() {
     mongoose.model('UserWorkPlannerSettings', userWorkPlannerSettingsSchema);
   }
 
+  // VisitQuestionTemplate schema
+  if (!mongoose.models.VisitQuestionTemplate) {
+    const visitQuestionTemplateSchema = require('../models/VisitQuestionTemplate');
+    mongoose.model('VisitQuestionTemplate', visitQuestionTemplateSchema);
+  }
+
+  // ExpenseTemplate schema
+  if (!mongoose.models.ExpenseTemplate) {
+    const expenseTemplateSchema = require('../models/ExpenseTemplate');
+    mongoose.model('ExpenseTemplate', expenseTemplateSchema);
+  }
+
   // UserTaskCatalog schema (custom task definitions & templates per user)
   if (!mongoose.models.UserTaskCatalog) {
     const userTaskCatalogSchema = require('../models/UserTaskCatalog');
@@ -1365,6 +1388,8 @@ function registerModels() {
     HelpTicket: mongoose.model('HelpTicket'),
     HelpTicketReply: mongoose.model('HelpTicketReply'),
     UserWorkPlannerSettings: mongoose.model('UserWorkPlannerSettings'),
+    VisitQuestionTemplate: mongoose.model('VisitQuestionTemplate'),
+    ExpenseTemplate: mongoose.model('ExpenseTemplate'),
     UserTaskCatalog: mongoose.model('UserTaskCatalog'),
     UserVisitTemplate: mongoose.model('UserVisitTemplate'),
     WorkPlannerPortalSettings: mongoose.model('WorkPlannerPortalSettings'),

@@ -82,11 +82,21 @@ export function hasLeadManagerPortalAccess(user: AuthUser | null | undefined): b
   const portalAccess = portals.find(
     (p: any) => p && (p.portal_code === "lead_manager" || p.portal === "lead_manager")
   );
-  return Boolean(
-    portalAccess &&
-      Array.isArray(portalAccess.access_roles) &&
-      portalAccess.access_roles.length > 0
-  );
+  if (
+    !portalAccess ||
+    !Array.isArray(portalAccess.access_roles) ||
+    portalAccess.access_roles.length === 0
+  ) {
+    return false;
+  }
+  if (
+    Array.isArray(portalAccess.allowed_devices) &&
+    portalAccess.allowed_devices.length > 0 &&
+    !portalAccess.allowed_devices.some((d: unknown) => String(d || "").trim().toLowerCase() === "web")
+  ) {
+    return false;
+  }
+  return true;
 }
 
 export function isAdmin(user: AuthUser | null | undefined): boolean {

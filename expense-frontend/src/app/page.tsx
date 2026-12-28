@@ -100,7 +100,12 @@ export default function LoginPage() {
     }
 
     try {
-      const res = await loginMut({ email, password }).unwrap();
+      const res = await loginMut({
+        email,
+        password,
+        portal_code: "expense",
+        device_type: "web",
+      }).unwrap();
       const loginUser = (res as any)?.user || (res as any)?.data?.user;
       const loginToken = (res as any)?.token || (res as any)?.data?.token;
 

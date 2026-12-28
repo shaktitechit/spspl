@@ -84,40 +84,79 @@ function renderVisitsTable(visitsList) {
       let remarksHtml = '—';
       if (status === 'completed') {
         const out = v.outcome || v.notes || '';
-        const outHtml = out ? `<div style="color: #15803d; font-weight: 500; margin-bottom: 6px;">${out}</div>` : '';
+        const escapeHtmlStr = (val) =>
+          String(val ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+        const outHtml = out ? `<div style="color: #15803d; font-weight: 500; margin-bottom: 6px;">${escapeHtmlStr(out)}</div>` : '';
 
-        const hasChecklist = [
-          v.meeting_with_doctor,
-          v.meeting_with_purchase,
-          v.meeting_with_finance,
-          v.meeting_with_engineer,
-          v.new_product_introduced,
-          v.order_received,
-        ].some((val) => val !== undefined && val !== null);
-
+        const customAnswers = Array.isArray(v.custom_question_answers) ? v.custom_question_answers : [];
         let checklistHtml = '';
-        if (hasChecklist) {
-          const renderTag = (label, val) => {
-            const isYes = Boolean(val);
-            const style = isYes
-              ? 'background-color: #dcfce7; color: #166534; border: 1px solid #bbf7d0;'
-              : 'background-color: #f1f5f9; color: #64748b; border: 1px solid #e2e8f0;';
-            return `<span style="display: inline-block; padding: 2px 6px; margin: 2px 4px 2px 0; border-radius: 4px; font-size: 10px; font-weight: 600; ${style}">${label}: ${isYes ? '✓ Yes' : '✗ No'}</span>`;
-          };
+
+        if (customAnswers.length > 0) {
+          const tagsHtml = customAnswers
+            .map((qa) => {
+              const label = escapeHtmlStr(qa.label || 'Question');
+              const isBool = qa.input_type === 'boolean' || typeof qa.answer === 'boolean';
+              if (isBool) {
+                const isYes =
+                  qa.answer === true ||
+                  String(qa.answer ?? '').toLowerCase() === 'yes' ||
+                  String(qa.answer ?? '').toLowerCase() === 'true';
+                const style = isYes
+                  ? 'background-color: #dcfce7; color: #166534; border: 1px solid #bbf7d0;'
+                  : 'background-color: #f1f5f9; color: #64748b; border: 1px solid #e2e8f0;';
+                return `<span style="display: inline-block; padding: 2px 6px; margin: 2px 4px 2px 0; border-radius: 4px; font-size: 10px; font-weight: 600; ${style}">${label}: ${isYes ? '✓ Yes' : '✗ No'}</span>`;
+              }
+              const ansStr =
+                qa.answer !== undefined && qa.answer !== null && String(qa.answer).trim() !== ''
+                  ? escapeHtmlStr(qa.answer)
+                  : '—';
+              return `<span style="display: inline-block; padding: 2px 6px; margin: 2px 4px 2px 0; border-radius: 4px; font-size: 10px; font-weight: 600; background-color: #eff6ff; color: #1e40af; border: 1px solid #bfdbfe;">${label}: ${ansStr}</span>`;
+            })
+            .join('');
 
           checklistHtml = `
             <div style="margin-top: 4px; padding-top: 4px; border-top: 1px dashed #cbd5e1;">
               <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase; margin-bottom: 2px; letter-spacing: 0.5px;">Checklist:</div>
-              <div>
-                ${renderTag('Doctor', v.meeting_with_doctor)}
-                ${renderTag('Purchase', v.meeting_with_purchase)}
-                ${renderTag('Finance', v.meeting_with_finance)}
-                ${renderTag('Engineer', v.meeting_with_engineer)}
-                ${renderTag('New Product', v.new_product_introduced)}
-                ${renderTag('Order', v.order_received)}
-              </div>
+              <div>${tagsHtml}</div>
             </div>
           `;
+        } else {
+          const hasChecklist = [
+            v.meeting_with_doctor,
+            v.meeting_with_purchase,
+            v.meeting_with_finance,
+            v.meeting_with_engineer,
+            v.new_product_introduced,
+            v.order_received,
+          ].some((val) => val !== undefined && val !== null);
+
+          if (hasChecklist) {
+            const renderTag = (label, val) => {
+              const isYes = Boolean(val);
+              const style = isYes
+                ? 'background-color: #dcfce7; color: #166534; border: 1px solid #bbf7d0;'
+                : 'background-color: #f1f5f9; color: #64748b; border: 1px solid #e2e8f0;';
+              return `<span style="display: inline-block; padding: 2px 6px; margin: 2px 4px 2px 0; border-radius: 4px; font-size: 10px; font-weight: 600; ${style}">${label}: ${isYes ? '✓ Yes' : '✗ No'}</span>`;
+            };
+
+            checklistHtml = `
+              <div style="margin-top: 4px; padding-top: 4px; border-top: 1px dashed #cbd5e1;">
+                <div style="font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase; margin-bottom: 2px; letter-spacing: 0.5px;">Checklist:</div>
+                <div>
+                  ${renderTag('Doctor', v.meeting_with_doctor)}
+                  ${renderTag('Purchase', v.meeting_with_purchase)}
+                  ${renderTag('Finance', v.meeting_with_finance)}
+                  ${renderTag('Engineer', v.meeting_with_engineer)}
+                  ${renderTag('New Product', v.new_product_introduced)}
+                  ${renderTag('Order', v.order_received)}
+                </div>
+              </div>
+            `;
+          }
         }
 
         remarksHtml = outHtml || checklistHtml ? `${outHtml}${checklistHtml}` : '—';

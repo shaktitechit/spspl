@@ -28,11 +28,18 @@ function toReqUser(doc) {
       .filter(Boolean);
     const singleRole = normalized.length > 0 ? [normalized[0]] : [];
 
+    const rawDevices = Array.isArray(p.allowed_devices) ? p.allowed_devices : [];
+    const normalizedDevices = rawDevices
+      .map((d) => String(d || '').trim().toLowerCase())
+      .filter((d) => d === 'web' || d === 'mobile_app');
+    const allowedDevices = normalizedDevices.length > 0 ? normalizedDevices : ['web', 'mobile_app'];
+
     return {
       portal_id: portalObj ? String(portalObj._id) : String(p.portal || p.portal_id || ''),
       portal_code: p.portal_code || (portalObj ? portalObj.code : ''),
       portal_name: portalObj ? portalObj.name : (p.portal_name || ''),
       access_roles: singleRole,
+      allowed_devices: allowedDevices,
     };
   });
 

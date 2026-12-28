@@ -421,14 +421,17 @@ export function isDayEndEligible(
   visits: Array<{ status?: string }> = [],
   works: Array<{ status?: string }> = [],
 ): boolean {
-  const allowedStatuses = new Set(["pending", "in_progress", "completed"]);
-  
   if (visits.length === 0 && works.length === 0) {
     return true;
   }
 
-  const allVisitsEligible = visits.every((v) => v.status && allowedStatuses.has(v.status));
-  const allWorksEligible = works.every((w) => w.status && allowedStatuses.has(w.status));
+  const allVisitsEligible = visits.every(
+    (v) => String(v.status || "").toLowerCase() === "completed"
+  );
+  const allWorksEligible = works.every((w) => {
+    const s = String(w.status || "").toLowerCase();
+    return s === "in_progress" || s === "completed";
+  });
 
   return allVisitsEligible && allWorksEligible;
 }

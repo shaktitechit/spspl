@@ -17,7 +17,7 @@ import type {
 } from "@/types/helpDesk";
 
 export interface ListHelpTicketsParams {
-  scope?: "tagged" | "created" | "all" | "needs_my_approval";
+  scope?: "replier" | "creator" | "admin" | "tagged" | "created" | "all" | "needs_my_approval";
   status?: string;
   priority?: string;
   category?: string;

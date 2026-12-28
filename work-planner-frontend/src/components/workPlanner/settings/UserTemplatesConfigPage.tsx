@@ -643,10 +643,10 @@ export function UserTemplatesConfigPage({
           Configuring custom user task &amp; visit templates is restricted to Work Planner Portal Administrators.
         </p>
         <Link
-          href="/dashboard/settings"
+          href="/dashboard/organisation"
           className="mt-6 inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-xs font-semibold text-primary-foreground hover:opacity-95 transition shadow-sm"
         >
-          Return to Settings
+          Return to Organisation
         </Link>
       </div>
     );
@@ -662,16 +662,16 @@ export function UserTemplatesConfigPage({
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-3">
             <Link
-              href="/dashboard/settings"
+              href="/dashboard/organisation"
               className="flex h-10 w-10 items-center justify-center rounded-2xl border border-border bg-card text-muted hover:text-foreground hover:bg-surface-muted transition shadow-2xs"
-              title="Back to Portal Settings"
+              title="Back to Organisation"
             >
               <ArrowLeft className="h-5 w-5" />
             </Link>
             <div>
               <div className="flex items-center gap-2 text-xs font-semibold text-muted">
-                <Link href="/dashboard/settings" className="hover:text-primary transition">
-                  Portal Settings
+                <Link href="/dashboard/organisation" className="hover:text-primary transition">
+                  Organisation
                 </Link>
                 <span>/</span>
                 <span className="text-foreground">

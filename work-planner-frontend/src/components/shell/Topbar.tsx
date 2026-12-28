@@ -81,9 +81,7 @@ export function Topbar({
     }
     if (
       pathname.startsWith("/dashboard/plans/team/") ||
-      pathname.startsWith("/dashboard/team-plans/") ||
-      pathname.startsWith("/dashboard/tasks-visits/team/") ||
-      pathname.startsWith("/dashboard/team-tasks-visits/")
+      pathname.startsWith("/dashboard/team-plans/")
     ) {
       return {
         title: "Team Member Deep Dive",
@@ -94,12 +92,6 @@ export function Topbar({
       return {
         title: "Senior Directives",
         subtitle: "Supervisory directives, guidance & objections",
-      };
-    }
-    if (pathname.startsWith("/dashboard/tasks-visits") || pathname.startsWith("/dashboard/team-tasks-visits")) {
-      return {
-        title: "Tasks & Visits",
-        subtitle: "Track, coordinate & manage field visits, activities & tasks",
       };
     }
     if (pathname.startsWith("/dashboard/plans/calendar")) {
@@ -118,12 +110,6 @@ export function Topbar({
       return {
         title: "My Passbook",
         subtitle: "Personal financial timeline, tour advances, claims & running ledger",
-      };
-    }
-    if (pathname.startsWith("/dashboard/analytics")) {
-      return {
-        title: "Analytics & Caliber",
-        subtitle: "Performance metrics, AI score & execution stats",
       };
     }
     if (
@@ -237,12 +223,12 @@ export function Topbar({
 
               {adminRole && (
                 <Link
-                  href="/dashboard/settings"
+                  href="/dashboard/organisation"
                   onClick={() => setUserDropdownOpen(false)}
                   className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-foreground hover:bg-surface-muted transition"
                 >
                   <Settings className="h-3.5 w-3.5 text-muted" />
-                  Portal Settings
+                  Organisation
                 </Link>
               )}
 

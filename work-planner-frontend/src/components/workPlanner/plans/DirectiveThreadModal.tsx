@@ -45,6 +45,8 @@ import { resolvePublicAssetUrl } from "@/lib/env";
 export interface DirectiveThreadModalProps {
   open: boolean;
   item: SeniorRemarkFeedItem | null;
+  scope?: "my" | "senior" | "admin";
+  isReviewScope?: boolean;
   onClose: () => void;
   onSuccess?: () => void;
 }
@@ -82,6 +84,8 @@ function getFileIcon(mime: string = "", name: string = "") {
 export function DirectiveThreadModal({
   open,
   item,
+  scope,
+  isReviewScope,
   onClose,
   onSuccess,
 }: DirectiveThreadModalProps) {
@@ -124,8 +128,20 @@ export function DirectiveThreadModal({
   if (!open || !activeItem) return null;
 
   const isJuniorOwner = currentUserId === String(activeItem.sales_user._id);
-  const isSeniorActor = !isJuniorOwner && elevatedRole;
-  const canResolve = isWpAdmin(sessionUser) || (elevatedRole && !isJuniorOwner);
+  const resolvedScope: "my" | "senior" | "admin" =
+    scope ||
+    (isReviewScope === true
+      ? isWpAdmin(sessionUser)
+        ? "admin"
+        : "senior"
+      : isReviewScope === false || isJuniorOwner || !elevatedRole
+      ? "my"
+      : isWpAdmin(sessionUser)
+      ? "admin"
+      : "senior");
+  const reviewMode = resolvedScope === "senior" || resolvedScope === "admin";
+  const isSeniorActor = reviewMode && elevatedRole;
+  const canResolve = reviewMode && (isWpAdmin(sessionUser) || elevatedRole);
 
   const isObjection = activeItem.remark_type === "objection";
   const isAppreciation = activeItem.remark_type === "appreciation";
@@ -457,6 +473,20 @@ export function DirectiveThreadModal({
                       : activeItem.status === "responded"
                       ? "💬 Responded (Review Pending)"
                       : "⏳ Action Required"}
+                  </span>
+
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider border ${
+                      reviewMode
+                        ? "bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/30"
+                        : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
+                    }`}
+                  >
+                    {resolvedScope === "admin"
+                      ? "Admin Scope"
+                      : resolvedScope === "senior"
+                      ? "Senior Scope"
+                      : "My Scope"}
                   </span>
                 </div>
                 <p className="text-[11px] sm:text-xs text-muted mt-0.5 truncate">
