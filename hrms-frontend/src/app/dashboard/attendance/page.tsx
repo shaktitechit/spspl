@@ -97,6 +97,7 @@ export default function AttendancePage() {
     | { type: "note"; row: DailyAttendanceRow }
     | { type: "logs"; row: DailyAttendanceRow }
     | { type: "punch"; row: DailyAttendanceRow }
+    | { type: "breaks"; row: DailyAttendanceRow }
   >(null);
 
   const [fineForm, setFineForm] = useState({ minutes: 0, amount: 0, reason: "" });
@@ -104,6 +105,10 @@ export default function AttendancePage() {
   const [noteText, setNoteText] = useState("");
   const [punchesList, setPunchesList] = useState<PunchSession[]>([]);
   const [breaksList, setBreaksList] = useState<BreakSession[]>([]);
+  const [singlePunchTime, setSinglePunchTime] = useState(() => new Date().toTimeString().slice(0, 5));
+  const [singleBreakTime, setSingleBreakTime] = useState(() => new Date().toTimeString().slice(0, 5));
+  const [singleBreakType, setSingleBreakType] = useState<BreakSession["type"]>("lunch");
+  const [singleActionSaving, setSingleActionSaving] = useState(false);
 
   const { data: authDeptsRes } = useGetAuthDepartmentsQuery();
   const authDepartments = authDeptsRes?.data ?? [];
@@ -505,19 +510,30 @@ export default function AttendancePage() {
                                             checkOut: attendance.checkOut || "",
                                           },
                                         ]
-                                      : [
-                                          {
-                                            checkIn: effectiveShift?.startTime || "",
-                                            checkOut: effectiveShift?.endTime || "",
-                                          },
-                                        ];
+                                      : [];
                                   setPunchesList(existingPunches);
-                                  setBreaksList(attendance?.breaks || []);
+                                  setSinglePunchTime(
+                                    new Date().toTimeString().slice(0, 5) ||
+                                      effectiveShift?.startTime ||
+                                      "09:30"
+                                  );
                                   setActiveModal({ type: "punch", row });
                                 }}
                                 className="hover:underline cursor-pointer"
                               >
-                                Punches & Breaks
+                                Punches ({attendance?.punches?.length ?? (attendance?.checkIn ? 1 : 0)})
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setBreaksList(attendance?.breaks || []);
+                                  setSingleBreakTime(new Date().toTimeString().slice(0, 5));
+                                  setSingleBreakType("lunch");
+                                  setActiveModal({ type: "breaks", row });
+                                }}
+                                className="hover:underline cursor-pointer"
+                              >
+                                Breaks ({attendance?.breaks?.length ?? 0})
                               </button>
                             </div>
                           </div>
@@ -757,7 +773,8 @@ export default function AttendancePage() {
                 {activeModal.type === "ot" && "Record Overtime"}
                 {activeModal.type === "note" && "Attendance Note"}
                 {activeModal.type === "logs" && "Attendance Audit Logs"}
-                {activeModal.type === "punch" && "Punches & Breaks"}
+                {activeModal.type === "punch" && "Punches"}
+                {activeModal.type === "breaks" && "Breaks"}
               </h3>
               <button
                 type="button"
@@ -922,170 +939,367 @@ export default function AttendancePage() {
               </form>
             )}
 
-            {activeModal.type === "punch" && (
-              <form
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  const cleanPunches = punchesList.filter((p) => p.checkIn);
-                  const cleanBreaks = breaksList.filter((b) => b.startTime);
+            {activeModal.type === "punch" && (() => {
+              const hasOpenPunch = punchesList.some((p) => p.checkIn && !p.checkOut);
+              const handleSinglePunch = async (action: "punch_in" | "punch_out") => {
+                if (!workspaceId || !singlePunchTime) {
+                  toast.error("Select a valid time");
+                  return;
+                }
+                setSingleActionSaving(true);
+                try {
                   await markAttendance({
                     workspaceId,
                     body: {
                       employeeId: activeModal.row.employee._id,
                       date,
-                      punches: cleanPunches,
-                      breaks: cleanBreaks,
+                      punchAction: action,
+                      time: singlePunchTime,
                       autoEvaluate: true,
-                      actionLabel: `Updated ${cleanPunches.length} punch(es), ${cleanBreaks.length} break(s)`,
                     },
                   }).unwrap();
-                  toast.success("Punches & breaks evaluated against shift");
+                  toast.success(
+                    action === "punch_in"
+                      ? `Marked Punch In at ${singlePunchTime}`
+                      : `Marked Punch Out at ${singlePunchTime}`
+                  );
                   setActiveModal(null);
-                }}
-                className="space-y-4 text-xs"
-              >
-                <div className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-foreground">Punch In / Out Sessions</span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPunchesList((prev) => [...prev, { checkIn: "", checkOut: "" }])
-                      }
-                      className="inline-flex items-center gap-1 rounded-lg bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary cursor-pointer"
-                    >
-                      <Plus className="h-3 w-3" /> Add Punch
-                    </button>
-                  </div>
-                  {punchesList.map((p, idx) => (
-                    <div key={idx} className="grid grid-cols-[1fr_1fr_auto] items-center gap-2">
+                } catch (err: unknown) {
+                  const msg =
+                    (err as { data?: { message?: string } })?.data?.message ||
+                    "Failed to mark punch";
+                  toast.error(msg);
+                } finally {
+                  setSingleActionSaving(false);
+                }
+              };
+              return (
+                <div className="space-y-4 text-xs">
+                  {/* Mark In / Out Separately */}
+                  <div className="rounded-xl border border-primary/30 bg-primary/5 p-3 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-foreground">Mark In / Out Separately</span>
+                      <span className="text-[10px] font-semibold uppercase text-muted">
+                        {hasOpenPunch ? "Open Punch Active" : "No Open Punch"}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
                       <input
                         type="time"
-                        required
-                        value={p.checkIn}
-                        onChange={(e) =>
-                          setPunchesList((prev) =>
-                            prev.map((item, i) =>
-                              i === idx ? { ...item, checkIn: e.target.value } : item
-                            )
-                          )
-                        }
-                        className="rounded-xl border border-border bg-background px-3 py-2"
-                      />
-                      <input
-                        type="time"
-                        value={p.checkOut || ""}
-                        onChange={(e) =>
-                          setPunchesList((prev) =>
-                            prev.map((item, i) =>
-                              i === idx ? { ...item, checkOut: e.target.value } : item
-                            )
-                          )
-                        }
-                        className="rounded-xl border border-border bg-background px-3 py-2"
+                        value={singlePunchTime}
+                        onChange={(e) => setSinglePunchTime(e.target.value)}
+                        className="rounded-xl border border-border bg-background px-3 py-1.5"
                       />
                       <button
                         type="button"
-                        onClick={() =>
-                          setPunchesList((prev) => prev.filter((_, i) => i !== idx))
-                        }
-                        className="rounded-lg p-1.5 text-muted hover:text-rose-500 cursor-pointer"
+                        disabled={singleActionSaving || hasOpenPunch}
+                        onClick={() => void handleSinglePunch("punch_in")}
+                        className="rounded-xl bg-emerald-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-500 disabled:opacity-40 cursor-pointer"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        Mark Punch In
+                      </button>
+                      <button
+                        type="button"
+                        disabled={singleActionSaving || !hasOpenPunch}
+                        onClick={() => void handleSinglePunch("punch_out")}
+                        className="rounded-xl bg-amber-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-amber-500 disabled:opacity-40 cursor-pointer"
+                      >
+                        Mark Punch Out
                       </button>
                     </div>
-                  ))}
-                </div>
-
-                <div className="space-y-2 border-t border-border pt-3">
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-foreground">Breaks</span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setBreaksList((prev) => [
-                          ...prev,
-                          { startTime: "", endTime: "", type: "lunch" },
-                        ])
-                      }
-                      className="inline-flex items-center gap-1 rounded-lg bg-surface-muted px-2.5 py-1 text-[11px] font-semibold text-foreground cursor-pointer"
-                    >
-                      <Plus className="h-3 w-3" /> Add Break
-                    </button>
                   </div>
-                  {breaksList.length === 0 ? (
-                    <div className="text-[11px] text-muted">No breaks added.</div>
-                  ) : (
-                    breaksList.map((b, idx) => (
-                      <div
-                        key={idx}
-                        className="grid grid-cols-[1fr_1fr_auto_auto] items-center gap-2"
-                      >
-                        <input
-                          type="time"
-                          required
-                          value={b.startTime}
-                          onChange={(e) =>
-                            setBreaksList((prev) =>
-                              prev.map((item, i) =>
-                                i === idx ? { ...item, startTime: e.target.value } : item
-                              )
-                            )
-                          }
-                          className="rounded-xl border border-border bg-background px-2 py-2"
-                        />
-                        <input
-                          type="time"
-                          value={b.endTime || ""}
-                          onChange={(e) =>
-                            setBreaksList((prev) =>
-                              prev.map((item, i) =>
-                                i === idx ? { ...item, endTime: e.target.value } : item
-                              )
-                            )
-                          }
-                          className="rounded-xl border border-border bg-background px-2 py-2"
-                        />
-                        <select
-                          value={b.type}
-                          onChange={(e) =>
-                            setBreaksList((prev) =>
-                              prev.map((item, i) =>
-                                i === idx
-                                  ? { ...item, type: e.target.value as BreakSession["type"] }
-                                  : item
-                              )
-                            )
-                          }
-                          className="rounded-xl border border-border bg-background px-2 py-2"
-                        >
-                          <option value="lunch">Lunch</option>
-                          <option value="tea">Tea</option>
-                          <option value="personal">Personal</option>
-                          <option value="other">Other</option>
-                        </select>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setBreaksList((prev) => prev.filter((_, i) => i !== idx))
-                          }
-                          className="rounded-lg p-1.5 text-muted hover:text-rose-500 cursor-pointer"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    ))
-                  )}
-                </div>
 
-                <button
-                  type="submit"
-                  className="w-full rounded-xl bg-primary py-2 font-semibold text-primary-foreground cursor-pointer"
-                >
-                  Save & Auto-Evaluate
-                </button>
-              </form>
-            )}
+                  {/* Punch Sessions Editor */}
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const cleanPunches = punchesList
+                        .filter((p) => p.checkIn)
+                        .map((p) => ({
+                          ...p,
+                          checkOut: p.checkOut || undefined,
+                        }));
+                      await markAttendance({
+                        workspaceId,
+                        body: {
+                          employeeId: activeModal.row.employee._id,
+                          date,
+                          punches: cleanPunches,
+                          autoEvaluate: true,
+                          actionLabel: `Updated ${cleanPunches.length} punch(es)`,
+                        },
+                      }).unwrap();
+                      toast.success("Punches updated & evaluated against shift");
+                      setActiveModal(null);
+                    }}
+                    className="space-y-3 border-t border-border pt-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-foreground">Punch Sessions</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPunchesList((prev) => [...prev, { checkIn: "", checkOut: "" }])
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary cursor-pointer"
+                      >
+                        <Plus className="h-3 w-3" /> Add Punch
+                      </button>
+                    </div>
+                    {punchesList.length === 0 ? (
+                      <div className="text-[11px] text-muted">No punch sessions recorded.</div>
+                    ) : (
+                      punchesList.map((p, idx) => (
+                        <div key={idx} className="grid grid-cols-[1fr_1fr_auto] items-center gap-2">
+                          <input
+                            type="time"
+                            required
+                            value={p.checkIn}
+                            onChange={(e) =>
+                              setPunchesList((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, checkIn: e.target.value } : item
+                                )
+                              )
+                            }
+                            className="rounded-xl border border-border bg-background px-3 py-2"
+                          />
+                          <input
+                            type="time"
+                            value={p.checkOut || ""}
+                            onChange={(e) =>
+                              setPunchesList((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, checkOut: e.target.value } : item
+                                )
+                              )
+                            }
+                            className="rounded-xl border border-border bg-background px-3 py-2"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPunchesList((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            className="rounded-lg p-1.5 text-muted hover:text-rose-500 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ))
+                    )}
+
+                    <button
+                      type="submit"
+                      className="w-full rounded-xl bg-primary py-2 font-semibold text-primary-foreground cursor-pointer"
+                    >
+                      Save Punches
+                    </button>
+                  </form>
+                </div>
+              );
+            })()}
+
+            {activeModal.type === "breaks" && (() => {
+              const hasOpenBreak = breaksList.some((b) => b.startTime && !b.endTime);
+              const handleSingleBreak = async (action: "break_in" | "break_out") => {
+                if (!workspaceId || !singleBreakTime) {
+                  toast.error("Select a valid time");
+                  return;
+                }
+                setSingleActionSaving(true);
+                try {
+                  await markAttendance({
+                    workspaceId,
+                    body: {
+                      employeeId: activeModal.row.employee._id,
+                      date,
+                      punchAction: action,
+                      time: singleBreakTime,
+                      breakType: singleBreakType,
+                      autoEvaluate: true,
+                    },
+                  }).unwrap();
+                  toast.success(
+                    action === "break_in"
+                      ? `Marked Break In at ${singleBreakTime}`
+                      : `Marked Break Out at ${singleBreakTime}`
+                  );
+                  setActiveModal(null);
+                } catch (err: unknown) {
+                  const msg =
+                    (err as { data?: { message?: string } })?.data?.message ||
+                    "Failed to mark break";
+                  toast.error(msg);
+                } finally {
+                  setSingleActionSaving(false);
+                }
+              };
+              return (
+                <div className="space-y-4 text-xs">
+                  {/* Mark Break Start / End Separately */}
+                  <div className="rounded-xl border border-primary/30 bg-primary/5 p-3 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-foreground">
+                        Mark Break Start / End Separately
+                      </span>
+                      <span className="text-[10px] font-semibold uppercase text-muted">
+                        {hasOpenBreak ? "Active Break" : "No Active Break"}
+                      </span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <input
+                        type="time"
+                        value={singleBreakTime}
+                        onChange={(e) => setSingleBreakTime(e.target.value)}
+                        className="rounded-xl border border-border bg-background px-3 py-1.5"
+                      />
+                      <select
+                        value={singleBreakType}
+                        onChange={(e) =>
+                          setSingleBreakType(e.target.value as BreakSession["type"])
+                        }
+                        disabled={hasOpenBreak}
+                        className="rounded-xl border border-border bg-background px-2 py-1.5 disabled:opacity-50"
+                      >
+                        <option value="lunch">Lunch</option>
+                        <option value="tea">Tea</option>
+                        <option value="personal">Personal</option>
+                        <option value="other">Other</option>
+                      </select>
+                      <button
+                        type="button"
+                        disabled={singleActionSaving || hasOpenBreak}
+                        onClick={() => void handleSingleBreak("break_in")}
+                        className="rounded-xl bg-emerald-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-emerald-500 disabled:opacity-40 cursor-pointer"
+                      >
+                        Mark Break In
+                      </button>
+                      <button
+                        type="button"
+                        disabled={singleActionSaving || !hasOpenBreak}
+                        onClick={() => void handleSingleBreak("break_out")}
+                        className="rounded-xl bg-amber-600 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-amber-500 disabled:opacity-40 cursor-pointer"
+                      >
+                        Mark Break Out
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Break Sessions Editor */}
+                  <form
+                    onSubmit={async (e) => {
+                      e.preventDefault();
+                      const cleanBreaks = breaksList
+                        .filter((b) => b.startTime)
+                        .map((b) => ({
+                          ...b,
+                          endTime: b.endTime || undefined,
+                        }));
+                      await markAttendance({
+                        workspaceId,
+                        body: {
+                          employeeId: activeModal.row.employee._id,
+                          date,
+                          breaks: cleanBreaks,
+                          autoEvaluate: true,
+                          actionLabel: `Updated ${cleanBreaks.length} break(s)`,
+                        },
+                      }).unwrap();
+                      toast.success("Breaks updated & evaluated against shift");
+                      setActiveModal(null);
+                    }}
+                    className="space-y-3 border-t border-border pt-3"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-foreground">Break Sessions</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setBreaksList((prev) => [
+                            ...prev,
+                            { startTime: "", endTime: "", type: "lunch" },
+                          ])
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg bg-surface-muted px-2.5 py-1 text-[11px] font-semibold text-foreground cursor-pointer"
+                      >
+                        <Plus className="h-3 w-3" /> Add Break
+                      </button>
+                    </div>
+                    {breaksList.length === 0 ? (
+                      <div className="text-[11px] text-muted">No breaks added.</div>
+                    ) : (
+                      breaksList.map((b, idx) => (
+                        <div
+                          key={idx}
+                          className="grid grid-cols-[1fr_1fr_auto_auto] items-center gap-2"
+                        >
+                          <input
+                            type="time"
+                            required
+                            value={b.startTime}
+                            onChange={(e) =>
+                              setBreaksList((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, startTime: e.target.value } : item
+                                )
+                              )
+                            }
+                            className="rounded-xl border border-border bg-background px-2 py-2"
+                          />
+                          <input
+                            type="time"
+                            value={b.endTime || ""}
+                            onChange={(e) =>
+                              setBreaksList((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx ? { ...item, endTime: e.target.value } : item
+                                )
+                              )
+                            }
+                            className="rounded-xl border border-border bg-background px-2 py-2"
+                          />
+                          <select
+                            value={b.type}
+                            onChange={(e) =>
+                              setBreaksList((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx
+                                    ? { ...item, type: e.target.value as BreakSession["type"] }
+                                    : item
+                                )
+                              )
+                            }
+                            className="rounded-xl border border-border bg-background px-2 py-2"
+                          >
+                            <option value="lunch">Lunch</option>
+                            <option value="tea">Tea</option>
+                            <option value="personal">Personal</option>
+                            <option value="other">Other</option>
+                          </select>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setBreaksList((prev) => prev.filter((_, i) => i !== idx))
+                            }
+                            className="rounded-lg p-1.5 text-muted hover:text-rose-500 cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      ))
+                    )}
+
+                    <button
+                      type="submit"
+                      className="w-full rounded-xl bg-primary py-2 font-semibold text-primary-foreground cursor-pointer"
+                    >
+                      Save Breaks
+                    </button>
+                  </form>
+                </div>
+              );
+            })()}
 
             {activeModal.type === "logs" && (
               <div className="space-y-4 text-xs">

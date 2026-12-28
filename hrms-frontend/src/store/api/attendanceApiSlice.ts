@@ -286,6 +286,9 @@ export const attendanceApiSlice = baseApi.injectEndpoints({
           checkOut?: string;
           punches?: PunchSession[];
           breaks?: BreakSession[];
+          punchAction?: "punch_in" | "punch_out" | "break_in" | "break_out";
+          time?: string;
+          breakType?: BreakSession["type"];
           remarks?: string;
           autoEvaluate?: boolean;
           fineMinutes?: number;

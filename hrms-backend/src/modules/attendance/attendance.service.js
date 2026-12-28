@@ -721,6 +721,9 @@ async function markAttendance(workspaceId, payload, user) {
     checkOut,
     punches,
     breaks,
+    punchAction,
+    time,
+    breakType,
     remarks,
     source,
     autoEvaluate,
@@ -746,9 +749,9 @@ async function markAttendance(workspaceId, payload, user) {
   if (!emp) throw new ApiError(404, 'Employee not found in this workspace');
 
   const { shift } = await resolveEffectiveShift(workspaceId, emp, date);
-  const resolvedCheckIn = checkIn !== undefined ? checkIn : existing?.checkIn || null;
-  const resolvedCheckOut = checkOut !== undefined ? checkOut : existing?.checkOut || null;
-  const resolvedPunches =
+  let resolvedCheckIn = checkIn !== undefined ? checkIn : existing?.checkIn || null;
+  let resolvedCheckOut = checkOut !== undefined ? checkOut : existing?.checkOut || null;
+  let resolvedPunches =
     punches !== undefined
       ? punches
       : checkIn !== undefined || checkOut !== undefined
@@ -756,17 +759,86 @@ async function markAttendance(workspaceId, payload, user) {
         ? [{ checkIn: resolvedCheckIn, checkOut: resolvedCheckOut }]
         : []
       : existing?.punches || [];
-  const resolvedBreaks = breaks !== undefined ? breaks : existing?.breaks || [];
+  let resolvedBreaks = breaks !== undefined ? breaks : existing?.breaks || [];
+  let resolvedActionLabel = actionLabel;
 
+  if (punchAction) {
+    const actionTime = String(time || '').trim();
+    if (!/^\d{2}:\d{2}$/.test(actionTime)) {
+      throw new ApiError(400, 'Valid time (HH:mm) is required');
+    }
+
+    const basePunches =
+      Array.isArray(existing?.punches) && existing.punches.length > 0
+        ? existing.punches.map((p) => ({ ...p }))
+        : existing?.checkIn
+        ? [{ checkIn: existing.checkIn, checkOut: existing.checkOut || null }]
+        : [];
+    const baseBreaks = Array.isArray(existing?.breaks)
+      ? existing.breaks.map((b) => ({ ...b }))
+      : [];
+
+    if (punchAction === 'punch_in') {
+      if (basePunches.some((p) => !p.checkOut)) {
+        throw new ApiError(400, 'Employee already has an open punch-in. Mark Punch Out first.');
+      }
+      basePunches.push({ checkIn: actionTime, checkOut: null });
+      resolvedPunches = basePunches;
+      resolvedActionLabel = resolvedActionLabel || `Marked Punch In at ${actionTime}`;
+    } else if (punchAction === 'punch_out') {
+      let openIdx = -1;
+      for (let i = basePunches.length - 1; i >= 0; i -= 1) {
+        if (!basePunches[i].checkOut) {
+          openIdx = i;
+          break;
+        }
+      }
+      if (openIdx === -1) {
+        throw new ApiError(400, 'No open punch-in found. Mark Punch In first.');
+      }
+      basePunches[openIdx] = { ...basePunches[openIdx], checkOut: actionTime };
+      resolvedPunches = basePunches;
+      resolvedActionLabel = resolvedActionLabel || `Marked Punch Out at ${actionTime}`;
+    } else if (punchAction === 'break_in') {
+      if (baseBreaks.some((b) => !b.endTime)) {
+        throw new ApiError(400, 'Employee already has an active break. Mark Break Out first.');
+      }
+      baseBreaks.push({
+        startTime: actionTime,
+        endTime: null,
+        type: breakType || 'lunch',
+      });
+      resolvedBreaks = baseBreaks;
+      resolvedActionLabel = resolvedActionLabel || `Marked Break In at ${actionTime}`;
+    } else if (punchAction === 'break_out') {
+      let openIdx = -1;
+      for (let i = baseBreaks.length - 1; i >= 0; i -= 1) {
+        if (!baseBreaks[i].endTime) {
+          openIdx = i;
+          break;
+        }
+      }
+      if (openIdx === -1) {
+        throw new ApiError(400, 'No active break found. Mark Break In first.');
+      }
+      baseBreaks[openIdx] = { ...baseBreaks[openIdx], endTime: actionTime };
+      resolvedBreaks = baseBreaks;
+      resolvedActionLabel = resolvedActionLabel || `Marked Break Out at ${actionTime}`;
+    } else {
+      throw new ApiError(400, `Invalid punchAction: ${punchAction}`);
+    }
+  }
+
+  const usePunchesAsSource = punches !== undefined || punchAction === 'punch_in' || punchAction === 'punch_out';
   const evaluated = evaluateAttendanceRules({
-    checkIn: resolvedCheckIn,
-    checkOut: resolvedCheckOut,
+    checkIn: usePunchesAsSource ? null : resolvedCheckIn,
+    checkOut: usePunchesAsSource ? null : resolvedCheckOut,
     punches: resolvedPunches,
     breaks: resolvedBreaks,
     shift,
     settings,
     explicitStatus: status || existing?.status,
-    autoEvaluate: Boolean(autoEvaluate),
+    autoEvaluate: Boolean(autoEvaluate || punchAction),
   });
 
   const updateFields = {
@@ -808,7 +880,7 @@ async function markAttendance(workspaceId, payload, user) {
   if (approvalStatus !== undefined) updateFields.approvalStatus = approvalStatus;
 
   const logEntry = {
-    action: actionLabel || `Marked ${updateFields.status}`,
+    action: resolvedActionLabel || `Marked ${updateFields.status}`,
     byUserId: String(user?._id || user?.id || ''),
     byName: user?.name || '',
     at: new Date(),
