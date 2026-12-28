@@ -188,6 +188,10 @@ export default function EmployeeAttendancePage() {
               ? "On Break"
               : today?.isPunchedIn
               ? "Punched In"
+              : today?.dayType === "holiday"
+              ? "Holiday"
+              : today?.dayType === "week_off"
+              ? "Weekly Off"
               : today?.attendance?.status === "on_leave"
               ? "On Leave"
               : today?.attendance?.status === "absent"

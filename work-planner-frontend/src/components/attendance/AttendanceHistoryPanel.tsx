@@ -105,7 +105,21 @@ export function AttendanceHistoryPanel({ workspaceId }: { workspaceId: string })
                   <tr key={r._id}>
                     <td className="px-4 py-2.5 font-semibold align-top">{r.date}</td>
                     <td className="px-4 py-2.5 align-top">
-                      <span className="rounded-full bg-surface-muted px-2.5 py-0.5 text-[10px] font-bold uppercase text-primary">
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                          r.status === "on_leave"
+                            ? "bg-blue-500/15 text-blue-500"
+                            : r.status === "holiday"
+                            ? "bg-amber-500/15 text-amber-500"
+                            : r.status === "weekend"
+                            ? "bg-surface-muted text-muted"
+                            : r.status === "absent"
+                            ? "bg-rose-500/15 text-rose-500"
+                            : r.status === "half_day" || r.status === "late"
+                            ? "bg-amber-500/15 text-amber-600"
+                            : "bg-emerald-500/15 text-emerald-500"
+                        }`}
+                      >
                         {r.status.replace("_", " ")}
                       </span>
                     </td>

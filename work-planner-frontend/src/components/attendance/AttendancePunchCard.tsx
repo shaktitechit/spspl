@@ -106,7 +106,7 @@ export function AttendancePunchCard({
         </div>
       )}
 
-      {(!isOnLeaveToday || today.isPunchedIn) && (
+      {(!punchBlocked || today.isPunchedIn) && (
         <div className="flex flex-wrap items-center gap-3">
           {!today.isPunchedIn ? (
             <button

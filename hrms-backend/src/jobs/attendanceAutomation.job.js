@@ -2,8 +2,13 @@ const Workspace = require('../models/Workspace.model');
 const AttendanceSettings = require('../models/AttendanceSettings.model');
 const Employee = require('../models/Employee.model');
 const Attendance = require('../models/Attendance.model');
+const Holiday = require('../models/Holiday.model');
+const Roster = require('../models/Roster.model');
+const Shift = require('../models/Shift.model');
+const LeaveRequest = require('../models/LeaveRequest.model');
 const EmailAutomationLog = require('../models/EmailAutomationLog.model');
 const { triggerRuleEmail } = require('../modules/attendance/emailAutomation.service');
+const { isWeeklyOffDate } = require('../utils/weeklyOff');
 const { logger } = require('../utils/logger');
 
 function getLocalDateTime(timeZone = 'Asia/Kolkata') {
@@ -47,23 +52,42 @@ async function runAttendanceAutomationCycle() {
       // 1. Auto-mark absent after cutoff
       const cutoffTime = settings.automationRules?.cutoffTime || '23:59';
       if (settings.automationRules?.autoMarkAbsentAfterCutoff && time >= cutoffTime) {
-        const activeEmployees = await Employee.find({
-          workspaceId: ws._id,
-          status: 'active',
-        })
-          .select('_id')
-          .lean();
+        const holiday = await Holiday.findOne({ workspaceId: ws._id, date }).lean();
+        if (!holiday) {
+          const [activeEmployees, existingRecords, rosters, approvedLeaves, defaultShift] =
+            await Promise.all([
+              Employee.find({ workspaceId: ws._id, status: 'active' })
+                .populate('shiftId', 'weeklyOffDays')
+                .lean(),
+              Attendance.find({ workspaceId: ws._id, date }).select('employeeId').lean(),
+              Roster.find({ workspaceId: ws._id, date }).populate('shiftId', 'weeklyOffDays').lean(),
+              LeaveRequest.find({
+                workspaceId: ws._id,
+                status: 'approved',
+                startDate: { $lte: date },
+                endDate: { $gte: date },
+              })
+                .select('employeeId')
+                .lean(),
+              Shift.findOne({ workspaceId: ws._id, isDefault: true }).lean(),
+            ]);
 
-        const existingRecords = await Attendance.find({
-          workspaceId: ws._id,
-          date,
-        })
-          .select('employeeId')
-          .lean();
-        const punchedIds = new Set(existingRecords.map((r) => String(r.employeeId)));
+          const punchedIds = new Set(existingRecords.map((r) => String(r.employeeId)));
+          const rosterMap = new Map(rosters.map((r) => [String(r.employeeId), r]));
+          const leaveIds = new Set(approvedLeaves.map((l) => String(l.employeeId)));
 
-        for (const emp of activeEmployees) {
-          if (!punchedIds.has(String(emp._id))) {
+          for (const emp of activeEmployees) {
+            const empId = String(emp._id);
+            if (punchedIds.has(empId) || leaveIds.has(empId)) continue;
+
+            const roster = rosterMap.get(empId);
+            if (roster?.dayType === 'holiday' || roster?.dayType === 'week_off') continue;
+
+            const effectiveShift = roster?.shiftId || emp.shiftId || defaultShift || null;
+            if (!roster && isWeeklyOffDate(date, { employee: emp, settings, shift: effectiveShift })) {
+              continue;
+            }
+
             await Attendance.create({
               workspaceId: ws._id,
               employeeId: emp._id,

@@ -274,6 +274,11 @@ export default function AttendancePage() {
             </div>
 
             <div className="flex items-center gap-3">
+              {dailyRes?.data.holiday && (
+                <span className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-1 text-xs font-semibold text-amber-500">
+                  Holiday: {dailyRes.data.holiday.name}
+                </span>
+              )}
               <span className="text-xs font-medium text-muted">
                 <span className="inline-block h-2 w-2 rounded-full bg-rose-500 mr-1.5" />
                 Total Pending for Approval :{" "}
@@ -444,6 +449,16 @@ export default function AttendancePage() {
                             <div className="text-xs text-muted">
                               {isAbsent ? (
                                 <span className="font-semibold text-rose-500">Absent</span>
+                              ) : isLeave ? (
+                                <span className="font-semibold text-blue-500">
+                                  On Leave{attendance?.remarks ? ` • ${attendance.remarks}` : ""}
+                                </span>
+                              ) : st === "holiday" ? (
+                                <span className="font-semibold text-amber-500">
+                                  {attendance?.remarks || "Holiday"}
+                                </span>
+                              ) : st === "weekend" ? (
+                                <span className="font-semibold text-muted">Weekly Off</span>
                               ) : attendance?.workMinutes ? (
                                 <span>
                                   {formatHm(attendance.workMinutes)}

@@ -4,15 +4,16 @@ import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
-  LayoutGrid,
+  CalendarClock,
   CheckSquare,
-  CalendarDays,
-  DollarSign,
-  BookOpen,
-  Sparkles,
+  LayoutGrid,
+  LifeBuoy,
   Menu,
+  MessageSquare,
 } from "lucide-react";
-import { useGetSeniorRemarksFeedQuery } from "@/store/api/workPlannerApiSlice";
+import { useGetAttendanceEligibilityQuery } from "@/store/api/attendanceApiSlice";
+import { useGetConversationsQuery } from "@/store/api/chatApiSlice";
+import { useGetHelpDeskStatsQuery } from "@/store/api/helpDeskApiSlice";
 
 export function MobileBottomNav({
   onOpenMobileDrawer,
@@ -20,17 +21,38 @@ export function MobileBottomNav({
   onOpenMobileDrawer: () => void;
 }) {
   const pathname = usePathname();
-  const { data: remarksData } = useGetSeniorRemarksFeedQuery(undefined);
-  const pendingDirectives = remarksData?.stats?.pending_response_count || 0;
+  const { data: attendanceEligibility } = useGetAttendanceEligibilityQuery();
+  const hasAttendanceWorkspace = Boolean(attendanceEligibility?.data?.hasWorkspace);
+
+  const { data: chatConversationsData } = useGetConversationsQuery();
+  const totalUnreadChatCount = (chatConversationsData?.items || []).reduce(
+    (sum, c) => sum + (c.membership?.unreadCount || 0),
+    0
+  );
+
+  const { data: helpDeskStats } = useGetHelpDeskStatsQuery(undefined, {
+    pollingInterval: 45000,
+  });
+  const pendingHelpDeskCount =
+    (helpDeskStats?.tagged_to_me_open || 0) +
+    (helpDeskStats?.solution_proposed_waiting_me || 0);
 
   const isHomeActive = pathname === "/dashboard";
   const isPlansActive =
-    (pathname.startsWith("/dashboard/plans") && !pathname.startsWith("/dashboard/plans/calendar")) ||
+    (pathname.startsWith("/dashboard/plans") &&
+      !pathname.startsWith("/dashboard/plans/calendar")) ||
     pathname.startsWith("/dashboard/team-plans");
-  const isExpensesActive = pathname.startsWith("/dashboard/expenses");
-  const isDirectivesActive = pathname.startsWith("/dashboard/senior-remarks");
+  const isAttendanceActive = pathname.startsWith("/dashboard/attendance");
+  const isChatActive = pathname.startsWith("/dashboard/chat");
+  const isHelpDeskActive = pathname.startsWith("/dashboard/help-desk");
 
-  const navItems = [
+  const navItems: Array<{
+    name: string;
+    href: string;
+    icon: React.ComponentType<{ className?: string }>;
+    active: boolean;
+    badge?: number;
+  }> = [
     {
       name: "Overview",
       href: "/dashboard",
@@ -43,18 +65,29 @@ export function MobileBottomNav({
       icon: CheckSquare,
       active: isPlansActive,
     },
+    ...(hasAttendanceWorkspace
+      ? [
+          {
+            name: "Attendance",
+            href: "/dashboard/attendance",
+            icon: CalendarClock,
+            active: isAttendanceActive,
+          },
+        ]
+      : []),
     {
-      name: "Passbook",
-      href: "/dashboard/expenses",
-      icon: BookOpen,
-      active: isExpensesActive,
+      name: "Chat",
+      href: "/dashboard/chat",
+      icon: MessageSquare,
+      active: isChatActive,
+      badge: totalUnreadChatCount > 0 ? totalUnreadChatCount : undefined,
     },
     {
-      name: "Directives",
-      href: "/dashboard/senior-remarks",
-      icon: Sparkles,
-      active: isDirectivesActive,
-      badge: pendingDirectives > 0 ? pendingDirectives : undefined,
+      name: "Help Desk",
+      href: "/dashboard/help-desk",
+      icon: LifeBuoy,
+      active: isHelpDeskActive,
+      badge: pendingHelpDeskCount > 0 ? pendingHelpDeskCount : undefined,
     },
   ];
 
@@ -106,18 +139,18 @@ export function MobileBottomNav({
         );
       })}
 
-      {/* More / Menu Drawer Trigger */}
+      {/* Menu Drawer Trigger */}
       <button
         type="button"
         onClick={onOpenMobileDrawer}
         className="group relative flex flex-1 flex-col items-center justify-center rounded-xl py-1 text-[10px] font-semibold text-muted hover:text-foreground active:scale-95 transition-all duration-150 cursor-pointer"
-        aria-label="Open More Menu"
+        aria-label="Open Menu"
       >
         <div className="flex h-8 w-8 items-center justify-center rounded-xl text-muted group-hover:bg-surface-muted/60">
           <Menu className="h-4.5 w-4.5" />
         </div>
         <span className="mt-0.5 truncate tracking-tight text-[10px] font-medium leading-tight">
-          More
+          Menu
         </span>
       </button>
     </nav>

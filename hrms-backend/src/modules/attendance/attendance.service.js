@@ -592,26 +592,38 @@ async function getDailyAttendance(workspaceId, date, { department } = {}) {
     holiday,
     rosters,
     defaultShift,
+    settings,
+    approvedLeaves,
     otherPendingAtt,
     otherPendingReg,
   ] = await Promise.all([
     Employee.find(empFilter)
       .populate('departmentId', 'name code')
-      .populate('shiftId', 'name startTime endTime graceMinutes halfDayMinutes fullDayMinutes')
+      .populate('shiftId', 'name startTime endTime graceMinutes halfDayMinutes fullDayMinutes weeklyOffDays')
       .sort({ employeeCode: 1 })
       .lean(),
     Attendance.find({ workspaceId, date: targetDate }).lean(),
     Holiday.findOne({ workspaceId, date: targetDate }).lean(),
     Roster.find({ workspaceId, date: targetDate })
-      .populate('shiftId', 'name startTime endTime graceMinutes halfDayMinutes fullDayMinutes')
+      .populate('shiftId', 'name startTime endTime graceMinutes halfDayMinutes fullDayMinutes weeklyOffDays')
       .lean(),
     Shift.findOne({ workspaceId, isDefault: true }).lean(),
+    getOrCreateSettings(workspaceId),
+    LeaveRequest.find({
+      workspaceId,
+      status: 'approved',
+      startDate: { $lte: targetDate },
+      endDate: { $gte: targetDate },
+    })
+      .populate('leaveTypeId', 'name code')
+      .lean(),
     Attendance.countDocuments({ workspaceId, date: { $ne: targetDate }, approvalStatus: 'pending' }),
     RegularisationRequest.countDocuments({ workspaceId, status: 'pending' }),
   ]);
 
   const recordMap = new Map(records.map((r) => [String(r.employeeId), r]));
   const rosterMap = new Map(rosters.map((r) => [String(r.employeeId), r]));
+  const leaveMap = new Map(approvedLeaves.map((l) => [String(l.employeeId), l]));
 
   const summary = {
     totalStaff: employees.length,
@@ -628,12 +640,48 @@ async function getDailyAttendance(workspaceId, date, { department } = {}) {
   };
 
   const rows = employees.map((emp) => {
-    const rec = recordMap.get(String(emp._id)) || null;
-    const roster = rosterMap.get(String(emp._id)) || null;
+    const empKey = String(emp._id);
+    let rec = recordMap.get(empKey) || null;
+    const roster = rosterMap.get(empKey) || null;
+    const approvedLeave = leaveMap.get(empKey) || null;
+    const baseShift = roster?.shiftId || emp.shiftId || defaultShift || null;
+
+    let dayType = 'working';
+    if (approvedLeave) dayType = 'on_leave';
+    else if (holiday) dayType = 'holiday';
+    else if (roster?.dayType) dayType = roster.dayType;
+    else if (isWeeklyOffDate(targetDate, { employee: emp, settings, shift: baseShift })) {
+      dayType = 'week_off';
+    }
+
     const effectiveShift =
-      roster?.dayType === 'week_off' || roster?.dayType === 'holiday'
+      dayType === 'week_off' || dayType === 'holiday' || dayType === 'on_leave'
         ? null
-        : roster?.shiftId || emp.shiftId || defaultShift || null;
+        : baseShift;
+
+    if (!rec && (dayType === 'on_leave' || dayType === 'holiday' || dayType === 'week_off')) {
+      rec = {
+        _id: `virtual-${empKey}-${targetDate}`,
+        workspaceId,
+        employeeId: emp._id,
+        date: targetDate,
+        status:
+          dayType === 'on_leave'
+            ? 'on_leave'
+            : dayType === 'holiday'
+            ? 'holiday'
+            : 'weekend',
+        workMinutes: 0,
+        overtimeMinutes: 0,
+        source: 'manual',
+        remarks:
+          dayType === 'on_leave'
+            ? `Approved Leave (${approvedLeave?.leaveTypeId?.name || 'Leave'})`
+            : dayType === 'holiday'
+            ? `Holiday: ${holiday?.name || 'Public Holiday'}`
+            : 'Weekly Off',
+      };
+    }
 
     if (rec) {
       if (rec.status === 'present' || rec.status === 'late') summary.present += 1;
@@ -651,9 +699,7 @@ async function getDailyAttendance(workspaceId, date, { department } = {}) {
     return {
       employee: emp,
       attendance: rec,
-      roster: roster
-        ? { dayType: roster.dayType, shift: roster.shiftId || null }
-        : { dayType: holiday ? 'holiday' : 'working', shift: effectiveShift },
+      roster: { dayType, shift: effectiveShift },
       effectiveShift,
     };
   });
