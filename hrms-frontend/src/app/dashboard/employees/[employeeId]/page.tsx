@@ -2,9 +2,10 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  ArrowRightLeft,
   CalendarCheck,
   CalendarClock,
   FileSpreadsheet,
@@ -18,6 +19,7 @@ import {
 } from "lucide-react";
 import { useActiveWorkspace } from "@/hooks/useActiveWorkspace";
 import { NoWorkspaceState } from "@/components/hrms/NoWorkspaceState";
+import { ShiftWorkspaceModal } from "@/components/hrms/ShiftWorkspaceModal";
 import {
   useGetEmployeeAssetsQuery,
   useGetEmployeeAttendanceQuery,
@@ -66,9 +68,11 @@ const TABS: Array<{
 
 export default function EmployeeDetailsPage() {
   const params = useParams<{ employeeId: string }>();
+  const router = useRouter();
   const employeeId = params?.employeeId || "";
   const { workspace, workspaceId, isLoading: wsLoading } = useActiveWorkspace();
   const [activeTab, setActiveTab] = useState<TabKey>("profile");
+  const [showShiftModal, setShowShiftModal] = useState(false);
 
   const { data: empRes, isLoading, isError } = useGetEmployeeQuery(
     { workspaceId: workspaceId || "", employeeId },
@@ -165,8 +169,24 @@ export default function EmployeeDetailsPage() {
               </p>
             </div>
           </div>
+          {(emp.status === "active" || emp.status === "on_leave") && (
+            <button
+              type="button"
+              onClick={() => setShowShiftModal(true)}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-border bg-background px-3.5 py-2 text-xs font-semibold text-foreground hover:border-primary/50 hover:text-primary cursor-pointer"
+            >
+              <ArrowRightLeft className="h-3.5 w-3.5" />
+              <span>Shift Workspace</span>
+            </button>
+          )}
         </div>
       </div>
+
+      <ShiftWorkspaceModal
+        employee={showShiftModal ? emp : null}
+        onClose={() => setShowShiftModal(false)}
+        onShifted={() => router.push("/dashboard/employees")}
+      />
 
       {/* KPI Strip */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

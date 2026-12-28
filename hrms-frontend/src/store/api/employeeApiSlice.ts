@@ -63,7 +63,19 @@ export const employeeApiSlice = baseApi.injectEndpoints({
       providesTags: ["Employee"],
     }),
     importFromAuthUsers: builder.mutation<
-      { success: boolean; data: { createdCount: number; skippedCount: number } },
+      {
+        success: boolean;
+        data: {
+          createdCount: number;
+          skippedCount: number;
+          skippedOtherWorkspace?: number;
+          skippedOtherWorkspaceDetails?: Array<{
+            userId: string;
+            name: string;
+            workspaceName: string;
+          }>;
+        };
+      },
       {
         workspaceId: string;
         body: {
@@ -113,6 +125,28 @@ export const employeeApiSlice = baseApi.injectEndpoints({
         method: "DELETE",
       }),
       invalidatesTags: ["Employee", "WorkspaceSummary", "Attendance"],
+    }),
+    shiftEmployeeWorkspace: builder.mutation<
+      {
+        success: boolean;
+        data: {
+          sourceEmployee: Employee;
+          targetEmployee: Employee;
+          targetWorkspace: { _id: string; name: string };
+        };
+      },
+      {
+        workspaceId: string;
+        employeeId: string;
+        body: { targetWorkspaceId: string; targetShiftId?: string; reason?: string };
+      }
+    >({
+      query: ({ workspaceId, employeeId, body }) => ({
+        url: `/hrms/workspaces/${workspaceId}/employees/${employeeId}/shift-workspace`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Employee", "Workspace", "WorkspaceSummary", "Attendance", "EmployeeAudit"],
     }),
     getEmployeeAttendance: builder.query<
       {
@@ -316,6 +350,7 @@ export const {
   useCreateEmployeeMutation,
   useUpdateEmployeeMutation,
   useDeleteEmployeeMutation,
+  useShiftEmployeeWorkspaceMutation,
   useGetEmployeeAttendanceQuery,
   useGetEmployeeSalaryOverviewQuery,
   useGetEmployeeYtdStatementQuery,

@@ -59,6 +59,16 @@ exports.deleteEmployee = asyncHandler(async (req, res) => {
   res.json({ success: true, message: 'Employee deleted' });
 });
 
+exports.shiftEmployeeWorkspace = asyncHandler(async (req, res) => {
+  const data = await employeeService.shiftEmployeeWorkspace(
+    req.workspaceId,
+    req.params.employeeId,
+    req.body,
+    req.user
+  );
+  res.json({ success: true, data });
+});
+
 exports.getEmployeeAttendance = asyncHandler(async (req, res) => {
   const data = await employeeService.getEmployeeAttendance(
     req.workspaceId,

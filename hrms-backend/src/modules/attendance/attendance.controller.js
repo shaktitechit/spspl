@@ -92,6 +92,26 @@ exports.assignTemplateToEmployees = asyncHandler(async (req, res) => {
   res.json({ success: true, data });
 });
 
+exports.shiftAttendanceTemplate = asyncHandler(async (req, res) => {
+  const attendanceSettingsService = require('./attendanceSettings.service');
+  const data = await attendanceSettingsService.shiftAttendanceTemplate(
+    req.workspaceId,
+    req.body,
+    req.user
+  );
+  res.json({ success: true, data });
+});
+
+exports.unassignTemplateFromEmployees = asyncHandler(async (req, res) => {
+  const attendanceSettingsService = require('./attendanceSettings.service');
+  const data = await attendanceSettingsService.unassignTemplateFromEmployees(
+    req.workspaceId,
+    req.params.templateId,
+    req.body?.employeeIds
+  );
+  res.json({ success: true, data });
+});
+
 exports.getDailyAttendance = asyncHandler(async (req, res) => {
   const data = await attendanceService.getDailyAttendance(req.workspaceId, req.query.date, {
     department: req.query.department,

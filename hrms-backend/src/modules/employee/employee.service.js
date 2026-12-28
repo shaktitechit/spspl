@@ -145,10 +145,43 @@ async function createEmployee(workspaceId, payload) {
   const firstName = String(payload?.firstName || '').trim();
   if (!firstName) throw new ApiError(400, 'Employee firstName is required');
 
+  const email = String(payload?.email || '').trim().toLowerCase();
+
   if (payload?.userId) {
     const dupUser = await Employee.findOne({ workspaceId, userId: String(payload.userId) });
     if (dupUser) {
       throw new ApiError(409, 'This auth-service user is already added to this workspace');
+    }
+    const otherUserEmp = await Employee.findOne({
+      workspaceId: { $ne: workspaceId },
+      userId: String(payload.userId),
+      status: { $in: ['active', 'on_leave'] },
+    })
+      .select('workspaceId')
+      .lean();
+    if (otherUserEmp) {
+      const otherWs = await Workspace.findById(otherUserEmp.workspaceId).select('name').lean();
+      throw new ApiError(
+        409,
+        `User is already active in workspace "${otherWs?.name || otherUserEmp.workspaceId}". Shift them from that workspace instead.`
+      );
+    }
+  }
+
+  if (email) {
+    const otherEmailEmp = await Employee.findOne({
+      workspaceId: { $ne: workspaceId },
+      email,
+      status: { $in: ['active', 'on_leave'] },
+    })
+      .select('workspaceId')
+      .lean();
+    if (otherEmailEmp) {
+      const otherWs = await Workspace.findById(otherEmailEmp.workspaceId).select('name').lean();
+      throw new ApiError(
+        409,
+        `Employee with email "${email}" is already active in workspace "${otherWs?.name || otherEmailEmp.workspaceId}". Shift them from that workspace instead.`
+      );
     }
   }
 
@@ -206,24 +239,52 @@ async function importFromAuthUsers(workspaceId, payload, req) {
     throw new ApiError(400, 'Select at least one auth-service user to add');
   }
 
-  const [authUsers, existingEmployees, defaultShift, totalCount] = await Promise.all([
-    directoryService.fetchAuthUsers(req),
-    Employee.find({ workspaceId, userId: { $in: userIds } }).select('userId').lean(),
-    Shift.findOne({ workspaceId, isDefault: true }).select('_id').lean(),
-    Employee.countDocuments({ workspaceId }),
-  ]);
+  const [authUsers, existingEmployees, otherWorkspaceEmployees, defaultShift, totalCount] =
+    await Promise.all([
+      directoryService.fetchAuthUsers(req),
+      Employee.find({ workspaceId, userId: { $in: userIds } }).select('userId').lean(),
+      Employee.find({
+        workspaceId: { $ne: workspaceId },
+        userId: { $in: userIds },
+        status: { $in: ['active', 'on_leave'] },
+      })
+        .select('userId workspaceId')
+        .lean(),
+      Shift.findOne({ workspaceId, isDefault: true }).select('_id').lean(),
+      Employee.countDocuments({ workspaceId }),
+    ]);
 
   const existingUserIds = new Set(existingEmployees.map((e) => String(e.userId)));
+  const otherWsUserMap = new Map(
+    otherWorkspaceEmployees.map((e) => [String(e.userId), String(e.workspaceId)])
+  );
+  const otherWsIds = [...new Set(otherWorkspaceEmployees.map((e) => String(e.workspaceId)))];
+  const otherWsDocs = otherWsIds.length
+    ? await Workspace.find({ _id: { $in: otherWsIds } }).select('name').lean()
+    : [];
+  const otherWsNameMap = new Map(otherWsDocs.map((w) => [String(w._id), w.name]));
   const authUserMap = new Map(authUsers.map((u) => [String(u._id || u.id), u]));
 
   let seq = totalCount;
   const shiftId = payload?.shiftId || defaultShift?._id || null;
   const toInsert = [];
   let skippedCount = 0;
+  const skippedOtherWorkspaceDetails = [];
 
   for (const uid of userIds) {
     if (existingUserIds.has(uid)) {
       skippedCount += 1;
+      continue;
+    }
+    if (otherWsUserMap.has(uid)) {
+      skippedCount += 1;
+      const otherWsId = otherWsUserMap.get(uid);
+      const authUser = authUserMap.get(uid);
+      skippedOtherWorkspaceDetails.push({
+        userId: uid,
+        name: authUser?.name || uid,
+        workspaceName: otherWsNameMap.get(otherWsId) || otherWsId,
+      });
       continue;
     }
     const authUser = authUserMap.get(uid);
@@ -262,6 +323,8 @@ async function importFromAuthUsers(workspaceId, payload, req) {
   return {
     createdCount: created.length,
     skippedCount,
+    skippedOtherWorkspace: skippedOtherWorkspaceDetails.length,
+    skippedOtherWorkspaceDetails,
     employees: created,
   };
 }
@@ -306,7 +369,23 @@ async function updateEmployee(workspaceId, employeeId, payload) {
   if (payload.joiningDate !== undefined) emp.joiningDate = new Date(payload.joiningDate);
   if (payload.salaryTemplateId !== undefined) emp.salaryTemplateId = payload.salaryTemplateId || null;
   if (payload.attendanceTemplateId !== undefined) {
-    emp.attendanceTemplateId = payload.attendanceTemplateId || null;
+    const nextTplId = payload.attendanceTemplateId ? String(payload.attendanceTemplateId) : null;
+    if (nextTplId && emp.attendanceTemplateId && String(emp.attendanceTemplateId) !== nextTplId) {
+      const AttendanceSettings = require('../../models/AttendanceSettings.model');
+      const attSettings = await AttendanceSettings.findOne({ workspaceId })
+        .select('attendanceTemplates')
+        .lean();
+      const currentTpl = (attSettings?.attendanceTemplates || []).find(
+        (t) => String(t._id) === String(emp.attendanceTemplateId)
+      );
+      if (currentTpl) {
+        throw new ApiError(
+          409,
+          `Employee is already assigned to "${currentTpl.name}". Use Shift Template to move them.`
+        );
+      }
+    }
+    emp.attendanceTemplateId = nextTplId;
   }
   if (payload.liveTrackingEnabled !== undefined) {
     emp.liveTrackingEnabled = Boolean(payload.liveTrackingEnabled);
@@ -685,6 +764,179 @@ async function getEmployeeAuditLogs(workspaceId, employeeId, { category } = {}) 
   return EmployeeAuditLog.find(filter).sort({ createdAt: -1 }).limit(100).lean();
 }
 
+async function shiftEmployeeWorkspace(workspaceId, employeeId, payload, user) {
+  const targetWorkspaceId = String(payload?.targetWorkspaceId || '').trim();
+  if (!targetWorkspaceId) {
+    throw new ApiError(400, 'targetWorkspaceId is required');
+  }
+  if (String(targetWorkspaceId) === String(workspaceId)) {
+    throw new ApiError(400, 'Employee is already in this workspace');
+  }
+
+  const sourceEmp = await Employee.findOne({ _id: employeeId, workspaceId });
+  if (!sourceEmp) {
+    throw new ApiError(404, 'Employee not found in source workspace');
+  }
+  if (!['active', 'on_leave'].includes(sourceEmp.status)) {
+    throw new ApiError(
+      400,
+      `Only active or on-leave employees can be shifted (current status: ${sourceEmp.status})`
+    );
+  }
+
+  const [sourceWs, targetWs] = await Promise.all([
+    Workspace.findById(workspaceId).select('name').lean(),
+    Workspace.findById(targetWorkspaceId).select('name').lean(),
+  ]);
+  if (!targetWs) {
+    throw new ApiError(404, 'Target workspace not found');
+  }
+
+  const targetMatchOr = [];
+  if (sourceEmp.userId) targetMatchOr.push({ userId: sourceEmp.userId });
+  if (sourceEmp.email) targetMatchOr.push({ email: sourceEmp.email });
+
+  let existingInTarget = null;
+  if (targetMatchOr.length > 0) {
+    existingInTarget = await Employee.findOne({
+      workspaceId: targetWorkspaceId,
+      $or: targetMatchOr,
+    });
+    if (existingInTarget && ['active', 'on_leave'].includes(existingInTarget.status)) {
+      throw new ApiError(409, `Employee is already active in workspace "${targetWs.name}"`);
+    }
+  }
+
+  let targetShiftId = payload?.targetShiftId || null;
+  if (targetShiftId) {
+    const validShift = await Shift.findOne({
+      _id: targetShiftId,
+      workspaceId: targetWorkspaceId,
+    })
+      .select('_id')
+      .lean();
+    if (!validShift) {
+      throw new ApiError(400, 'Selected shift does not belong to the target workspace');
+    }
+  } else {
+    const defaultShift = await Shift.findOne({
+      workspaceId: targetWorkspaceId,
+      isDefault: true,
+    })
+      .select('_id')
+      .lean();
+    targetShiftId = defaultShift?._id || null;
+  }
+
+  const reason = String(payload?.reason || '').trim();
+  const dateTag = new Date().toISOString().slice(0, 10);
+  const transferOutNote = `[Shifted to ${targetWs.name} on ${dateTag}${reason ? `: ${reason}` : ''}]`;
+  const transferInNote = `[Shifted from ${sourceWs?.name || workspaceId} on ${dateTag}${reason ? `: ${reason}` : ''}]`;
+
+  sourceEmp.status = 'resigned';
+  sourceEmp.notes = [sourceEmp.notes, transferOutNote].filter(Boolean).join('\n');
+  await sourceEmp.save();
+
+  let targetEmp;
+  if (existingInTarget) {
+    existingInTarget.firstName = sourceEmp.firstName;
+    existingInTarget.lastName = sourceEmp.lastName;
+    existingInTarget.email = sourceEmp.email;
+    existingInTarget.phone = sourceEmp.phone;
+    existingInTarget.department = sourceEmp.department;
+    existingInTarget.designation = sourceEmp.designation;
+    existingInTarget.shiftId = targetShiftId;
+    existingInTarget.employmentType = sourceEmp.employmentType;
+    existingInTarget.status = 'active';
+    existingInTarget.liveTrackingEnabled = Boolean(sourceEmp.liveTrackingEnabled);
+    existingInTarget.salaryStructure = {
+      basic: Number(sourceEmp.salaryStructure?.basic || 0),
+      hra: Number(sourceEmp.salaryStructure?.hra || 0),
+      allowances: Number(sourceEmp.salaryStructure?.allowances || 0),
+      deductions: Number(sourceEmp.salaryStructure?.deductions || 0),
+    };
+    existingInTarget.notes = [existingInTarget.notes, transferInNote].filter(Boolean).join('\n');
+    targetEmp = await existingInTarget.save();
+  } else {
+    let employeeCode = sourceEmp.employeeCode;
+    const codeExists = await Employee.findOne({
+      workspaceId: targetWorkspaceId,
+      employeeCode,
+    })
+      .select('_id')
+      .lean();
+    if (codeExists) {
+      let seq = (await Employee.countDocuments({ workspaceId: targetWorkspaceId })) + 1;
+      while (
+        await Employee.findOne({
+          workspaceId: targetWorkspaceId,
+          employeeCode: `EMP-${String(seq).padStart(4, '0')}`,
+        })
+          .select('_id')
+          .lean()
+      ) {
+        seq += 1;
+      }
+      employeeCode = `EMP-${String(seq).padStart(4, '0')}`;
+    }
+
+    targetEmp = await Employee.create({
+      workspaceId: targetWorkspaceId,
+      employeeCode,
+      userId: sourceEmp.userId || null,
+      firstName: sourceEmp.firstName,
+      lastName: sourceEmp.lastName,
+      email: sourceEmp.email,
+      phone: sourceEmp.phone,
+      department: sourceEmp.department,
+      designation: sourceEmp.designation,
+      shiftId: targetShiftId,
+      joiningDate: sourceEmp.joiningDate || new Date(),
+      employmentType: sourceEmp.employmentType || 'full_time',
+      status: 'active',
+      liveTrackingEnabled: Boolean(sourceEmp.liveTrackingEnabled),
+      salaryStructure: {
+        basic: Number(sourceEmp.salaryStructure?.basic || 0),
+        hra: Number(sourceEmp.salaryStructure?.hra || 0),
+        allowances: Number(sourceEmp.salaryStructure?.allowances || 0),
+        deductions: Number(sourceEmp.salaryStructure?.deductions || 0),
+      },
+      notes: transferInNote,
+    });
+  }
+
+  await Promise.all([
+    recordAudit(workspaceId, sourceEmp._id, {
+      action: 'workspace_shifted_out',
+      category: 'profile',
+      summary: `Shifted to workspace "${targetWs.name}"${reason ? ` (${reason})` : ''}`,
+      user,
+      metadata: {
+        targetWorkspaceId,
+        targetWorkspaceName: targetWs.name,
+        targetEmployeeId: String(targetEmp._id),
+      },
+    }),
+    recordAudit(targetWorkspaceId, targetEmp._id, {
+      action: 'workspace_shifted_in',
+      category: 'profile',
+      summary: `Shifted from workspace "${sourceWs?.name || workspaceId}"${reason ? ` (${reason})` : ''}`,
+      user,
+      metadata: {
+        sourceWorkspaceId: String(workspaceId),
+        sourceWorkspaceName: sourceWs?.name || '',
+        sourceEmployeeId: String(sourceEmp._id),
+      },
+    }),
+  ]);
+
+  return {
+    sourceEmployee: sourceEmp,
+    targetEmployee: await getEmployeeById(targetWorkspaceId, targetEmp._id),
+    targetWorkspace: { _id: targetWorkspaceId, name: targetWs.name },
+  };
+}
+
 module.exports = {
   listDepartments,
   createDepartment,
@@ -696,6 +948,7 @@ module.exports = {
   importFromAuthUsers,
   updateEmployee,
   deleteEmployee,
+  shiftEmployeeWorkspace,
   recordAudit,
   getEmployeeAttendance,
   getEmployeeSalaryOverview,

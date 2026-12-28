@@ -3,6 +3,8 @@ const Shift = require('../../models/Shift.model');
 const Holiday = require('../../models/Holiday.model');
 const LeaveType = require('../../models/LeaveType.model');
 const Employee = require('../../models/Employee.model');
+const EmployeeAuditLog = require('../../models/EmployeeAuditLog.model');
+const { ApiError } = require('../../utils/ApiError');
 
 async function getOrCreateSettings(workspaceId) {
   let doc = await AttendanceSettings.findOne({ workspaceId });
@@ -81,23 +83,147 @@ async function updateAttendanceSettings(workspaceId, payload) {
   }
 
   await doc.save();
+
+  if (Array.isArray(payload.attendanceTemplates)) {
+    const validTemplateIds = (doc.attendanceTemplates || []).map((t) => String(t._id));
+    await Employee.updateMany(
+      {
+        workspaceId,
+        attendanceTemplateId: { $ne: null, $nin: validTemplateIds },
+      },
+      { $set: { attendanceTemplateId: null } }
+    );
+  }
+
   return getAttendanceSettings(workspaceId);
 }
 
 async function assignTemplateToEmployees(workspaceId, templateId, employeeIds = []) {
   const doc = await getOrCreateSettings(workspaceId);
-  const exists = (doc.attendanceTemplates || []).some((t) => String(t._id) === String(templateId));
-  if (!exists) {
-    const err = new Error('Attendance template not found');
-    err.statusCode = 404;
-    throw err;
+  const templates = doc.attendanceTemplates || [];
+  const targetTemplate = templates.find((t) => String(t._id) === String(templateId));
+  if (!targetTemplate) {
+    throw new ApiError(404, 'Attendance template not found');
   }
-  const ids = Array.isArray(employeeIds) ? employeeIds.filter(Boolean) : [];
+  const ids = Array.isArray(employeeIds) ? employeeIds.filter(Boolean).map(String) : [];
   if (ids.length === 0) return { updatedCount: 0 };
+
+  const templateMap = new Map(templates.map((t) => [String(t._id), t.name]));
+  const targetEmployees = await Employee.find({ workspaceId, _id: { $in: ids } })
+    .select('firstName lastName employeeCode attendanceTemplateId')
+    .lean();
+
+  const conflicts = targetEmployees.filter(
+    (e) =>
+      e.attendanceTemplateId &&
+      String(e.attendanceTemplateId) !== String(templateId) &&
+      templateMap.has(String(e.attendanceTemplateId))
+  );
+
+  if (conflicts.length > 0) {
+    const preview = conflicts
+      .slice(0, 3)
+      .map(
+        (c) =>
+          `${c.firstName} ${c.lastName || ''}`.trim() +
+          ` (${templateMap.get(String(c.attendanceTemplateId))})`
+      )
+      .join(', ');
+    const more = conflicts.length > 3 ? ` and ${conflicts.length - 3} more` : '';
+    throw new ApiError(
+      409,
+      `${preview}${more} already assigned to another template. Use Shift Template to move them.`
+    );
+  }
 
   const res = await Employee.updateMany(
     { workspaceId, _id: { $in: ids } },
     { $set: { attendanceTemplateId: String(templateId) } }
+  );
+  return { updatedCount: res.modifiedCount ?? res.nModified ?? 0 };
+}
+
+async function shiftAttendanceTemplate(workspaceId, payload = {}, user) {
+  const targetTemplateId = String(payload?.targetTemplateId || '').trim();
+  if (!targetTemplateId) {
+    throw new ApiError(400, 'targetTemplateId is required');
+  }
+
+  const rawIds = Array.isArray(payload?.employeeIds)
+    ? payload.employeeIds
+    : payload?.employeeId
+      ? [payload.employeeId]
+      : [];
+  const ids = [...new Set(rawIds.map((id) => String(id).trim()).filter(Boolean))];
+  if (ids.length === 0) {
+    throw new ApiError(400, 'Select at least one employee to shift');
+  }
+
+  const doc = await getOrCreateSettings(workspaceId);
+  const templates = doc.attendanceTemplates || [];
+  const targetTemplate = templates.find((t) => String(t._id) === targetTemplateId);
+  if (!targetTemplate) {
+    throw new ApiError(404, 'Target attendance template not found');
+  }
+
+  const templateMap = new Map(templates.map((t) => [String(t._id), t.name]));
+  const employees = await Employee.find({ workspaceId, _id: { $in: ids } })
+    .select('firstName lastName employeeCode attendanceTemplateId')
+    .lean();
+  if (employees.length === 0) {
+    throw new ApiError(404, 'No matching employees found');
+  }
+
+  const toShift = employees.filter(
+    (e) => String(e.attendanceTemplateId || '') !== targetTemplateId
+  );
+  if (toShift.length === 0) {
+    throw new ApiError(400, `Selected employee(s) are already assigned to "${targetTemplate.name}"`);
+  }
+
+  await Employee.updateMany(
+    { workspaceId, _id: { $in: toShift.map((e) => e._id) } },
+    { $set: { attendanceTemplateId: targetTemplateId } }
+  );
+
+  const reason = String(payload?.reason || '').trim();
+  const auditDocs = toShift.map((e) => {
+    const prevName =
+      (e.attendanceTemplateId && templateMap.get(String(e.attendanceTemplateId))) || 'Unassigned';
+    return {
+      workspaceId,
+      employeeId: e._id,
+      action: 'attendance_template_shifted',
+      category: 'attendance',
+      summary: `Shifted attendance template from "${prevName}" to "${targetTemplate.name}"${
+        reason ? ` (${reason})` : ''
+      }`,
+      actorUserId: String(user?._id || user?.id || ''),
+      actorName: user?.name || 'Admin',
+      metadata: {
+        fromTemplateId: e.attendanceTemplateId || null,
+        fromTemplateName: prevName,
+        toTemplateId: targetTemplateId,
+        toTemplateName: targetTemplate.name,
+        reason,
+      },
+    };
+  });
+  await EmployeeAuditLog.insertMany(auditDocs).catch(() => {});
+
+  return {
+    updatedCount: toShift.length,
+    targetTemplate: { _id: String(targetTemplate._id), name: targetTemplate.name },
+  };
+}
+
+async function unassignTemplateFromEmployees(workspaceId, templateId, employeeIds = []) {
+  const ids = Array.isArray(employeeIds) ? employeeIds.filter(Boolean).map(String) : [];
+  if (ids.length === 0) return { updatedCount: 0 };
+
+  const res = await Employee.updateMany(
+    { workspaceId, _id: { $in: ids }, attendanceTemplateId: String(templateId) },
+    { $set: { attendanceTemplateId: null } }
   );
   return { updatedCount: res.modifiedCount ?? res.nModified ?? 0 };
 }
@@ -107,4 +233,6 @@ module.exports = {
   getAttendanceSettings,
   updateAttendanceSettings,
   assignTemplateToEmployees,
+  shiftAttendanceTemplate,
+  unassignTemplateFromEmployees,
 };

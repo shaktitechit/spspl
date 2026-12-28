@@ -2,10 +2,11 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { Building, Check, Pencil, Search, Trash2, UserPlus, Users } from "lucide-react";
+import { ArrowRightLeft, Building, Check, Pencil, Search, Trash2, UserPlus, Users } from "lucide-react";
 import { toast } from "sonner";
 import { useActiveWorkspace } from "@/hooks/useActiveWorkspace";
 import { NoWorkspaceState } from "@/components/hrms/NoWorkspaceState";
+import { ShiftWorkspaceModal } from "@/components/hrms/ShiftWorkspaceModal";
 import {
   useDeleteEmployeeMutation,
   useGetDepartmentsQuery,
@@ -68,6 +69,7 @@ export default function EmployeesPage() {
 
   // Edit employee modal state
   const [editingEmp, setEditingEmp] = useState<Employee | null>(null);
+  const [shiftingEmp, setShiftingEmp] = useState<Employee | null>(null);
   const [empForm, setEmpForm] = useState({
     employeeCode: "",
     firstName: "",
@@ -110,11 +112,21 @@ export default function EmployeesPage() {
           employmentType: batchEmploymentType,
         },
       }).unwrap();
-      toast.success(
-        `Added ${res.data.createdCount} employee(s)${
-          res.data.skippedCount ? ` (${res.data.skippedCount} skipped)` : ""
-        }`
-      );
+      const otherWsCount = res.data.skippedOtherWorkspace || 0;
+      const otherNames = (res.data.skippedOtherWorkspaceDetails || [])
+        .map((d) => `${d.name} (${d.workspaceName})`)
+        .slice(0, 3)
+        .join(", ");
+      const skipMsg = res.data.skippedCount
+        ? ` (${res.data.skippedCount} skipped${
+            otherWsCount
+              ? `; ${otherWsCount} already active in another workspace${
+                  otherNames ? `: ${otherNames}` : ""
+                }`
+              : ""
+          })`
+        : "";
+      toast.success(`Added ${res.data.createdCount} employee(s)${skipMsg}`);
       setSelectedUserIds([]);
       setShowAuthPicker(false);
     } catch (err: unknown) {
@@ -678,6 +690,16 @@ export default function EmployeesPage() {
                           </td>
                           <td className="px-4 py-3 text-right">
                             <div className="inline-flex items-center gap-1">
+                              {(emp.status === "active" || emp.status === "on_leave") && (
+                                <button
+                                  type="button"
+                                  onClick={() => setShiftingEmp(emp)}
+                                  className="rounded-lg p-1.5 text-muted hover:bg-primary/10 hover:text-primary cursor-pointer"
+                                  title="Shift Workspace"
+                                >
+                                  <ArrowRightLeft className="h-3.5 w-3.5" />
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => openEditEmployee(emp)}
@@ -746,6 +768,11 @@ export default function EmployeesPage() {
           )}
         </div>
       )}
+
+      <ShiftWorkspaceModal
+        employee={shiftingEmp}
+        onClose={() => setShiftingEmp(null)}
+      />
     </div>
   );
 }

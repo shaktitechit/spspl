@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
+  ArrowRightLeft,
   Camera,
   Edit3,
   Layers,
@@ -18,14 +19,16 @@ import { toast } from "sonner";
 import { useActiveWorkspace } from "@/hooks/useActiveWorkspace";
 import { NoWorkspaceState } from "@/components/hrms/NoWorkspaceState";
 import { EmployeeMultiSelect } from "@/components/hrms/EmployeeMultiSelect";
+import { ShiftAttendanceTemplateModal } from "@/components/hrms/ShiftAttendanceTemplateModal";
 import {
   useAssignTemplateToEmployeesMutation,
   useGetAttendanceSettingsQuery,
   useGetShiftsQuery,
+  useUnassignTemplateFromEmployeesMutation,
   useUpdateAttendanceSettingsMutation,
 } from "@/store/api/attendanceApiSlice";
 import { useGetEmployeesQuery } from "@/store/api/employeeApiSlice";
-import type { AttendanceTemplate } from "@/types/hrms";
+import type { AttendanceTemplate, Employee } from "@/types/hrms";
 
 const INITIAL_TEMPLATE: AttendanceTemplate = {
   name: "",
@@ -59,11 +62,16 @@ export default function AttendanceTemplatesPage() {
 
   const [updateSettings, { isLoading: saving }] = useUpdateAttendanceSettingsMutation();
   const [assignTemplate, { isLoading: assigning }] = useAssignTemplateToEmployeesMutation();
+  const [unassignTemplate] = useUnassignTemplateFromEmployeesMutation();
 
   const [editingIdx, setEditingIdx] = useState<number | null>(null);
   const [form, setForm] = useState<AttendanceTemplate>(INITIAL_TEMPLATE);
   const [assigningTemplate, setAssigningTemplate] = useState<AttendanceTemplate | null>(null);
   const [selectedEmpIds, setSelectedEmpIds] = useState<string[]>([]);
+  const [shiftingState, setShiftingState] = useState<{
+    employees: Employee[];
+    currentTemplateId?: string | null;
+  } | null>(null);
 
   if (!wsLoading && !workspace) {
     return <NoWorkspaceState />;
@@ -142,8 +150,24 @@ export default function AttendanceTemplatesPage() {
       );
       setAssigningTemplate(null);
       setSelectedEmpIds([]);
+    } catch (err: unknown) {
+      const msg =
+        (err as { data?: { message?: string } })?.data?.message || "Failed to assign template";
+      toast.error(msg);
+    }
+  };
+
+  const handleUnassign = async (templateId: string, emp: Employee) => {
+    if (!workspaceId) return;
+    try {
+      await unassignTemplate({
+        workspaceId,
+        templateId,
+        employeeIds: [emp._id],
+      }).unwrap();
+      toast.success(`Unassigned ${emp.firstName} ${emp.lastName}`);
     } catch {
-      toast.error("Failed to assign template");
+      toast.error("Failed to unassign employee");
     }
   };
 
@@ -208,44 +232,61 @@ export default function AttendanceTemplatesPage() {
       </div>
 
       {/* Assign to Employees Modal/Panel */}
-      {assigningTemplate && (
-        <form
-          onSubmit={handleAssignSubmit}
-          className="rounded-2xl border border-primary/40 bg-card p-5 shadow-sm space-y-4"
-        >
-          <div className="flex items-center justify-between">
-            <div>
-              <h2 className="text-sm font-bold text-foreground">
-                Assign &ldquo;{assigningTemplate.name}&rdquo; to Employees
-              </h2>
-              <p className="text-[11px] text-muted">
-                Selected employees will follow this template&apos;s geofence, selfie, and punch rules.
-              </p>
+      {assigningTemplate && (() => {
+        const validTemplateIds = new Set(templates.map((t) => t._id).filter(Boolean));
+        const unassignedEmployees = employees.filter(
+          (e) => !e.attendanceTemplateId || !validTemplateIds.has(e.attendanceTemplateId)
+        );
+        const alreadyAssignedCount = employees.length - unassignedEmployees.length;
+        return (
+          <form
+            onSubmit={handleAssignSubmit}
+            className="rounded-2xl border border-primary/40 bg-card p-5 shadow-sm space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <h2 className="text-sm font-bold text-foreground">
+                  Assign &ldquo;{assigningTemplate.name}&rdquo; to Unassigned Employees
+                </h2>
+                <p className="text-[11px] text-muted">
+                  Each employee can belong to only one attendance template at a time.
+                  {alreadyAssignedCount > 0 &&
+                    ` (${alreadyAssignedCount} employee(s) already assigned to other templates — use Shift on their template card to move them.)`}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAssigningTemplate(null)}
+                className="text-xs text-muted hover:text-foreground cursor-pointer"
+              >
+                Close
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => setAssigningTemplate(null)}
-              className="text-xs text-muted hover:text-foreground cursor-pointer"
-            >
-              Close
-            </button>
-          </div>
-          <EmployeeMultiSelect
-            employees={employees}
-            selectedIds={selectedEmpIds}
-            onChange={setSelectedEmpIds}
-          />
-          <div className="flex justify-end">
-            <button
-              type="submit"
-              disabled={assigning}
-              className="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:bg-primary-hover cursor-pointer"
-            >
-              {assigning ? "Assigning..." : "Apply Template to Selected"}
-            </button>
-          </div>
-        </form>
-      )}
+            {unassignedEmployees.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted">
+                All employees are already assigned to an attendance template. Use{" "}
+                <strong className="text-foreground">Shift</strong> on a template card to move
+                employees here.
+              </div>
+            ) : (
+              <EmployeeMultiSelect
+                employees={unassignedEmployees}
+                selectedIds={selectedEmpIds}
+                onChange={setSelectedEmpIds}
+              />
+            )}
+            <div className="flex justify-end">
+              <button
+                type="submit"
+                disabled={assigning || unassignedEmployees.length === 0}
+                className="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:bg-primary-hover disabled:opacity-50 cursor-pointer"
+              >
+                {assigning ? "Assigning..." : "Apply Template to Selected"}
+              </button>
+            </div>
+          </form>
+        );
+      })()}
 
       <div className="grid gap-6 lg:grid-cols-5">
         {/* Builder Form */}
@@ -477,9 +518,10 @@ export default function AttendanceTemplatesPage() {
           ) : (
             <div className="space-y-3">
               {templates.map((t, idx) => {
-                const assignedCount = employees.filter(
+                const assignedEmployees = employees.filter(
                   (e) => e.attendanceTemplateId === t._id
-                ).length;
+                );
+                const assignedCount = assignedEmployees.length;
                 return (
                   <div
                     key={t._id || idx}
@@ -529,16 +571,28 @@ export default function AttendanceTemplatesPage() {
                             type="button"
                             onClick={() => {
                               setAssigningTemplate(t);
-                              setSelectedEmpIds(
-                                employees
-                                  .filter((e) => e.attendanceTemplateId === t._id)
-                                  .map((e) => e._id)
-                              );
+                              setSelectedEmpIds([]);
                             }}
                             className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-primary hover:text-primary-foreground transition cursor-pointer"
                           >
                             <Users className="h-3 w-3" />
                             <span>Assign</span>
+                          </button>
+                        )}
+                        {t._id && assignedCount > 0 && templates.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setShiftingState({
+                                employees: assignedEmployees,
+                                currentTemplateId: t._id,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-lg border border-border bg-background px-2.5 py-1 text-[11px] font-semibold text-foreground hover:border-primary/50 hover:text-primary transition cursor-pointer"
+                            title="Shift all assigned employees to another template"
+                          >
+                            <ArrowRightLeft className="h-3 w-3" />
+                            <span>Shift</span>
                           </button>
                         )}
                         <button
@@ -562,6 +616,44 @@ export default function AttendanceTemplatesPage() {
                         </button>
                       </div>
                     </div>
+
+                    {t._id && assignedEmployees.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-2 border-t border-border/60">
+                        {assignedEmployees.map((emp) => (
+                          <span
+                            key={emp._id}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-background px-2 py-1 text-[11px] text-foreground"
+                          >
+                            <span>
+                              {emp.firstName} {emp.lastName}
+                            </span>
+                            {templates.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setShiftingState({
+                                    employees: [emp],
+                                    currentTemplateId: t._id,
+                                  })
+                                }
+                                className="text-muted hover:text-primary cursor-pointer"
+                                title="Shift to another template"
+                              >
+                                <ArrowRightLeft className="h-3 w-3" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => void handleUnassign(t._id!, emp)}
+                              className="text-muted hover:text-rose-500 cursor-pointer"
+                              title="Unassign from template"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 );
               })}
@@ -569,6 +661,16 @@ export default function AttendanceTemplatesPage() {
           )}
         </div>
       </div>
+
+      {workspaceId && shiftingState && (
+        <ShiftAttendanceTemplateModal
+          workspaceId={workspaceId}
+          employees={shiftingState.employees}
+          templates={templates}
+          currentTemplateId={shiftingState.currentTemplateId}
+          onClose={() => setShiftingState(null)}
+        />
+      )}
     </div>
   );
 }

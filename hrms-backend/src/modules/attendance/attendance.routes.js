@@ -26,6 +26,8 @@ router.post('/roster/copy-week', controller.copyRosterWeek);
 router.get('/settings', controller.getAttendanceSettings);
 router.patch('/settings', controller.updateAttendanceSettings);
 router.post('/templates/:templateId/assign', controller.assignTemplateToEmployees);
+router.post('/templates/:templateId/unassign', controller.unassignTemplateFromEmployees);
+router.post('/templates/shift', controller.shiftAttendanceTemplate);
 router.post('/automation-rules/test-email', controller.testEmailAutomation);
 router.get('/automation-rules/email-logs', controller.getEmailAutomationLogs);
 

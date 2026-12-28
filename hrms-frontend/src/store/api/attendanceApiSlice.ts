@@ -486,6 +486,36 @@ export const attendanceApiSlice = baseApi.injectEndpoints({
       }),
       invalidatesTags: ["Employee", "AttendanceSettings"],
     }),
+    shiftAttendanceTemplate: builder.mutation<
+      {
+        success: boolean;
+        data: { updatedCount: number; targetTemplate: { _id: string; name: string } };
+      },
+      {
+        workspaceId: string;
+        employeeIds: string[];
+        targetTemplateId: string;
+        reason?: string;
+      }
+    >({
+      query: ({ workspaceId, ...body }) => ({
+        url: `/hrms/workspaces/${workspaceId}/attendance/templates/shift`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Employee", "AttendanceSettings", "EmployeeAudit"],
+    }),
+    unassignTemplateFromEmployees: builder.mutation<
+      { success: boolean; data: { updatedCount: number } },
+      { workspaceId: string; templateId: string; employeeIds: string[] }
+    >({
+      query: ({ workspaceId, templateId, employeeIds }) => ({
+        url: `/hrms/workspaces/${workspaceId}/attendance/templates/${templateId}/unassign`,
+        method: "POST",
+        body: { employeeIds },
+      }),
+      invalidatesTags: ["Employee", "AttendanceSettings"],
+    }),
     testEmailAutomation: builder.mutation<
       { success: boolean; data: EmailAutomationLog | null },
       { workspaceId: string; ruleKey: EmailAutomationRuleKey; testEmail: string }
@@ -549,6 +579,8 @@ export const {
   useLazyGetGeoPlaceDetailsQuery,
   useReverseGeocodeMutation,
   useAssignTemplateToEmployeesMutation,
+  useShiftAttendanceTemplateMutation,
+  useUnassignTemplateFromEmployeesMutation,
   useTestEmailAutomationMutation,
   useGetEmailAutomationLogsQuery,
 } = attendanceApiSlice;

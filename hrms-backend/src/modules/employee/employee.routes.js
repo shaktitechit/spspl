@@ -17,6 +17,7 @@ router.post('/from-users', controller.importFromAuthUsers);
 router.get('/:employeeId', controller.getEmployee);
 router.patch('/:employeeId', controller.updateEmployee);
 router.delete('/:employeeId', controller.deleteEmployee);
+router.post('/:employeeId/shift-workspace', controller.shiftEmployeeWorkspace);
 
 router.get('/:employeeId/attendance', controller.getEmployeeAttendance);
 router.get('/:employeeId/salary-overview', controller.getEmployeeSalaryOverview);

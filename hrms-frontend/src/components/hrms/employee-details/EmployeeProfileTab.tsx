@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Building, CreditCard, Phone, Save, ShieldCheck, User } from "lucide-react";
+import { ArrowRightLeft, Building, CreditCard, Phone, Save, ShieldCheck, User } from "lucide-react";
 import { toast } from "sonner";
 import { useUpdateEmployeeMutation } from "@/store/api/employeeApiSlice";
 import { useGetAttendanceSettingsQuery } from "@/store/api/attendanceApiSlice";
+import { ShiftAttendanceTemplateModal } from "@/components/hrms/ShiftAttendanceTemplateModal";
 import type { Employee } from "@/types/hrms";
 
 export function EmployeeProfileTab({
@@ -17,6 +18,10 @@ export function EmployeeProfileTab({
   const [updateEmployee, { isLoading: saving }] = useUpdateEmployeeMutation();
   const { data: settingsRes } = useGetAttendanceSettingsQuery(workspaceId);
   const templates = settingsRes?.data.settings.attendanceTemplates ?? [];
+  const [showShiftTemplateModal, setShowShiftTemplateModal] = useState(false);
+  const assignedTemplate = employee.attendanceTemplateId
+    ? templates.find((t) => t._id === employee.attendanceTemplateId) || null
+    : null;
 
   const [form, setForm] = useState({
     firstName: "",
@@ -100,6 +105,7 @@ export function EmployeeProfileTab({
   };
 
   return (
+    <>
     <form onSubmit={handleSave} className="space-y-6">
       <div className="flex justify-end">
         <button
@@ -210,20 +216,38 @@ export function EmployeeProfileTab({
             </div>
             <div className="sm:col-span-2">
               <label className="block text-xs font-semibold mb-1">Attendance Template</label>
-              <select
-                value={form.attendanceTemplateId}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, attendanceTemplateId: e.target.value }))
-                }
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs"
-              >
-                <option value="">Workspace Default Template</option>
-                {templates.map((t) => (
-                  <option key={t._id || t.code} value={t._id || ""}>
-                    {t.name} ({t.code})
-                  </option>
-                ))}
-              </select>
+              {assignedTemplate ? (
+                <div className="flex items-center justify-between gap-2 rounded-xl border border-border bg-surface-muted/40 px-3 py-2 text-xs">
+                  <span className="font-semibold text-foreground">
+                    {assignedTemplate.name} ({assignedTemplate.code})
+                  </span>
+                  {templates.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => setShowShiftTemplateModal(true)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-primary/40 bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-primary hover:text-primary-foreground transition cursor-pointer"
+                    >
+                      <ArrowRightLeft className="h-3 w-3" />
+                      <span>Shift Template</span>
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <select
+                  value={form.attendanceTemplateId}
+                  onChange={(e) =>
+                    setForm((f) => ({ ...f, attendanceTemplateId: e.target.value }))
+                  }
+                  className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs"
+                >
+                  <option value="">Workspace Default Template</option>
+                  {templates.map((t) => (
+                    <option key={t._id || t.code} value={t._id || ""}>
+                      {t.name} ({t.code})
+                    </option>
+                  ))}
+                </select>
+              )}
             </div>
           </div>
         </div>
@@ -457,5 +481,16 @@ export function EmployeeProfileTab({
         </div>
       </div>
     </form>
+
+    {showShiftTemplateModal && (
+      <ShiftAttendanceTemplateModal
+        workspaceId={workspaceId}
+        employees={[employee]}
+        templates={templates}
+        currentTemplateId={employee.attendanceTemplateId}
+        onClose={() => setShowShiftTemplateModal(false)}
+      />
+    )}
+    </>
   );
 }
