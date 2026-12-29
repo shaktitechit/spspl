@@ -767,8 +767,15 @@ export type WorkPlannerStats = {
   by_plan_type: Record<string, number>;
   monthly_trend: Array<{ year: number; month: number; count: number }>;
   expense_total: number;
+  expense_all_count?: number;
+  expense_all_amount?: number;
   expense_pending_approval: number;
+  expense_submitted_count?: number;
+  expense_submitted_amount?: number;
+  expense_authorized_count?: number;
+  expense_authorized_amount?: number;
   expense_approved_count: number;
+  expense_approved_amount?: number;
   expense_monthly_trend: Array<{ year: number; month: number; amount: number; count: number }>;
 };
 

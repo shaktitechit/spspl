@@ -2659,7 +2659,17 @@ async function stats(query = {}, user) {
           _id: null,
           expense_total: {
             $sum: {
-              $cond: [{ $eq: ['$status', 'approved'] }, '$amount', 0],
+              $cond: [{ $eq: ['$status', 'approved'] }, { $ifNull: ['$approved_amount', '$amount'] }, 0],
+            },
+          },
+          expense_all_count: {
+            $sum: {
+              $cond: [{ $in: ['$status', ['submitted', 'authorized', 'approved']] }, 1, 0],
+            },
+          },
+          expense_all_amount: {
+            $sum: {
+              $cond: [{ $in: ['$status', ['submitted', 'authorized', 'approved']] }, '$amount', 0],
             },
           },
           expense_pending_approval: {
@@ -2667,9 +2677,42 @@ async function stats(query = {}, user) {
               $cond: [{ $eq: ['$status', 'submitted'] }, 1, 0],
             },
           },
+          expense_submitted_count: {
+            $sum: {
+              $cond: [{ $eq: ['$status', 'submitted'] }, 1, 0],
+            },
+          },
+          expense_submitted_amount: {
+            $sum: {
+              $cond: [{ $eq: ['$status', 'submitted'] }, '$amount', 0],
+            },
+          },
+          expense_authorized_count: {
+            $sum: {
+              $cond: [{ $eq: ['$status', 'authorized'] }, 1, 0],
+            },
+          },
+          expense_authorized_amount: {
+            $sum: {
+              $cond: [
+                { $eq: ['$status', 'authorized'] },
+                { $ifNull: ['$authorized_amount', '$amount'] },
+                0,
+              ],
+            },
+          },
           expense_approved_count: {
             $sum: {
               $cond: [{ $eq: ['$status', 'approved'] }, 1, 0],
+            },
+          },
+          expense_approved_amount: {
+            $sum: {
+              $cond: [
+                { $eq: ['$status', 'approved'] },
+                { $ifNull: ['$approved_amount', '$amount'] },
+                0,
+              ],
             },
           },
         },
@@ -2728,8 +2771,15 @@ async function stats(query = {}, user) {
   );
   const expenseSummary = expenseAgg[0] || {
     expense_total: 0,
+    expense_all_count: 0,
+    expense_all_amount: 0,
     expense_pending_approval: 0,
+    expense_submitted_count: 0,
+    expense_submitted_amount: 0,
+    expense_authorized_count: 0,
+    expense_authorized_amount: 0,
     expense_approved_count: 0,
+    expense_approved_amount: 0,
   };
 
   return {
@@ -2751,8 +2801,15 @@ async function stats(query = {}, user) {
       count: m.count,
     })),
     expense_total: expenseSummary.expense_total || 0,
+    expense_all_count: expenseSummary.expense_all_count || 0,
+    expense_all_amount: expenseSummary.expense_all_amount || 0,
     expense_pending_approval: expenseSummary.expense_pending_approval || 0,
+    expense_submitted_count: expenseSummary.expense_submitted_count || 0,
+    expense_submitted_amount: expenseSummary.expense_submitted_amount || 0,
+    expense_authorized_count: expenseSummary.expense_authorized_count || 0,
+    expense_authorized_amount: expenseSummary.expense_authorized_amount || 0,
     expense_approved_count: expenseSummary.expense_approved_count || 0,
+    expense_approved_amount: expenseSummary.expense_approved_amount || 0,
     expense_monthly_trend: expenseMonthlyTrend.map((m) => ({
       year: m._id.year,
       month: m._id.month,
