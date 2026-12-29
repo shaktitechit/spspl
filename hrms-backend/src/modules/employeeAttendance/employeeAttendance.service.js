@@ -78,7 +78,7 @@ async function getEligibility(user) {
 
   const employees = await Employee.find({
     userId,
-    status: { $in: ['active', 'on_leave'] },
+    status: 'active',
   })
     .select('_id workspaceId employeeCode firstName lastName designation department shiftId')
     .lean();
@@ -112,7 +112,7 @@ async function getEligibility(user) {
 
 async function resolveEmployeeContext(user, workspaceId) {
   const userId = String(user?._id || user?.id || '');
-  const filter = { userId, status: { $in: ['active', 'on_leave'] } };
+  const filter = { userId, status: 'active' };
   if (workspaceId) filter.workspaceId = workspaceId;
 
   const employee = await Employee.findOne(filter).populate('shiftId').lean();

@@ -305,7 +305,7 @@ async function getRosterGrid(workspaceId, { startDate, endDate, department } = {
   const dates = enumerateDates(startDate, endDate, 31);
   if (dates.length === 0) throw new ApiError(400, 'Invalid date range');
 
-  const empFilter = { workspaceId, status: { $in: ['active', 'on_leave'] } };
+  const empFilter = { workspaceId, status: 'active' };
   if (department && department !== 'all') {
     empFilter.department = new RegExp(`^${String(department).trim()}$`, 'i');
   }
@@ -463,7 +463,7 @@ async function bulkAssignRoster(workspaceId, payload, user) {
       .lean();
     targetEmpIds = validEmps.map((e) => e._id);
   } else {
-    const empFilter = { workspaceId, status: { $in: ['active', 'on_leave'] } };
+    const empFilter = { workspaceId, status: 'active' };
     if (department && department !== 'all') {
       empFilter.department = new RegExp(`^${String(department).trim()}$`, 'i');
     }
@@ -581,7 +581,7 @@ async function copyRosterWeek(workspaceId, payload, user) {
 async function getDailyAttendance(workspaceId, date, { department } = {}) {
   const targetDate = isValidIsoDate(date) ? date : new Date().toISOString().slice(0, 10);
 
-  const empFilter = { workspaceId, status: { $in: ['active', 'on_leave'] } };
+  const empFilter = { workspaceId, status: 'active' };
   if (department && department !== 'all') {
     empFilter.department = new RegExp(`^${String(department).trim()}$`, 'i');
   }
@@ -1290,7 +1290,7 @@ async function getMonthlySummary(workspaceId, month, year) {
   const prefix = `${y}-${String(m).padStart(2, '0')}-`;
 
   const [employees, records, holidays] = await Promise.all([
-    Employee.find({ workspaceId, status: { $in: ['active', 'on_leave'] } })
+    Employee.find({ workspaceId, status: 'active' })
       .populate('departmentId', 'name code')
       .sort({ employeeCode: 1 })
       .lean(),

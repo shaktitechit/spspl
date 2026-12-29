@@ -79,7 +79,7 @@ const employeeSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['active', 'on_leave', 'resigned', 'terminated'],
+      enum: ['active', 'deactivated'],
       default: 'active',
       index: true,
     },

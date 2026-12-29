@@ -141,21 +141,12 @@ async function getEmployeeById(workspaceId, employeeId) {
   return emp;
 }
 
-async function createEmployee(workspaceId, payload) {
-  const firstName = String(payload?.firstName || '').trim();
-  if (!firstName) throw new ApiError(400, 'Employee firstName is required');
-
-  const email = String(payload?.email || '').trim().toLowerCase();
-
-  if (payload?.userId) {
-    const dupUser = await Employee.findOne({ workspaceId, userId: String(payload.userId) });
-    if (dupUser) {
-      throw new ApiError(409, 'This auth-service user is already added to this workspace');
-    }
+async function ensureNotActiveInOtherWorkspace(workspaceId, { userId, email }) {
+  if (userId) {
     const otherUserEmp = await Employee.findOne({
       workspaceId: { $ne: workspaceId },
-      userId: String(payload.userId),
-      status: { $in: ['active', 'on_leave'] },
+      userId: String(userId),
+      status: 'active',
     })
       .select('workspaceId')
       .lean();
@@ -171,8 +162,8 @@ async function createEmployee(workspaceId, payload) {
   if (email) {
     const otherEmailEmp = await Employee.findOne({
       workspaceId: { $ne: workspaceId },
-      email,
-      status: { $in: ['active', 'on_leave'] },
+      email: String(email).trim().toLowerCase(),
+      status: 'active',
     })
       .select('workspaceId')
       .lean();
@@ -183,6 +174,28 @@ async function createEmployee(workspaceId, payload) {
         `Employee with email "${email}" is already active in workspace "${otherWs?.name || otherEmailEmp.workspaceId}". Shift them from that workspace instead.`
       );
     }
+  }
+}
+
+async function createEmployee(workspaceId, payload) {
+  const firstName = String(payload?.firstName || '').trim();
+  if (!firstName) throw new ApiError(400, 'Employee firstName is required');
+
+  const email = String(payload?.email || '').trim().toLowerCase();
+
+  if (payload?.userId) {
+    const dupUser = await Employee.findOne({ workspaceId, userId: String(payload.userId) });
+    if (dupUser) {
+      throw new ApiError(409, 'This auth-service user is already added to this workspace');
+    }
+  }
+
+  const nextStatus = payload?.status || 'active';
+  if (!['active', 'deactivated'].includes(nextStatus)) {
+    throw new ApiError(400, 'Employee status must be active or deactivated');
+  }
+  if (nextStatus === 'active') {
+    await ensureNotActiveInOtherWorkspace(workspaceId, { userId: payload?.userId, email });
   }
 
   let employeeCode = String(payload?.employeeCode || '').trim().toUpperCase();
@@ -246,7 +259,7 @@ async function importFromAuthUsers(workspaceId, payload, req) {
       Employee.find({
         workspaceId: { $ne: workspaceId },
         userId: { $in: userIds },
-        status: { $in: ['active', 'on_leave'] },
+        status: 'active',
       })
         .select('userId workspaceId')
         .lean(),
@@ -332,6 +345,18 @@ async function importFromAuthUsers(workspaceId, payload, req) {
 async function updateEmployee(workspaceId, employeeId, payload) {
   const emp = await Employee.findOne({ _id: employeeId, workspaceId });
   if (!emp) throw new ApiError(404, 'Employee not found');
+
+  if (payload.status !== undefined) {
+    if (!['active', 'deactivated'].includes(payload.status)) {
+      throw new ApiError(400, 'Employee status must be active or deactivated');
+    }
+    if (payload.status === 'active' && emp.status !== 'active') {
+      await ensureNotActiveInOtherWorkspace(workspaceId, {
+        userId: payload.userId !== undefined ? payload.userId : emp.userId,
+        email: payload.email !== undefined ? payload.email : emp.email,
+      });
+    }
+  }
 
   const simpleFields = [
     'firstName',
@@ -777,19 +802,22 @@ async function shiftEmployeeWorkspace(workspaceId, employeeId, payload, user) {
   if (!sourceEmp) {
     throw new ApiError(404, 'Employee not found in source workspace');
   }
-  if (!['active', 'on_leave'].includes(sourceEmp.status)) {
+  if (sourceEmp.status !== 'active') {
     throw new ApiError(
       400,
-      `Only active or on-leave employees can be shifted (current status: ${sourceEmp.status})`
+      `Only active employees can be shifted (current status: ${sourceEmp.status})`
     );
   }
 
   const [sourceWs, targetWs] = await Promise.all([
     Workspace.findById(workspaceId).select('name').lean(),
-    Workspace.findById(targetWorkspaceId).select('name').lean(),
+    Workspace.findById(targetWorkspaceId).select('name status').lean(),
   ]);
   if (!targetWs) {
     throw new ApiError(404, 'Target workspace not found');
+  }
+  if (targetWs.status !== 'active') {
+    throw new ApiError(400, 'Cannot shift employee to an archived workspace');
   }
 
   const targetMatchOr = [];
@@ -802,7 +830,7 @@ async function shiftEmployeeWorkspace(workspaceId, employeeId, payload, user) {
       workspaceId: targetWorkspaceId,
       $or: targetMatchOr,
     });
-    if (existingInTarget && ['active', 'on_leave'].includes(existingInTarget.status)) {
+    if (existingInTarget && existingInTarget.status === 'active') {
       throw new ApiError(409, `Employee is already active in workspace "${targetWs.name}"`);
     }
   }
@@ -833,7 +861,7 @@ async function shiftEmployeeWorkspace(workspaceId, employeeId, payload, user) {
   const transferOutNote = `[Shifted to ${targetWs.name} on ${dateTag}${reason ? `: ${reason}` : ''}]`;
   const transferInNote = `[Shifted from ${sourceWs?.name || workspaceId} on ${dateTag}${reason ? `: ${reason}` : ''}]`;
 
-  sourceEmp.status = 'resigned';
+  sourceEmp.status = 'deactivated';
   sourceEmp.notes = [sourceEmp.notes, transferOutNote].filter(Boolean).join('\n');
   await sourceEmp.save();
 
@@ -940,22 +968,24 @@ async function shiftEmployeeWorkspace(workspaceId, employeeId, payload, user) {
 async function listOtherWorkspaceUsers(workspaceId) {
   const otherEmps = await Employee.find({
     workspaceId: { $ne: workspaceId },
-    status: { $in: ['active', 'on_leave'] },
+    status: 'active',
   })
     .select('userId email workspaceId')
     .lean();
 
   if (otherEmps.length === 0) return [];
   const wsIds = [...new Set(otherEmps.map((e) => String(e.workspaceId)))];
-  const wss = await Workspace.find({ _id: { $in: wsIds } }).select('name').lean();
+  const wss = await Workspace.find({ _id: { $in: wsIds }, status: 'active' }).select('name').lean();
   const wsMap = new Map(wss.map((w) => [String(w._id), w.name]));
 
-  return otherEmps.map((e) => ({
-    userId: e.userId ? String(e.userId) : null,
-    email: e.email ? String(e.email).toLowerCase() : null,
-    workspaceId: String(e.workspaceId),
-    workspaceName: wsMap.get(String(e.workspaceId)) || String(e.workspaceId),
-  }));
+  return otherEmps
+    .filter((e) => wsMap.has(String(e.workspaceId)))
+    .map((e) => ({
+      userId: e.userId ? String(e.userId) : null,
+      email: e.email ? String(e.email).toLowerCase() : null,
+      workspaceId: String(e.workspaceId),
+      workspaceName: wsMap.get(String(e.workspaceId)),
+    }));
 }
 
 module.exports = {

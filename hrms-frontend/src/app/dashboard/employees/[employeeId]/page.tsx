@@ -159,8 +159,14 @@ export default function EmployeeDetailsPage() {
                 <span className="rounded-md bg-surface-muted px-2 py-0.5 text-[11px] font-bold text-primary">
                   {emp.employeeCode}
                 </span>
-                <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-[10px] font-bold uppercase text-emerald-500">
-                  {emp.status.replace("_", " ")}
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold uppercase ${
+                    emp.status === "active"
+                      ? "bg-emerald-500/15 text-emerald-500"
+                      : "bg-slate-500/15 text-slate-400"
+                  }`}
+                >
+                  {emp.status}
                 </span>
               </div>
               <p className="mt-1 text-xs text-muted">
@@ -169,7 +175,7 @@ export default function EmployeeDetailsPage() {
               </p>
             </div>
           </div>
-          {(emp.status === "active" || emp.status === "on_leave") && (
+          {emp.status === "active" && (
             <button
               type="button"
               onClick={() => setShowShiftModal(true)}

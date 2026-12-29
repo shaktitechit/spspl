@@ -209,9 +209,7 @@ export function EmployeeProfileTab({
                 className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs"
               >
                 <option value="active">Active</option>
-                <option value="on_leave">On Leave</option>
-                <option value="resigned">Resigned</option>
-                <option value="terminated">Terminated</option>
+                <option value="deactivated">Deactivated</option>
               </select>
             </div>
             <div className="sm:col-span-2">

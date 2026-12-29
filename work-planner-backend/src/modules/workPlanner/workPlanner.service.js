@@ -783,7 +783,7 @@ async function getDayEndDraft(id, user) {
 }
 
 async function list(query = {}, user) {
-  const { WorkPlan, WorkPlanVisit, WorkPlanWork } = getModels();
+  const { WorkPlan, WorkPlanVisit, WorkPlanWork, WorkPlanExpense } = getModels();
   const filter = { deletedAt: null };
 
   await applySalesUserFilter(filter, user, query);
@@ -838,7 +838,7 @@ async function list(query = {}, user) {
   ]);
 
   const planIds = rows.map((r) => r._id);
-  const [visitCounts, workCounts] = await Promise.all([
+  const [visitCounts, workCounts, expenseCounts] = await Promise.all([
     WorkPlanVisit.aggregate([
       { $match: { work_plan: { $in: planIds }, deletedAt: null } },
       { $group: { _id: '$work_plan', count: { $sum: 1 } } },
@@ -847,9 +847,16 @@ async function list(query = {}, user) {
       { $match: { work_plan: { $in: planIds }, deletedAt: null } },
       { $group: { _id: '$work_plan', count: { $sum: 1 } } },
     ]),
+    WorkPlanExpense
+      ? WorkPlanExpense.aggregate([
+          { $match: { work_plan: { $in: planIds }, deletedAt: null } },
+          { $group: { _id: '$work_plan', count: { $sum: 1 } } },
+        ])
+      : [],
   ]);
   const countMap = new Map(visitCounts.map((c) => [String(c._id), c.count]));
   const workCountMap = new Map(workCounts.map((c) => [String(c._id), c.count]));
+  const expenseCountMap = new Map(expenseCounts.map((c) => [String(c._id), c.count]));
 
   const includeVisits =
     query.include_visits === '1' ||
@@ -861,6 +868,11 @@ async function list(query = {}, user) {
     query.include_works === 1 ||
     query.include_works === true ||
     query.include_works === 'true';
+  const includeExpenses =
+    query.include_expenses === '1' ||
+    query.include_expenses === 1 ||
+    query.include_expenses === true ||
+    query.include_expenses === 'true';
 
   const visitsByPlan = new Map();
   if (includeVisits && planIds.length) {
@@ -893,6 +905,21 @@ async function list(query = {}, user) {
       const key = String(work.work_plan);
       if (!worksByPlan.has(key)) worksByPlan.set(key, []);
       worksByPlan.get(key).push(toPlain(work));
+    }
+  }
+
+  const expensesByPlan = new Map();
+  if (includeExpenses && WorkPlanExpense && planIds.length) {
+    const allExpenses = await WorkPlanExpense.find({
+      work_plan: { $in: planIds },
+      deletedAt: null,
+    })
+      .sort({ expense_date: 1, createdAt: 1 })
+      .lean();
+    for (const expense of allExpenses) {
+      const key = String(expense.work_plan);
+      if (!expensesByPlan.has(key)) expensesByPlan.set(key, []);
+      expensesByPlan.get(key).push(toPlain(expense));
     }
   }
 
@@ -976,8 +1003,10 @@ async function list(query = {}, user) {
         location: 'HQ / Territory',
         visit_count: group.visits.length,
         work_count: group.works.length,
+        expense_count: 0,
         ...(includeVisits ? { visits: group.visits } : {}),
         ...(includeWorks ? { works: group.works } : {}),
+        ...(includeExpenses ? { expenses: [] } : {}),
         createdAt: group.visits[0]?.createdAt || group.works[0]?.createdAt || new Date(),
         updatedAt: group.visits[0]?.updatedAt || group.works[0]?.updatedAt || new Date(),
       });
@@ -989,12 +1018,15 @@ async function list(query = {}, user) {
       const id = String(r._id);
       const visits = includeVisits ? visitsByPlan.get(id) || [] : undefined;
       const works = includeWorks ? worksByPlan.get(id) || [] : undefined;
+      const expenses = includeExpenses ? expensesByPlan.get(id) || [] : undefined;
       return {
         ...toPlain(r),
         visit_count: countMap.get(id) || (visits ? visits.length : 0),
         work_count: workCountMap.get(id) || (works ? works.length : 0),
+        expense_count: expenseCountMap.get(id) || (expenses ? expenses.length : 0),
         ...(includeVisits ? { visits } : {}),
         ...(includeWorks ? { works } : {}),
+        ...(includeExpenses ? { expenses } : {}),
       };
     }),
     ...standaloneRows,

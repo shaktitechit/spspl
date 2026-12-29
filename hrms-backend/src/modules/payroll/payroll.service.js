@@ -28,7 +28,7 @@ async function generatePayrollRun(workspaceId, payload, user) {
   const prefix = `${year}-${String(month).padStart(2, '0')}-`;
 
   const [employees, attendanceRecords] = await Promise.all([
-    Employee.find({ workspaceId, status: { $in: ['active', 'on_leave'] } }).lean(),
+    Employee.find({ workspaceId, status: 'active' }).lean(),
     Attendance.find({ workspaceId, date: { $regex: `^${prefix}` } }).lean(),
   ]);
 

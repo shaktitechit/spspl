@@ -97,9 +97,9 @@ export function ShiftWorkspaceModal({
         ) : (
           <form onSubmit={handleSubmit} className="mt-4 space-y-4">
             <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-[11px] text-amber-200">
-              Shifting marks this employee as <span className="font-semibold">resigned</span> in the
-              current workspace (preserving attendance &amp; payroll history) and activates them in
-              the target workspace.
+              Shifting marks this employee as <span className="font-semibold">deactivated</span> in
+              the current workspace (preserving attendance &amp; payroll history) and activates them
+              in the target workspace.
             </div>
 
             <div>

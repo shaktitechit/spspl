@@ -216,7 +216,7 @@ export type Employee = {
   shiftId?: Shift | string | null;
   joiningDate?: string;
   employmentType: "full_time" | "part_time" | "contract" | "intern";
-  status: "active" | "on_leave" | "resigned" | "terminated";
+  status: "active" | "deactivated";
   salaryStructure: {
     basic: number;
     hra: number;

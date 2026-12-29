@@ -580,9 +580,7 @@ export default function EmployeesPage() {
                     className="rounded-xl border border-border bg-background px-3 py-1.5 text-xs text-foreground"
                   >
                     <option value="active">Active</option>
-                    <option value="on_leave">On Leave</option>
-                    <option value="resigned">Resigned</option>
-                    <option value="terminated">Terminated</option>
+                    <option value="deactivated">Deactivated</option>
                   </select>
                 </div>
 
@@ -628,9 +626,7 @@ export default function EmployeesPage() {
             >
               <option value="all">All Statuses</option>
               <option value="active">Active</option>
-              <option value="on_leave">On Leave</option>
-              <option value="resigned">Resigned</option>
-              <option value="terminated">Terminated</option>
+              <option value="deactivated">Deactivated</option>
             </select>
           </div>
 
@@ -704,15 +700,15 @@ export default function EmployeesPage() {
                               className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
                                 emp.status === "active"
                                   ? "bg-emerald-500/15 text-emerald-500"
-                                  : "bg-amber-500/15 text-amber-500"
+                                  : "bg-slate-500/15 text-slate-400"
                               }`}
                             >
-                              {emp.status.replace("_", " ")}
+                              {emp.status}
                             </span>
                           </td>
                           <td className="px-4 py-3 text-right">
                             <div className="inline-flex items-center gap-1">
-                              {(emp.status === "active" || emp.status === "on_leave") && (
+                              {emp.status === "active" && (
                                 <button
                                   type="button"
                                   onClick={() => setShiftingEmp(emp)}

@@ -56,7 +56,7 @@ export default function AttendanceTemplatesPage() {
   });
   const { data: shiftsRes } = useGetShiftsQuery(workspaceId || "", { skip: !workspaceId });
   const { data: empRes } = useGetEmployeesQuery(
-    { workspaceId: workspaceId || "" },
+    { workspaceId: workspaceId || "", status: "active" },
     { skip: !workspaceId }
   );
 
