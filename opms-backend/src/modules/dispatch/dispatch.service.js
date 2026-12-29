@@ -401,7 +401,7 @@ async function list({ order, dispatch_status } = {}) {
     .populate('finance_approval', 'approval_no')
     .populate('bill_document', 'original_name url mime_type filename key storage_path')
     .populate('dispatch_assignee_user', 'name username email department')
-    .populate('dispatch_items.product', 'product_name sku hsn_code')
+    .populate({ path: 'dispatch_items.product', select: 'product_name sku hsn_code deletedAt', options: { withDeleted: true } })
     .sort({ createdAt: -1 })
     .lean();
   return Promise.all(rows.map(decorateDispatch));
@@ -412,7 +412,7 @@ async function get(id) {
     .populate('finance_approval')
     .populate('bill_document', 'original_name url mime_type filename key storage_path')
     .populate('dispatch_assignee_user', 'name username email department')
-    .populate('dispatch_items.product', 'product_name sku hsn_code')
+    .populate({ path: 'dispatch_items.product', select: 'product_name sku hsn_code deletedAt', options: { withDeleted: true } })
     .lean();
   if (!row) throw new ApiError(404, DISP_NF);
   return decorateDispatch(row);

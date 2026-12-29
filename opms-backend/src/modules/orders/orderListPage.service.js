@@ -1194,9 +1194,9 @@ async function loadPageDocuments(ids) {
   const rows = await getModels()
     .Order.find({ _id: { $in: ids } })
     .select(PAGE_SELECT)
-    .populate('party', 'name code sra sra_from_date legal_name trade_name party_name')
+    .populate({ path: 'party', select: 'name code sra sra_from_date legal_name trade_name party_name', options: { withDeleted: true } })
     .populate('assigned_sales_user', 'name username email phone mobile department')
-    .populate('order_items.product', 'name product_name sku')
+    .populate({ path: 'order_items.product', select: 'name product_name sku deletedAt', options: { withDeleted: true } })
     .lean();
   const byId = new Map(rows.map((row) => [String(row._id), row]));
   return ids.map((id) => byId.get(String(id))).filter(Boolean);

@@ -234,6 +234,7 @@ async function recordApprovalHistory({
     const productMap = new Map();
     if (Product && productIds.size > 0) {
       const prods = await Product.find({ _id: { $in: Array.from(productIds) } })
+        .withDeleted()
         .select('product_name sku')
         .lean();
       for (const p of prods) {

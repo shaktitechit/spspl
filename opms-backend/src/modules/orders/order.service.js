@@ -970,7 +970,7 @@ async function list(query = {}, user) {
   if (isListView) {
     findQuery = findQuery
       .select(LIST_VIEW_SELECT)
-      .populate('party', 'name code sra sra_from_date legal_name trade_name party_name contact_person mobile email gst_no')
+      .populate({ path: 'party', select: 'name code sra sra_from_date legal_name trade_name party_name contact_person mobile email gst_no', options: { withDeleted: true } })
       .populate('assigned_sales_user', 'name username email phone mobile department');
   }
 
@@ -1037,7 +1037,7 @@ async function getById(id, user) {
     .populate('created_by', 'name username email phone mobile department')
     .populate('updated_by', 'name username email phone mobile department')
     .populate('assigned_sales_user', 'name username email phone mobile department')
-    .populate('party', 'name code sra sra_from_date legal_name trade_name party_name contact_person mobile email gst_no billing_address shipping_address')
+    .populate({ path: 'party', select: 'name code sra sra_from_date legal_name trade_name party_name contact_person mobile email gst_no billing_address shipping_address', options: { withDeleted: true } })
     .lean();
   if (!row) throw new ApiError(404, 'Order not found');
   const plain = applyDerivedPriorityToOrder(toPlain(row));

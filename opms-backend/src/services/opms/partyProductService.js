@@ -109,8 +109,8 @@ async function list() {
   const { PartyProductMapping, PartyProductRate } = getModels();
 
   const mappings = await PartyProductMapping.find({ deletedAt: null })
-    .populate('party')
-    .populate('product')
+    .populate({ path: 'party', options: { withDeleted: true } })
+    .populate({ path: 'product', options: { withDeleted: true } })
     .sort({ createdAt: -1 })
     .lean();
 
@@ -132,8 +132,8 @@ async function get(id) {
   const { PartyProductMapping, PartyProductRate } = getModels();
 
   const mapping = await PartyProductMapping.findOne({ _id: id, deletedAt: null })
-    .populate('party')
-    .populate('product')
+    .populate({ path: 'party', options: { withDeleted: true } })
+    .populate({ path: 'product', options: { withDeleted: true } })
     .lean();
 
   if (!mapping) throw new ApiError(404, mappingNf);
@@ -189,13 +189,27 @@ async function createRatesForMapping(mappingId, partyId, productId, rates, user)
 }
 
 async function create(body, user) {
-  const { Party, Product, PartyProductMapping } = getModels();
+  const { Party, Product, PartyProductMapping, Order, OrderApproval } = getModels();
 
-  // Validate existence of party and product
-  const partyExists = await Party.exists({ _id: body.party, deletedAt: null });
+  // Validate existence of party and product (allow soft-deleted masters if already used in an order/approval)
+  let partyExists = await Party.exists({ _id: body.party, deletedAt: null });
+  if (!partyExists) {
+    const deletedPartyDoc = await Party.findOne({ _id: body.party }).withDeleted().select('_id').lean();
+    if (deletedPartyDoc) {
+      partyExists = await Order.findOne({ party: body.party }).withDeleted().select('_id').lean();
+    }
+  }
   if (!partyExists) throw new ApiError(400, 'Party not found or inactive');
 
-  const productExists = await Product.exists({ _id: body.product, deletedAt: null });
+  let productExists = await Product.exists({ _id: body.product, deletedAt: null });
+  if (!productExists) {
+    const deletedProductDoc = await Product.findOne({ _id: body.product }).withDeleted().select('_id').lean();
+    if (deletedProductDoc) {
+      productExists =
+        (await Order.findOne({ 'order_items.product': body.product }).withDeleted().select('_id').lean()) ||
+        (await OrderApproval.findOne({ 'approval_items.product': body.product }).withDeleted().select('_id').lean());
+    }
+  }
   if (!productExists) throw new ApiError(400, 'Product not found or inactive');
 
   /*
@@ -286,8 +300,8 @@ async function create(body, user) {
   );
 
   const populated = await PartyProductMapping.findById(mappingDoc._id)
-    .populate('party')
-    .populate('product')
+    .populate({ path: 'party', options: { withDeleted: true } })
+    .populate({ path: 'product', options: { withDeleted: true } })
     .lean();
 
   const plain = {
@@ -328,8 +342,8 @@ async function update(id, patch, user) {
   await doc.save();
 
   const populated = await PartyProductMapping.findById(id)
-    .populate('party')
-    .populate('product')
+    .populate({ path: 'party', options: { withDeleted: true } })
+    .populate({ path: 'product', options: { withDeleted: true } })
     .lean();
 
   const rates = await PartyProductRate.find({ mapping: id, deletedAt: null })
@@ -414,8 +428,8 @@ async function addRate(mappingId, rateData, user) {
   const { PartyProductMapping, PartyProductRate } = getModels();
 
   const mappingDoc = await PartyProductMapping.findOne({ _id: mappingId, deletedAt: null })
-    .populate('party')
-    .populate('product')
+    .populate({ path: 'party', options: { withDeleted: true } })
+    .populate({ path: 'product', options: { withDeleted: true } })
     .lean();
   if (!mappingDoc) {
     throw new ApiError(404, mappingNf);
@@ -426,8 +440,8 @@ async function addRate(mappingId, rateData, user) {
 
   const payload = {
     mapping: mappingId,
-    party: mappingDoc.party._id || mappingDoc.party,
-    product: mappingDoc.product._id || mappingDoc.product,
+    party: mappingDoc.party?._id || mappingDoc.party,
+    product: mappingDoc.product?._id || mappingDoc.product,
     rate_type: rateData.rate_type,
     rate: Number(rateData.rate),
     min_qty: rateData.min_qty !== undefined ? Number(rateData.min_qty) : 1,
@@ -481,8 +495,8 @@ async function updateRate(rateId, patch, user) {
   await doc.save();
 
   const populated = await PartyProductRate.findById(rateId)
-    .populate('party')
-    .populate('product')
+    .populate({ path: 'party', options: { withDeleted: true } })
+    .populate({ path: 'product', options: { withDeleted: true } })
     .lean();
 
   const plain = toPlain(populated);
@@ -518,8 +532,8 @@ async function approveRate(rateId, user) {
   await doc.save();
 
   const populated = await PartyProductRate.findById(rateId)
-    .populate('party')
-    .populate('product')
+    .populate({ path: 'party', options: { withDeleted: true } })
+    .populate({ path: 'product', options: { withDeleted: true } })
     .lean();
 
   const plain = toPlain(populated);

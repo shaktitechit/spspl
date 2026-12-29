@@ -125,7 +125,7 @@ async function shootAccountApprovalPendingEmail(orderId, emailOptions = {}) {
   const orderDoc = await Order.findOne({ _id: orderId, deletedAt: null }).lean();
   if (!orderDoc || !isAccountPendingOrder(orderDoc)) return;
 
-  const partyDoc = orderDoc.party ? await Party.findById(orderDoc.party).lean() : null;
+  const partyDoc = orderDoc.party ? await Party.findById(orderDoc.party).withDeleted().lean() : null;
   const customerName = partyDoc?.party_name || orderDoc.customer_name || 'N/A';
   const orderNo = orderDoc.order_no || String(orderId);
   const orderDate = formatEmailDate(orderDoc.order_date);
@@ -149,7 +149,7 @@ async function shootAccountApprovalPendingEmail(orderId, emailOptions = {}) {
     _id: { $in: otherIds },
     deletedAt: null,
   })
-    .populate('party')
+    .populate({ path: 'party', options: { withDeleted: true } })
     .sort({ order_date: -1 })
     .limit(5)
     .lean();
@@ -644,7 +644,7 @@ async function list(query = {}) {
   if (assigned_finance_user) q.assigned_finance_user = assigned_finance_user;
   if (assigned_account_user) q.assigned_account_user = assigned_account_user;
   const rows = await getModels().OrderApproval.find(q)
-    .populate('approval_items.product', 'product_name sku')
+    .populate({ path: 'approval_items.product', select: 'product_name sku deletedAt', options: { withDeleted: true } })
     .populate('assigned_finance_user', 'name username email')
     .populate('approved_by', 'name username email')
     .populate('admin_approved_by', 'name username email')
@@ -667,7 +667,7 @@ async function list(query = {}) {
 
 async function get(id) {
   const row = await getModels().OrderApproval.findOne({ _id: id, deletedAt: null })
-    .populate('approval_items.product', 'product_name sku')
+    .populate({ path: 'approval_items.product', select: 'product_name sku deletedAt', options: { withDeleted: true } })
     .populate('assigned_finance_user', 'name username email')
     .populate('approved_by', 'name username email')
     .populate('admin_approved_by', 'name username email')
@@ -863,7 +863,7 @@ async function createAdminApproval(body, user) {
   if (body.approve_finance_only === true) {
     await decideFinance(doc._id, 'approved', { ...body, replace_snapshot: true }, user);
     const finalPop = await OrderApproval.findById(doc._id)
-      .populate('approval_items.product', 'product_name sku')
+      .populate({ path: 'approval_items.product', select: 'product_name sku deletedAt', options: { withDeleted: true } })
       .lean();
     return toPlain(addDerivedStatus(finalPop));
   }
@@ -871,7 +871,7 @@ async function createAdminApproval(body, user) {
   if (body.approve_account_only === true) {
     await decideAccount(doc._id, 'approved', { ...body, replace_snapshot: true }, user, { bypassSequence: true });
     const finalPop = await OrderApproval.findById(doc._id)
-      .populate('approval_items.product', 'product_name sku')
+      .populate({ path: 'approval_items.product', select: 'product_name sku deletedAt', options: { withDeleted: true } })
       .lean();
     return toPlain(addDerivedStatus(finalPop));
   }
@@ -879,13 +879,13 @@ async function createAdminApproval(body, user) {
   if (body.approve_immediately === true) {
     await approve(doc._id, { ...body, replace_snapshot: true }, user);
     const finalPop = await OrderApproval.findById(doc._id)
-      .populate('approval_items.product', 'product_name sku')
+      .populate({ path: 'approval_items.product', select: 'product_name sku deletedAt', options: { withDeleted: true } })
       .lean();
     return toPlain(addDerivedStatus(finalPop));
   }
 
   const populated = await OrderApproval.findById(doc._id)
-    .populate('approval_items.product', 'product_name sku')
+    .populate({ path: 'approval_items.product', select: 'product_name sku deletedAt', options: { withDeleted: true } })
     .lean();
   return toPlain(addDerivedStatus(populated));
 }
@@ -1617,6 +1617,7 @@ async function appendNewFinanceAmendmentItems(order, approvalDoc, newItems, rate
 
     if (!line) {
       const product = await Product.findById(productId)
+        .withDeleted()
         .select('product_name sku gst_percent brand manufacturer unit hsn_code base_price')
         .lean();
       order.order_items.push({
@@ -1869,7 +1870,7 @@ async function decideAdmin(id, decision, body, user) {
   });
 
   const populated = await OrderApproval.findById(doc._id)
-    .populate('approval_items.product', 'product_name sku')
+    .populate({ path: 'approval_items.product', select: 'product_name sku deletedAt', options: { withDeleted: true } })
     .lean();
   const { scheduleProcessStageRefresh } = require('../orders/processStage.jobs');
   await scheduleProcessStageRefresh(doc.order, 'decide_admin');
@@ -2079,7 +2080,7 @@ async function decideFinance(id, decision, body, user) {
   });
 
   const populated = await OrderApproval.findById(doc._id)
-    .populate('approval_items.product', 'product_name sku')
+    .populate({ path: 'approval_items.product', select: 'product_name sku deletedAt', options: { withDeleted: true } })
     .lean();
   const { scheduleProcessStageRefresh } = require('../orders/processStage.jobs');
   await scheduleProcessStageRefresh(doc.order, 'decide_finance');
@@ -2312,7 +2313,7 @@ async function decideAccount(id, decision, body, user, options = {}) {
   });
 
   const populated = await OrderApproval.findById(doc._id)
-    .populate('approval_items.product', 'product_name sku')
+    .populate({ path: 'approval_items.product', select: 'product_name sku deletedAt', options: { withDeleted: true } })
     .lean();
   const { scheduleProcessStageRefresh } = require('../orders/processStage.jobs');
   await scheduleProcessStageRefresh(doc.order, 'decide_account');
@@ -2398,7 +2399,7 @@ async function sendToFinance(id, body, user) {
   });
 
   const populated = await OrderApproval.findById(doc._id)
-    .populate('approval_items.product', 'product_name sku')
+    .populate({ path: 'approval_items.product', select: 'product_name sku deletedAt', options: { withDeleted: true } })
     .populate('assigned_finance_user', 'name username email')
     .populate('approved_by', 'name username email')
     .populate('sent_to_finance_by', 'name username email')
@@ -2464,7 +2465,7 @@ async function sendToAccount(id, body, user) {
   });
 
   const populated = await OrderApproval.findById(doc._id)
-    .populate('approval_items.product', 'product_name sku')
+    .populate({ path: 'approval_items.product', select: 'product_name sku deletedAt', options: { withDeleted: true } })
     .populate('assigned_account_user', 'name username email')
     .populate('finance_approved_by', 'name username email')
     .populate('sent_to_account_by', 'name username email')
@@ -3512,6 +3513,7 @@ async function amend(id, body, user) {
     if (!productId || approvedQty <= 0) continue;
 
     const product = await Product.findById(productId)
+      .withDeleted()
       .select('product_name sku gst_percent brand manufacturer unit hsn_code base_price')
       .lean();
 
@@ -4140,6 +4142,7 @@ async function superSheetUpdate(id, body, user) {
       }
 
       const productDoc = await Product.findById(item.product)
+        .withDeleted()
         .select('product_name sku gst_percent brand manufacturer unit hsn_code base_price')
         .lean();
       const lineFields = {

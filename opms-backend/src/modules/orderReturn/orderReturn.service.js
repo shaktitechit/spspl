@@ -50,10 +50,10 @@ async function list({ order, dispatch, transport, delivery, return_status } = {}
   if (return_status) q.return_status = return_status;
 
   const rows = await getModels().OrderReturn.find(q)
-    .populate('order')
-    .populate('dispatch')
-    .populate('transport')
-    .populate('delivery')
+    .populate({ path: 'order', options: { withDeleted: true } })
+    .populate({ path: 'dispatch', options: { withDeleted: true } })
+    .populate({ path: 'transport', options: { withDeleted: true } })
+    .populate({ path: 'delivery', options: { withDeleted: true } })
     .sort({ createdAt: -1 })
     .lean();
   return rows.map(toPlain);
@@ -61,10 +61,10 @@ async function list({ order, dispatch, transport, delivery, return_status } = {}
 
 async function get(id) {
   const row = await getModels().OrderReturn.findById(id)
-    .populate('order')
-    .populate('dispatch')
-    .populate('transport')
-    .populate('delivery')
+    .populate({ path: 'order', options: { withDeleted: true } })
+    .populate({ path: 'dispatch', options: { withDeleted: true } })
+    .populate({ path: 'transport', options: { withDeleted: true } })
+    .populate({ path: 'delivery', options: { withDeleted: true } })
     .lean();
   if (!row) throw new ApiError(404, RET_NF);
   return toPlain(row);

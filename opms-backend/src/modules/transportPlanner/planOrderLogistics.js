@@ -285,9 +285,9 @@ async function loadProductMapForLines(qtyLines) {
   if (or.length === 0) return new Map();
 
   const products = await Product.find({
-    deletedAt: null,
     $or: or,
   })
+    .withDeleted()
     .select('product_name sku unit_weight_kg units_per_box')
     .lean();
 

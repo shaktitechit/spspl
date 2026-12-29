@@ -127,17 +127,19 @@ export function ExpenseFormModal({
   const effectiveExpenseRules: Array<any> = Array.isArray((userSettingsData as any)?.effectiveExpenseRules)
     ? (userSettingsData as any).effectiveExpenseRules
     : [];
-  const expenseTemplateName: string = String((userSettingsData as any)?.expenseTemplate?.name || "");
+  const expenseTemplate = (userSettingsData as any)?.expenseTemplate || null;
+  const hasExpenseTemplate = Boolean(expenseTemplate);
+  const expenseTemplateName: string = String(expenseTemplate?.name || "");
   const { data: portalSettingsData } = useGetPortalSettingsQuery(undefined);
   const portalPolicy =
     (userSettingsData as any)?.effectivePolicies ||
     portalSettingsData ||
     getPortalAdminSettings();
-  const receiptThreshold = Number(portalPolicy?.receiptRequiredThresholdAmount ?? 200);
-  const bikeRatePerKm = Number(portalPolicy?.fuelRateTwoWheelerPerKm ?? 3.5);
-  const fourWheelerRatePerKm = Number(portalPolicy?.fuelRateFourWheelerPerKm ?? 6.0);
-  const dailyOutstationLimit = Number(portalPolicy?.dailyOutstationAllowanceLimit ?? 600);
-  const twoLevelApprovalRequired = Boolean(portalPolicy?.twoLevelApprovalRequired);
+  const receiptThreshold = hasExpenseTemplate ? Number(portalPolicy?.receiptRequiredThresholdAmount ?? 0) : 0;
+  const bikeRatePerKm = hasExpenseTemplate ? Number(portalPolicy?.fuelRateTwoWheelerPerKm ?? 0) : 0;
+  const fourWheelerRatePerKm = hasExpenseTemplate ? Number(portalPolicy?.fuelRateFourWheelerPerKm ?? 0) : 0;
+  const dailyOutstationLimit = hasExpenseTemplate ? Number(portalPolicy?.dailyOutstationAllowanceLimit ?? 0) : 0;
+  const twoLevelApprovalRequired = hasExpenseTemplate ? Boolean(portalPolicy?.twoLevelApprovalRequired) : false;
   const submissionWindowDays = Math.max(
     1,
     Number(windowDays ?? portalPolicy?.expenseSubmissionWindowDays ?? 3)
@@ -337,7 +339,8 @@ export function ExpenseFormModal({
   const exceedsDailyLimit = !effectiveReviewScope && dailyOutstationLimit > 0 && numAmt > dailyOutstationLimit;
   const isDocumentRequired =
     !effectiveReviewScope &&
-    (numAmt > receiptThreshold || Boolean(matchedExpenseRule?.receipt_required));
+    ((hasExpenseTemplate && receiptThreshold > 0 && numAmt > receiptThreshold) ||
+      Boolean(matchedExpenseRule?.receipt_required));
   const totalAttachmentsCount = selectedFiles.length + existingAttachments.length;
   const minExpenseDate = defaultDate ? ymd(defaultDate) : undefined;
   const maxExpenseDate = defaultDate
@@ -997,29 +1000,31 @@ export function ExpenseFormModal({
           </div>
 
           {/* Active Per-User Expense & Allowance Limits Summary */}
-          <div className="rounded-lg border border-border bg-surface-muted/50 px-3 py-2 text-[11px] text-muted space-y-1.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span>
-                Outstation Limit: <strong className="text-foreground">₹{dailyOutstationLimit}</strong> •
-                2W: <strong className="text-foreground">₹{bikeRatePerKm}/km</strong> •
-                4W: <strong className="text-foreground">₹{fourWheelerRatePerKm}/km</strong> •
-                Receipt &gt; <strong className="text-foreground">₹{receiptThreshold}</strong>
-              </span>
-              {twoLevelApprovalRequired && (
-                <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary">
-                  2-Level Approval
+          {hasExpenseTemplate ? (
+            <div className="rounded-lg border border-border bg-surface-muted/50 px-3 py-2 text-[11px] text-muted space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Outstation Limit: <strong className="text-foreground">₹{dailyOutstationLimit}</strong> •
+                  2W: <strong className="text-foreground">₹{bikeRatePerKm}/km</strong> •
+                  4W: <strong className="text-foreground">₹{fourWheelerRatePerKm}/km</strong> •
+                  Receipt &gt; <strong className="text-foreground">₹{receiptThreshold}</strong>
                 </span>
+                {twoLevelApprovalRequired && (
+                  <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[10px] font-bold text-primary">
+                    2-Level Approval
+                  </span>
+                )}
+              </div>
+              {dailyOutstationLimit > 0 && numAmt > dailyOutstationLimit && (
+                <div className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-semibold">
+                  <AlertCircle className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    Amount (₹{numAmt}) exceeds your Daily Outstation Allowance Limit of ₹{dailyOutstationLimit}.
+                  </span>
+                </div>
               )}
             </div>
-            {dailyOutstationLimit > 0 && numAmt > dailyOutstationLimit && (
-              <div className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-semibold">
-                <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                <span>
-                  Amount (₹{numAmt}) exceeds your Daily Outstation Allowance Limit of ₹{dailyOutstationLimit}.
-                </span>
-              </div>
-            )}
-          </div>
+          ) : null}
 
           {visits && visits.length > 0 ? (
             <div>

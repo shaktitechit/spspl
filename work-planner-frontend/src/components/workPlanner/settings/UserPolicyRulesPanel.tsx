@@ -306,16 +306,6 @@ export function UserPolicyRulesPanel({
 
           <div className="space-y-2 text-xs">
             <label className="flex items-center justify-between rounded-xl border border-border/60 bg-surface-muted/50 px-3 py-2 cursor-pointer">
-              <span className="font-semibold text-foreground">Attendance Geolocation</span>
-              <input
-                type="checkbox"
-                disabled={readOnly}
-                checked={Boolean(val("attendanceGeolocationRequired", false))}
-                onChange={(e) => setField("attendanceGeolocationRequired", e.target.checked)}
-                className="h-4 w-4 accent-primary"
-              />
-            </label>
-            <label className="flex items-center justify-between rounded-xl border border-border/60 bg-surface-muted/50 px-3 py-2 cursor-pointer">
               <span className="font-semibold text-foreground">Field Visits Check-In Geolocation</span>
               <input
                 type="checkbox"
@@ -348,16 +338,6 @@ export function UserPolicyRulesPanel({
           </div>
 
           <div className="space-y-2 text-xs">
-            <label className="flex items-center justify-between rounded-xl border border-border/60 bg-surface-muted/50 px-3 py-2 cursor-pointer">
-              <span className="font-semibold text-foreground">Attendance Selfie</span>
-              <input
-                type="checkbox"
-                disabled={readOnly}
-                checked={Boolean(val("attendanceSelfieRequired", false))}
-                onChange={(e) => setField("attendanceSelfieRequired", e.target.checked)}
-                className="h-4 w-4 accent-primary"
-              />
-            </label>
             <label className="flex items-center justify-between rounded-xl border border-border/60 bg-surface-muted/50 px-3 py-2 cursor-pointer">
               <span className="font-semibold text-foreground">Field Visits Check-In Selfie</span>
               <input

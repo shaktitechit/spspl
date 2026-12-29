@@ -124,7 +124,7 @@ async function loadPlanOrders(planId) {
         { path: 'assigned_sales_user', select: 'name email' },
       ],
     })
-    .populate('party', 'party_name mobile billing_address shipping_address')
+    .populate({ path: 'party', select: 'party_name mobile billing_address shipping_address', options: { withDeleted: true } })
     .populate({
       path: 'dispatch',
       select:
@@ -168,7 +168,7 @@ async function loadPlanOrders(planId) {
           order: { $in: orderIds },
           dispatch_status: { $ne: 'cancelled' },
         })
-          .populate({ path: 'dispatch_items.product', select: 'product_name sku hsn_code' })
+          .populate({ path: 'dispatch_items.product', select: 'product_name sku hsn_code deletedAt', options: { withDeleted: true } })
           .lean(),
   ]);
 
@@ -1265,7 +1265,7 @@ async function listEligibleOrders(query = {}, user) {
   }
 
   const allOrders = await Order.find(filter)
-    .populate('party', 'party_name mobile billing_address shipping_address')
+    .populate({ path: 'party', select: 'party_name mobile billing_address shipping_address', options: { withDeleted: true } })
     .populate('assigned_sales_user', 'name email')
     .sort({ priority: -1, order_date: -1 })
     .lean();

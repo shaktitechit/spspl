@@ -570,7 +570,7 @@ export function ApprovalModal({
           const orderLine = orderItems.find((x: any) => String(x._id ?? x.id) === orderItemId) || {};
 
           const product = it.product as Record<string, unknown> | string | undefined;
-          const productId = idFromRef(product);
+          const productId = idFromRef(product) || idFromRef(orderLine.product);
           const productName =
             typeof product === "object" && product
               ? String(product.product_name ?? "—")

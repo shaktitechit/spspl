@@ -122,7 +122,7 @@ async function checkPartyLineRates(body) {
   const partyId = body?.party;
   if (!partyId) throw new ApiError(400, 'party is required');
 
-  const party = await Party.findById(partyId).lean();
+  const party = await Party.findById(partyId).withDeleted().lean();
   if (!party) throw new ApiError(404, 'Party not found');
 
   const items = Array.isArray(body.items) ? body.items : [];
@@ -159,7 +159,9 @@ async function checkPartyLineRates(body) {
 async function checkOrderRates(orderId) {
   const { Order } = getModels();
 
-  const order = await Order.findById(orderId).populate('party').lean();
+  const order = await Order.findById(orderId)
+    .populate({ path: 'party', options: { withDeleted: true } })
+    .lean();
   if (!order) throw new ApiError(404, 'Order not found');
 
   const partyId = order.party?._id || order.party;

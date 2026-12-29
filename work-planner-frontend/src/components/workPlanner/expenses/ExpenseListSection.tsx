@@ -112,11 +112,11 @@ export function ExpenseListSection({
     ? (userSettingsData as any).effectiveExpenseRules
     : [];
   const expenseWindowDays = Math.max(1, Number(effectivePolicy?.expenseSubmissionWindowDays ?? 3));
-  const bikeRate = Number(effectivePolicy?.fuelRateTwoWheelerPerKm ?? 3.5);
-  const fourWheelerRate = Number(effectivePolicy?.fuelRateFourWheelerPerKm ?? 6.0);
-  const dailyOutstationLimit = Number(effectivePolicy?.dailyOutstationAllowanceLimit ?? 600);
-  const receiptThreshold = Number(effectivePolicy?.receiptRequiredThresholdAmount ?? 200);
-  const twoLevelApproval = Boolean(effectivePolicy?.twoLevelApprovalRequired);
+  const bikeRate = expenseTemplate ? Number(effectivePolicy?.fuelRateTwoWheelerPerKm ?? 0) : 0;
+  const fourWheelerRate = expenseTemplate ? Number(effectivePolicy?.fuelRateFourWheelerPerKm ?? 0) : 0;
+  const dailyOutstationLimit = expenseTemplate ? Number(effectivePolicy?.dailyOutstationAllowanceLimit ?? 0) : 0;
+  const receiptThreshold = expenseTemplate ? Number(effectivePolicy?.receiptRequiredThresholdAmount ?? 0) : 0;
+  const twoLevelApproval = expenseTemplate ? Boolean(effectivePolicy?.twoLevelApprovalRequired) : false;
 
   function matchExpenseRule(exp: WorkPlanExpenseRecord) {
     if (!effectiveExpenseRules.length) return null;
@@ -275,37 +275,39 @@ export function ExpenseListSection({
         </div>
       </div>
 
-      <div className="rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-[11px] flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
-          <span className="font-bold text-primary">
-            Expense Template: {expenseTemplate?.name || "Portal Default Policy"}
-          </span>
-          <span className="text-muted">•</span>
-          <span className="font-semibold text-foreground">
-            Claimed: ₹{formatMoney(plan.expense_total)}
-            {dailyOutstationLimit > 0 ? ` / ₹${dailyOutstationLimit} Daily Limit` : ""}
-          </span>
-          {dailyOutstationLimit > 0 && Number(plan.expense_total || 0) > dailyOutstationLimit && (
-            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400">
-              Exceeds Daily Limit
+      {expenseTemplate ? (
+        <div className="rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-[11px] flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+            <span className="font-bold text-primary">
+              Expense Template: {expenseTemplate.name}
             </span>
-          )}
-        </div>
-        <div className="flex flex-wrap items-center gap-2 text-muted">
-          <span>2W: ₹{bikeRate}/km</span>
-          <span>•</span>
-          <span>4W: ₹{fourWheelerRate}/km</span>
-          <span>•</span>
-          <span>Receipt &gt; ₹{receiptThreshold}</span>
-          <span>•</span>
-          <span>Window: {expenseWindowDays}d</span>
-          {twoLevelApproval && (
-            <span className="rounded bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-bold text-sky-600 dark:text-sky-400">
-              2-Level Approval
+            <span className="text-muted">•</span>
+            <span className="font-semibold text-foreground">
+              Claimed: ₹{formatMoney(plan.expense_total)}
+              {dailyOutstationLimit > 0 ? ` / ₹${dailyOutstationLimit} Daily Limit` : ""}
             </span>
-          )}
+            {dailyOutstationLimit > 0 && Number(plan.expense_total || 0) > dailyOutstationLimit && (
+              <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                Exceeds Daily Limit
+              </span>
+            )}
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-muted">
+            <span>2W: ₹{bikeRate}/km</span>
+            <span>•</span>
+            <span>4W: ₹{fourWheelerRate}/km</span>
+            <span>•</span>
+            <span>Receipt &gt; ₹{receiptThreshold}</span>
+            <span>•</span>
+            <span>Window: {expenseWindowDays}d</span>
+            {twoLevelApproval && (
+              <span className="rounded bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-bold text-sky-600 dark:text-sky-400">
+                2-Level Approval
+              </span>
+            )}
+          </div>
         </div>
-      </div>
+      ) : null}
 
       {expenses.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border p-8 text-center">

@@ -43,7 +43,7 @@ async function list({ order, dispatch, transport, delivery_status } = {}) {
     .populate('order')
     .populate('dispatch')
     .populate('transport')
-    .populate('delivery_items.product')
+    .populate({ path: 'delivery_items.product', options: { withDeleted: true } })
     .sort({ createdAt: -1 })
     .lean();
   return rows.map(toPlain);
@@ -54,7 +54,7 @@ async function get(id) {
     .populate('order')
     .populate('dispatch')
     .populate('transport')
-    .populate('delivery_items.product')
+    .populate({ path: 'delivery_items.product', options: { withDeleted: true } })
     .lean();
   if (!row) throw new ApiError(404, DEL_NF);
   return toPlain(row);

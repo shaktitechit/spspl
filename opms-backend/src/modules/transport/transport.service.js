@@ -102,20 +102,21 @@ async function list({
   }
   const rows = await getModels()
     .TransportShipment.find(q)
-    .populate('transport_agent', 'agent_code agent_name agent_type mobile status')
+    .populate({ path: 'transport_agent', select: 'agent_code agent_name agent_type mobile status', options: { withDeleted: true } })
     .populate({
       path: 'order',
       select: 'order_no party customer grand_total',
       populate: [
-        { path: 'party', select: 'party_name billing_address shipping_address' },
-        { path: 'customer', select: 'party_name billing_address shipping_address' },
+        { path: 'party', select: 'party_name billing_address shipping_address', options: { withDeleted: true } },
+        { path: 'customer', select: 'party_name billing_address shipping_address', options: { withDeleted: true } },
       ],
     })
     .populate({
       path: 'dispatch',
       populate: {
         path: 'dispatch_items.product',
-        select: 'product_name sku hsn_code',
+        select: 'product_name sku hsn_code deletedAt',
+        options: { withDeleted: true },
       },
     })
     .sort({ createdAt: -1 })
@@ -175,7 +176,7 @@ async function list({
 async function get(id) {
   const { TransportShipment, OrderDelivery } = getModels();
   const row = await TransportShipment.findById(id)
-    .populate('transport_agent', 'agent_code agent_name agent_type mobile status')
+    .populate({ path: 'transport_agent', select: 'agent_code agent_name agent_type mobile status', options: { withDeleted: true } })
     .lean();
   if (!row) throw new ApiError(404, TR_NF);
   const plain = toPlain(row);
@@ -558,7 +559,7 @@ async function create(body, user) {
 
   let lrRequired = false;
   if (body.transport_agent) {
-    const agent = await TransportAgent.findById(body.transport_agent).select('lr_number_required').lean();
+    const agent = await TransportAgent.findById(body.transport_agent).withDeleted().select('lr_number_required').lean();
     lrRequired = agent?.lr_number_required === true;
   }
 
@@ -659,7 +660,7 @@ async function patch(id, patchBody, user) {
     const agentId = patch.transport_agent || doc.transport_agent;
     if (agentId) {
       const { TransportAgent } = getModels();
-      const agent = await TransportAgent.findById(agentId).select('lr_number_required').lean();
+      const agent = await TransportAgent.findById(agentId).withDeleted().select('lr_number_required').lean();
       lrRequired = agent?.lr_number_required === true;
     }
     if (lrRequired && !lr) {

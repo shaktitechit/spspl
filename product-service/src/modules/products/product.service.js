@@ -382,7 +382,11 @@ async function list(query = {}) {
   const limit = Math.max(Number(query.limit) || 10, 1);
   const skip = (page - 1) * limit;
 
-  const mongoFilter = { deletedAt: null };
+  const includeDeletedForLookup =
+    query.include_deleted === 'true' &&
+    Boolean((query.ids && String(query.ids).trim()) || (query.skus && String(query.skus).trim()));
+
+  const mongoFilter = includeDeletedForLookup ? {} : { deletedAt: null };
 
   if (query.ids && String(query.ids).trim()) {
     const idList = String(query.ids)
@@ -570,7 +574,10 @@ async function list(query = {}) {
     };
   }
 
-  const rows = await findProductsLean(mongoFilter, { sort: { createdAt: -1 } });
+  const rows = await findProductsLean(mongoFilter, {
+    sort: { createdAt: -1 },
+    withDeleted: includeDeletedForLookup,
+  });
   return rows.map(toPlain);
 }
 

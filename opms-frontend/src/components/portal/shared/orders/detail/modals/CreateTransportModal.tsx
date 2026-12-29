@@ -217,8 +217,8 @@ export function CreateTransportModal({
       ),
     ];
     if (!ids.length && !skus.length) return undefined;
-    if (ids.length) return { ids: ids.join(",") };
-    return { skus: skus.join(",") };
+    if (ids.length) return { ids: ids.join(","), include_deleted: "true" };
+    return { skus: skus.join(","), include_deleted: "true" };
   }, [dispatchLogisticsLines]);
 
   const dispatchProductsQ = useListProductsQuery(dispatchProductListParams, {

@@ -224,8 +224,9 @@ async function attachProductRefs(rows) {
   return rows;
 }
 
-async function findProductsLean(filter, { sort, skip, limit } = {}) {
+async function findProductsLean(filter, { sort, skip, limit, withDeleted } = {}) {
   let q = getModels().Product.find(filter);
+  if (withDeleted) q = q.withDeleted();
   if (sort) q = q.sort(sort);
   if (skip != null) q = q.skip(skip);
   if (limit != null) q = q.limit(limit);
