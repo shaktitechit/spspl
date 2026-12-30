@@ -91,7 +91,7 @@ export default function Layout({ range, setRange }) {
   };
 
   return (
-    <div className="min-h-screen flex bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
+    <div className="h-screen overflow-hidden flex bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100">
       {/* Mobile Backdrop */}
       {mobileOpen && (
         <div className="fixed inset-0 z-30 bg-black/60 lg:hidden" onClick={() => setMobileOpen(false)} />
@@ -99,7 +99,7 @@ export default function Layout({ range, setRange }) {
 
       {/* Sidebar */}
       <aside
-        className={`fixed lg:static inset-y-0 left-0 z-40 flex flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 transition-all duration-200 ${
+        className={`fixed lg:static inset-y-0 left-0 z-40 h-full shrink-0 flex flex-col border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 transition-all duration-200 ${
           collapsed ? 'w-16' : 'w-60'
         } ${mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}
       >
@@ -155,9 +155,9 @@ export default function Layout({ range, setRange }) {
       </aside>
 
       {/* Main Content Column */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0 overflow-hidden">
         {/* Top Header */}
-        <header className="h-14 sticky top-0 z-20 flex items-center justify-between gap-3 px-4 border-b border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 backdrop-blur">
+        <header className="h-14 shrink-0 z-20 flex items-center justify-between gap-3 px-4 border-b border-slate-200 dark:border-slate-800 bg-white/90 dark:bg-slate-900/90 backdrop-blur">
           <div className="flex items-center gap-3 min-w-0">
             <button
               onClick={() => setMobileOpen(true)}
@@ -252,12 +252,12 @@ export default function Layout({ range, setRange }) {
         </header>
 
         {/* Page Body */}
-        <main className="flex-1 p-4 sm:p-6 overflow-x-hidden">
+        <main className="flex-1 min-h-0 p-4 sm:p-6 overflow-y-auto overflow-x-hidden">
           <Outlet context={{ range, liveTick }} />
         </main>
 
         {/* Footer */}
-        <footer className="px-4 sm:px-6 py-3 border-t border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 flex flex-wrap items-center justify-between gap-2">
+        <footer className="shrink-0 px-4 sm:px-6 py-3 border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-[11px] text-slate-500 flex flex-wrap items-center justify-between gap-2">
           <span>spit-ops-dashboard v2.0.0 · Netdata · Docker · CrowdSec · GoAccess · Uptime Kuma</span>
           <span>
             {liveTick?.ts ? `Last stream tick: ${new Date(liveTick.ts).toLocaleTimeString()}` : 'Stream initializing...'}

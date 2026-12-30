@@ -1,4 +1,7 @@
 import express from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { config } from '../config.js';
 import { db, hashPassword, verifyPassword, logAudit } from '../db.js';
 import {
   clearSessionCookie,
@@ -17,6 +20,7 @@ import { collectDatabases } from '../collectors/databases.js';
 import { collectBackupsAndForecast } from '../collectors/backups.js';
 import { callHostAgent } from '../collectors/hostAgent.js';
 import { collectFirewallStatus } from '../collectors/firewall.js';
+import { createLogTailer } from '../services/logTailer.js';
 
 export const apiRouter = express.Router();
 
@@ -78,6 +82,10 @@ apiRouter.get('/overview', async (req, res) => {
     callHostAgent('/host/metrics'),
   ]);
   const openIncidents = db.prepare("SELECT COUNT(*) AS c FROM incidents WHERE status != 'resolved'").get().c;
+  const since24h = Math.floor(Date.now() / 1000) - 24 * 3600;
+  const rollups = db
+    .prepare('SELECT ts, cpu_pct, ram_pct, rx_mbps, tx_mbps, p95_ms, err_5xx, active_bans FROM metric_rollups WHERE ts >= ? ORDER BY ts ASC')
+    .all(since24h);
 
   // Compute aggregated infrastructure health score (0-100)
   let healthScore = 100;
@@ -100,6 +108,7 @@ apiRouter.get('/overview', async (req, res) => {
     traffic,
     security,
     latency,
+    rollups,
   });
 });
 
@@ -132,6 +141,107 @@ apiRouter.get('/traffic', async (_req, res) => {
     topSourceIps: nginx.topSourceIps || [],
     topEndpoints: nginx.topEndpoints || [],
     statusCounts: nginx.statusCounts || {},
+  });
+});
+
+apiRouter.get('/stream/traffic', (req, res) => {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache',
+    Connection: 'keep-alive',
+  });
+  res.write(': connected\n\n');
+
+  let tickReqs = 0;
+  let tickErrs = 0;
+  let tickBytes = 0;
+
+  const stopTail = createLogTailer(config.nginxMetricsLogPath, {
+    initialMaxLines: 30,
+    intervalMs: 1000,
+    onLines: (lines, isInitial) => {
+      const events = [];
+      for (const line of lines) {
+        try {
+          const e = JSON.parse(line);
+          const s = Number(e.status || 0);
+          const b = Number(e.bytes_sent || 0);
+          if (!isInitial) {
+            tickReqs++;
+            if (s >= 400) tickErrs++;
+            tickBytes += b;
+          }
+          events.push({
+            ts: e.ts,
+            ip: e.remote_addr || '',
+            host: e.host || '',
+            method: e.method || 'GET',
+            uri: e.uri || '/',
+            status: s,
+            bytes: b,
+            ms: Number((Number(e.request_time || 0) * 1000).toFixed(1)),
+          });
+        } catch {
+          // ignore malformed line
+        }
+      }
+      if (events.length > 0) {
+        res.write(`event: entries\ndata: ${JSON.stringify({ isInitial, events })}\n\n`);
+      }
+    },
+    onError: (err) => {
+      res.write(`event: stream_error\ndata: ${JSON.stringify({ error: err.message })}\n\n`);
+    },
+  });
+
+  const statsTimer = setInterval(() => {
+    res.write(`event: stats\ndata: ${JSON.stringify({ rps: tickReqs, eps: tickErrs, bps: tickBytes })}\n\n`);
+    tickReqs = 0;
+    tickErrs = 0;
+    tickBytes = 0;
+  }, 1000);
+
+  req.on('close', () => {
+    clearInterval(statsTimer);
+    stopTail();
+  });
+});
+
+function parseNginxErrorLine(line) {
+  const m = line.match(/^(\d{4}\/\d{2}\/\d{2}\s+\d{2}:\d{2}:\d{2})\s+\[(\w+)\]\s+(\d+#\d+):\s+(.*)$/);
+  if (!m) return { ts: '', level: 'info', pid: '', message: line, raw: line };
+  return { ts: m[1], level: m[2].toLowerCase(), pid: m[3], message: m[4], raw: line };
+}
+
+apiRouter.get('/stream/errors', (req, res) => {
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache',
+    Connection: 'keep-alive',
+  });
+  res.write(': connected\n\n');
+
+  const stopTail = createLogTailer(config.nginxErrorLogPath, {
+    initialMaxLines: 40,
+    intervalMs: 1000,
+    onLines: (lines, isInitial) => {
+      const entries = lines.map(parseNginxErrorLine);
+      if (entries.length > 0) {
+        res.write(`event: entries\ndata: ${JSON.stringify({ isInitial, entries })}\n\n`);
+      }
+    },
+    onError: (err) => {
+      res.write(`event: stream_error\ndata: ${JSON.stringify({ error: err.message })}\n\n`);
+    },
+  });
+
+  const pingTimer = setInterval(() => {
+    res.write(': ping\n\n');
+  }, 15000);
+
+  req.on('close', () => {
+    clearInterval(pingTimer);
+    stopTail();
   });
 });
 
@@ -172,6 +282,26 @@ apiRouter.get('/security', async (_req, res) => {
 apiRouter.get('/databases', async (_req, res) => {
   const [dbs, bf] = await Promise.all([collectDatabases(), collectBackupsAndForecast()]);
   res.json({ ...dbs, ...bf });
+});
+
+apiRouter.get('/databases/backups/download', requireRole('admin'), (req, res) => {
+  const rel = String(req.query.file || '').trim();
+  if (!rel) return res.status(400).json({ error: 'Missing file parameter' });
+
+  try {
+    const baseDir = fs.realpathSync(path.resolve(config.backupDir));
+    const target = fs.realpathSync(path.resolve(baseDir, rel));
+    if (!target.startsWith(baseDir + path.sep)) {
+      return res.status(400).json({ error: 'Invalid backup path' });
+    }
+    if (!fs.statSync(target).isFile()) {
+      return res.status(404).json({ error: 'Backup file not found' });
+    }
+    logAudit(req.user.username, 'BACKUP_DOWNLOAD', rel, null, req.ip);
+    return res.download(target, path.basename(target));
+  } catch (err) {
+    return res.status(404).json({ error: 'Backup file not found' });
+  }
 });
 
 apiRouter.post('/security/decisions', requireRole('admin'), async (req, res) => {

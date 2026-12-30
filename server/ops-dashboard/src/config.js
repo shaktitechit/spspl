@@ -27,6 +27,7 @@ export const config = {
   crowdsecMachinePassword: process.env.CROWDSEC_MACHINE_PASSWORD || '',
   goaccessJsonPath: process.env.GOACCESS_JSON_PATH || '/data/goaccess/report.json',
   nginxMetricsLogPath: process.env.NGINX_METRICS_LOG_PATH || '/var/log/nginx/api-metrics.access.log',
+  nginxErrorLogPath: process.env.NGINX_ERROR_LOG_PATH || '/var/log/nginx/error.log',
   nginxAuthLogPath: process.env.NGINX_AUTH_LOG_PATH || '/var/log/nginx/auth-login.access.log',
 
   probeUrls: (

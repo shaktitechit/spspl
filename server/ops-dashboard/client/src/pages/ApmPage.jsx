@@ -1,10 +1,16 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 
 export default function ApmPage() {
   const [data, setData] = useState(null);
   const [host, setHost] = useState('');
   const [status, setStatus] = useState('');
   const [q, setQ] = useState('');
+  const [liveErrors, setLiveErrors] = useState([]);
+  const [errPaused, setErrPaused] = useState(false);
+  const [errLevel, setErrLevel] = useState('');
+  const [errQuery, setErrQuery] = useState('');
+  const errPausedRef = useRef(false);
+  errPausedRef.current = errPaused;
 
   const load = async () => {
     const params = new URLSearchParams({ host, status, q });
@@ -15,6 +21,26 @@ export default function ApmPage() {
   useEffect(() => {
     load();
   }, [host, status, q]);
+
+  useEffect(() => {
+    const es = new EventSource('/api/stream/errors');
+    es.addEventListener('entries', (ev) => {
+      if (errPausedRef.current) return;
+      try {
+        const { entries } = JSON.parse(ev.data);
+        setLiveErrors((prev) => [...entries.slice().reverse(), ...prev].slice(0, 200));
+      } catch {
+        // ignore
+      }
+    });
+    return () => es.close();
+  }, []);
+
+  const filteredErrors = liveErrors.filter((e) => {
+    if (errLevel && e.level !== errLevel) return false;
+    if (errQuery && !e.raw.toLowerCase().includes(errQuery.toLowerCase())) return false;
+    return true;
+  });
 
   return (
     <div className="space-y-6">
@@ -109,6 +135,68 @@ export default function ApmPage() {
               ))}
             </tbody>
           </table>
+        </div>
+      </div>
+
+      {/* Live NGINX Error Log Stream */}
+      <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold">Live NGINX Error Logs</h2>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <input
+              value={errQuery}
+              onChange={(e) => setErrQuery(e.target.value)}
+              placeholder="Search error logs..."
+              className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+            />
+            <select
+              value={errLevel}
+              onChange={(e) => setErrLevel(e.target.value)}
+              className="px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950"
+            >
+              <option value="">All Levels</option>
+              <option value="emerg">emerg</option>
+              <option value="crit">crit</option>
+              <option value="error">error</option>
+              <option value="warn">warn</option>
+            </select>
+            <button
+              onClick={() => setErrPaused((p) => !p)}
+              className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              {errPaused ? 'Resume' : 'Pause'}
+            </button>
+            <button
+              onClick={() => setLiveErrors([])}
+              className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800"
+            >
+              Clear
+            </button>
+          </div>
+        </div>
+
+        <div className="bg-slate-950 border border-slate-800 rounded-lg p-3 max-h-80 overflow-y-auto font-mono text-[11px] space-y-1">
+          {filteredErrors.length === 0 ? (
+            <div className="text-slate-400">No error log entries matching filter.</div>
+          ) : (
+            filteredErrors.map((e, idx) => (
+              <div key={`${e.ts}-${idx}`} className="flex items-start gap-2 border-b border-slate-900 pb-1">
+                <span className="text-slate-500 shrink-0">{e.ts || '—'}</span>
+                <span
+                  className={`uppercase px-1 rounded shrink-0 ${
+                    e.level === 'crit' || e.level === 'emerg' || e.level === 'alert'
+                      ? 'bg-rose-500/20 text-rose-400'
+                      : e.level === 'error'
+                      ? 'bg-amber-500/20 text-amber-400'
+                      : 'bg-slate-800 text-slate-300'
+                  }`}
+                >
+                  {e.level}
+                </span>
+                <span className="text-slate-200 break-all">{e.message}</span>
+              </div>
+            ))
+          )}
         </div>
       </div>
     </div>

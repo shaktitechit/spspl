@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useAuth } from '../context/AuthContext';
 
 function fmtBytes(bytes) {
   if (!bytes) return '0 B';
@@ -8,6 +9,7 @@ function fmtBytes(bytes) {
 }
 
 export default function DatabasesPage() {
+  const { user } = useAuth();
   const [data, setData] = useState(null);
   const [err, setErr] = useState('');
 
@@ -143,6 +145,7 @@ export default function DatabasesPage() {
                       <th className="py-1.5">Backup File</th>
                       <th className="py-1.5">Size</th>
                       <th className="py-1.5">Modified</th>
+                      {user?.role === 'admin' && <th className="py-1.5 text-right">Download</th>}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
@@ -151,6 +154,17 @@ export default function DatabasesPage() {
                         <td className="py-1.5 font-mono">{f.name}</td>
                         <td className="py-1.5 font-mono">{fmtBytes(f.sizeBytes)}</td>
                         <td className="py-1.5 text-slate-400">{new Date(f.modifiedAt).toLocaleString()}</td>
+                        {user?.role === 'admin' && (
+                          <td className="py-1.5 text-right">
+                            <a
+                              href={`/api/databases/backups/download?file=${encodeURIComponent(f.name)}`}
+                              download
+                              className="px-2 py-0.5 rounded border border-indigo-500/40 text-indigo-400 hover:bg-indigo-500/10 inline-block"
+                            >
+                              Download
+                            </a>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
