@@ -1,61 +1,65 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
+import cookieParser from 'cookie-parser';
 import { config } from './config.js';
-import { collectAvailability } from './collectors/availability.js';
+import { initDb } from './db.js';
+import { requireAuth } from './middleware/auth.js';
+import { apiRouter } from './routes/api.js';
+import { startBackgroundWorker } from './services/alerter.js';
 import { collectSystemAndBandwidth } from './collectors/netdata.js';
-import { collectGeoTraffic } from './collectors/goaccess.js';
-import { collectCrowdSec } from './collectors/crowdsec.js';
-import { collectNginxLatencyAndErrors } from './collectors/nginxLogs.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const app = express();
+initDb();
+startBackgroundWorker();
 
-// Optional Basic Auth middleware
-app.use((req, res, next) => {
-  if (req.path === '/health' || !config.authUser || !config.authPass) return next();
-  const header = req.headers.authorization || '';
-  if (header.startsWith('Basic ')) {
-    const decoded = Buffer.from(header.slice(6), 'base64').toString('utf8');
-    const [user, ...rest] = decoded.split(':');
-    if (user === config.authUser && rest.join(':') === config.authPass) {
-      return next();
-    }
-  }
-  res.setHeader('WWW-Authenticate', 'Basic realm="spit Ops Dashboard"');
-  return res.status(401).send('Authentication required');
-});
+const app = express();
+app.set('trust proxy', true);
+app.use(express.json());
+app.use(cookieParser());
 
 app.get('/health', (_req, res) => {
-  res.json({ ok: true, service: 'spit-ops-dashboard', ts: new Date().toISOString() });
+  res.json({ ok: true, service: 'spit-ops-dashboard', version: '2.0.0', ts: new Date().toISOString() });
 });
 
-app.get('/api/overview', async (_req, res) => {
-  const [availability, system, traffic, security, latency] = await Promise.all([
-    collectAvailability(),
-    collectSystemAndBandwidth(),
-    collectGeoTraffic(),
-    collectCrowdSec(),
-    collectNginxLatencyAndErrors(),
-  ]);
-  res.json({
-    ts: new Date().toISOString(),
-    availability,
-    system,
-    traffic,
-    security,
-    latency,
+// SSE Live Stream for authenticated UI clients
+app.get('/api/stream', requireAuth, (req, res) => {
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders?.();
+
+  let closed = false;
+  const sendTick = async () => {
+    if (closed) return;
+    try {
+      const sys = await collectSystemAndBandwidth('5m');
+      res.write(`data: ${JSON.stringify({ ts: new Date().toISOString(), system: sys })}\n\n`);
+    } catch {
+      // Ignore transient tick errors
+    }
+  };
+
+  sendTick();
+  const interval = setInterval(sendTick, 5000);
+  req.on('close', () => {
+    closed = true;
+    clearInterval(interval);
   });
 });
 
-app.get('/api/availability', async (_req, res) => res.json(await collectAvailability()));
-app.get('/api/system', async (_req, res) => res.json(await collectSystemAndBandwidth()));
-app.get('/api/traffic', async (_req, res) => res.json(await collectGeoTraffic()));
-app.get('/api/security', async (_req, res) => res.json(await collectCrowdSec()));
-app.get('/api/latency', async (_req, res) => res.json(await collectNginxLatencyAndErrors()));
+app.use('/api', apiRouter);
 
-app.use(express.static(path.join(__dirname, '..', 'public')));
+// Serve React Vite build if present, otherwise fallback to legacy public/
+const clientDist = path.join(__dirname, '..', 'client', 'dist');
+const staticDir = fs.existsSync(clientDist) ? clientDist : path.join(__dirname, '..', 'public');
+app.use(express.static(staticDir));
+
+app.get('*', (_req, res) => {
+  res.sendFile(path.join(staticDir, 'index.html'));
+});
 
 app.listen(config.port, config.bindHost, () => {
-  console.log(`spit-ops-dashboard listening on http://${config.bindHost}:${config.port}`);
+  console.log(`spit-ops-dashboard v2 listening on http://${config.bindHost}:${config.port}`);
 });

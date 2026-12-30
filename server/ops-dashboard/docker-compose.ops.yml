@@ -7,5 +7,7 @@ services:
     env_file:
       - .env
     volumes:
+      - ./data:/app/data
+      - /var/run/docker.sock:/var/run/docker.sock:ro
       - /var/log/nginx:/var/log/nginx:ro
       - ../monitoring/data/goaccess:/data/goaccess:ro

@@ -1,6 +1,7 @@
+import tls from 'node:tls';
 import { config } from '../config.js';
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 3000) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
@@ -8,6 +9,31 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 3000) {
   } finally {
     clearTimeout(timer);
   }
+}
+
+function checkSslExpiryDays(hostname, port = 443) {
+  return new Promise((resolve) => {
+    const socket = tls.connect(
+      { host: hostname, port, servername: hostname, rejectUnauthorized: false, timeout: 4000 },
+      () => {
+        try {
+          const cert = socket.getPeerCertificate();
+          socket.end();
+          if (!cert || !cert.valid_to) return resolve(null);
+          const days = Math.floor((new Date(cert.valid_to).getTime() - Date.now()) / 86400000);
+          return resolve(days);
+        } catch {
+          socket.destroy();
+          return resolve(null);
+        }
+      }
+    );
+    socket.on('error', () => resolve(null));
+    socket.on('timeout', () => {
+      socket.destroy();
+      resolve(null);
+    });
+  });
 }
 
 function parseUptimeKumaMetrics(text) {
@@ -32,12 +58,12 @@ function parseUptimeKumaMetrics(text) {
 }
 
 export async function collectAvailability() {
-  // 1. Prefer Uptime Kuma /metrics if reachable
+  // 1. Prefer Uptime Kuma /metrics if available
   try {
     const headers = config.uptimeKumaApiKey
       ? { Authorization: `Basic ${Buffer.from(`:${config.uptimeKumaApiKey}`).toString('base64')}` }
       : {};
-    const res = await fetchWithTimeout(config.uptimeKumaMetricsUrl, { headers });
+    const res = await fetchWithTimeout(config.uptimeKumaMetricsUrl, { headers }, 3000);
     if (res.ok) {
       const text = await res.text();
       const monitors = parseUptimeKumaMetrics(text);
@@ -46,32 +72,45 @@ export async function collectAvailability() {
       }
     }
   } catch {
-    // Fall through to direct HTTP probes
+    // Fallback to direct probes
   }
 
-  // 2. Fallback: direct HTTP probes to configured URLs
+  // 2. Direct HTTP + TLS expiry probes
   const monitors = await Promise.all(
     config.probeUrls.map(async (url) => {
       const start = Date.now();
+      let parsed;
       try {
-        const res = await fetchWithTimeout(url, { method: 'HEAD' }, 8000);
+        parsed = new URL(url);
+      } catch {
+        return { name: url, url, up: false, httpStatus: 0, latencyMs: 0, sslDaysLeft: null };
+      }
+
+      const [httpRes, sslDaysLeft] = await Promise.all([
+        fetchWithTimeout(url, { method: 'HEAD' }, 8000).catch((err) => ({ error: err })),
+        parsed.protocol === 'https:' ? checkSslExpiryDays(parsed.hostname, Number(parsed.port || 443)) : Promise.resolve(null),
+      ]);
+
+      if (httpRes && !httpRes.error) {
         return {
-          name: new URL(url).hostname,
+          name: parsed.hostname,
           url,
-          up: res.status < 500,
-          httpStatus: res.status,
+          up: httpRes.status < 500,
+          httpStatus: httpRes.status,
           latencyMs: Date.now() - start,
-        };
-      } catch (err) {
-        return {
-          name: url,
-          url,
-          up: false,
-          httpStatus: 0,
-          latencyMs: Date.now() - start,
-          error: err.name === 'AbortError' ? 'timeout' : err.message,
+          sslDaysLeft,
         };
       }
+
+      return {
+        name: parsed.hostname,
+        url,
+        up: false,
+        httpStatus: 0,
+        latencyMs: Date.now() - start,
+        sslDaysLeft,
+        error: httpRes?.error?.name === 'AbortError' ? 'timeout' : httpRes?.error?.message || 'unreachable',
+      };
     })
   );
 
