@@ -9,7 +9,7 @@ async function getWatcherJwt() {
 
   const res = await fetch(`${config.crowdsecLapiUrl}/v1/watchers/login`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'User-Agent': 'spit-ops/2.0.0' },
     body: JSON.stringify({
       machine_id: config.crowdsecMachineId,
       password: config.crowdsecMachinePassword,
@@ -40,7 +40,7 @@ export async function collectCrowdSec() {
     // 1. Prefer Watcher JWT (gives full access to both /v1/decisions and /v1/alerts)
     const jwt = await getWatcherJwt();
     if (jwt) {
-      const headers = { Authorization: `Bearer ${jwt}` };
+      const headers = { Authorization: `Bearer ${jwt}`, 'User-Agent': 'spit-ops/2.0.0' };
       const [decRes, alertRes] = await Promise.all([
         fetch(`${config.crowdsecLapiUrl}/v1/decisions`, { headers, signal: controller.signal }),
         fetch(`${config.crowdsecLapiUrl}/v1/alerts?limit=30`, { headers, signal: controller.signal }),
