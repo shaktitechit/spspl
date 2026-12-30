@@ -2,9 +2,10 @@ import { callHostAgent } from './hostAgent.js';
 
 const ALLOWED_PUBLIC_PORTS = new Set([80, 443, 41641]);
 
-function parseListeningPorts(raw) {
+function parseListeningPorts(raw, { ufwActive = false, hasDockerUserDrop = false, ufwRaw = '' } = {}) {
   if (!raw) return [];
   const lines = raw.split('\n').slice(1).filter(Boolean);
+  const sshPubliclyAllowed = /\b22\/tcp\s+ALLOW IN\s+Anywhere\b/i.test(ufwRaw);
   const ports = [];
   for (const line of lines) {
     const parts = line.trim().split(/\s+/);
@@ -16,8 +17,18 @@ function parseListeningPorts(raw) {
     const port = Number(local.slice(idx + 1));
     const proc = parts.slice(5).join(' ');
     const isPublic = addr === '0.0.0.0' || addr === '*' || addr === '[::]';
-    const unexpected = isPublic && !ALLOWED_PUBLIC_PORTS.has(port);
-    ports.push({ addr, port, isPublic, unexpected, process: proc });
+
+    let firewalledBy = null;
+    if (isPublic && !ALLOWED_PUBLIC_PORTS.has(port)) {
+      if (proc.includes('docker-proxy') && hasDockerUserDrop) {
+        firewalledBy = 'DOCKER-USER';
+      } else if (ufwActive && !(port === 22 && sshPubliclyAllowed)) {
+        firewalledBy = 'UFW';
+      }
+    }
+
+    const unexpected = isPublic && !ALLOWED_PUBLIC_PORTS.has(port) && !firewalledBy;
+    ports.push({ addr, port, isPublic, firewalledBy, unexpected, process: proc });
   }
   return ports;
 }
@@ -56,8 +67,13 @@ export async function collectFirewallStatus() {
     };
   }
 
-  const ports = parseListeningPorts(res.listeningPortsRaw);
   const dockerUser = parseDockerUserCounters(res.dockerUserRaw);
+  const hasDockerUserDrop = dockerUser.rules.some((r) => r.target === 'DROP');
+  const ports = parseListeningPorts(res.listeningPortsRaw, {
+    ufwActive: Boolean(res.active),
+    hasDockerUserDrop,
+    ufwRaw: res.ufwRaw || '',
+  });
 
   return {
     status: 'ok',

@@ -153,6 +153,8 @@ export default function FirewallPage() {
                     <td className="py-1.5">
                       {p.unexpected ? (
                         <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-400">Unexpected Public</span>
+                      ) : p.firewalledBy ? (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400">Firewalled ({p.firewalledBy})</span>
                       ) : p.isPublic ? (
                         <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">Public</span>
                       ) : (
