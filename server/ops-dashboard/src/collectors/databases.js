@@ -39,16 +39,53 @@ async function collectMongo() {
   }
 }
 
+function parseRedisInfo(buffer, port) {
+  if (buffer.includes('-NOAUTH') || buffer.includes('-WRONGPASS') || buffer.includes('-ERR invalid password')) {
+    return { status: 'unavailable', port, error: 'Redis authentication failed (check REDIS_*_PASSWORD)' };
+  }
+  const kv = {};
+  for (const line of buffer.split('\r\n')) {
+    if (line && !line.startsWith('#') && !line.startsWith('+') && !line.startsWith('$') && line.includes(':')) {
+      const idx = line.indexOf(':');
+      kv[line.slice(0, idx)] = line.slice(idx + 1);
+    }
+  }
+  if (!kv.redis_version && !kv.used_memory_human) {
+    return { status: 'unavailable', port, error: 'Unexpected Redis INFO response' };
+  }
+  const hits = Number(kv.keyspace_hits || 0);
+  const misses = Number(kv.keyspace_misses || 0);
+  const hitRate = hits + misses > 0 ? Number(((hits / (hits + misses)) * 100).toFixed(1)) : null;
+  return {
+    status: 'ok',
+    port,
+    version: kv.redis_version || '',
+    uptimeSec: Number(kv.uptime_in_seconds || 0),
+    connectedClients: Number(kv.connected_clients || 0),
+    blockedClients: Number(kv.blocked_clients || 0),
+    usedMemoryHuman: kv.used_memory_human || '0B',
+    evictedKeys: Number(kv.evicted_keys || 0),
+    hitRatePct: hitRate,
+  };
+}
+
 function queryRedisInfo(host, port, password) {
   return new Promise((resolve) => {
-    const socket = net.createConnection({ host, port, timeout: 2500 });
+    const socket = net.createConnection({ host, port });
     let buffer = '';
-    let sentInfo = false;
+    let settled = false;
 
     const finish = (res) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(hardTimer);
       socket.destroy();
       resolve(res);
     };
+
+    const hardTimer = setTimeout(() => {
+      finish({ status: 'unavailable', port, error: 'timeout' });
+    }, 2500);
 
     socket.on('connect', () => {
       if (password) {
@@ -56,38 +93,23 @@ function queryRedisInfo(host, port, password) {
       } else {
         socket.write(`INFO\r\nQUIT\r\n`);
       }
-      sentInfo = true;
     });
 
     socket.on('data', (chunk) => {
       buffer += chunk.toString('utf8');
-      if (sentInfo && buffer.includes('# Keyspace')) {
-        const kv = {};
-        for (const line of buffer.split('\r\n')) {
-          if (line && !line.startsWith('#') && line.includes(':')) {
-            const idx = line.indexOf(':');
-            kv[line.slice(0, idx)] = line.slice(idx + 1);
-          }
+      if (buffer.includes('-NOAUTH') || buffer.includes('-WRONGPASS')) {
+        finish(parseRedisInfo(buffer, port));
+      } else if (buffer.includes('+OK\r\n') && buffer.includes('redis_version:')) {
+        // Wait briefly for end/close or parse if QUIT acked
+        if (buffer.endsWith('+OK\r\n')) {
+          finish(parseRedisInfo(buffer, port));
         }
-        const hits = Number(kv.keyspace_hits || 0);
-        const misses = Number(kv.keyspace_misses || 0);
-        const hitRate = hits + misses > 0 ? Number(((hits / (hits + misses)) * 100).toFixed(1)) : null;
-        finish({
-          status: 'ok',
-          port,
-          version: kv.redis_version || '',
-          uptimeSec: Number(kv.uptime_in_seconds || 0),
-          connectedClients: Number(kv.connected_clients || 0),
-          blockedClients: Number(kv.blocked_clients || 0),
-          usedMemoryHuman: kv.used_memory_human || '0B',
-          evictedKeys: Number(kv.evicted_keys || 0),
-          hitRatePct: hitRate,
-        });
       }
     });
 
+    socket.on('end', () => finish(parseRedisInfo(buffer, port)));
+    socket.on('close', () => finish(parseRedisInfo(buffer, port)));
     socket.on('error', (err) => finish({ status: 'unavailable', port, error: err.message }));
-    socket.on('timeout', () => finish({ status: 'unavailable', port, error: 'timeout' }));
   });
 }
 

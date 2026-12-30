@@ -9,17 +9,29 @@ function fmtBytes(bytes) {
 
 export default function DatabasesPage() {
   const [data, setData] = useState(null);
+  const [err, setErr] = useState('');
 
   useEffect(() => {
     const load = async () => {
-      const res = await fetch('/api/databases');
-      if (res.ok) setData(await res.json());
+      try {
+        const res = await fetch('/api/databases');
+        if (!res.ok) {
+          const body = await res.json().catch(() => ({}));
+          setErr(body.error || `HTTP ${res.status}`);
+          return;
+        }
+        setErr('');
+        setData(await res.json());
+      } catch (e) {
+        setErr(e.message);
+      }
     };
     load();
     const id = setInterval(load, 20000);
     return () => clearInterval(id);
   }, []);
 
+  if (err && !data) return <div className="text-xs text-rose-400">Failed to load databases: {err}</div>;
   if (!data) return <div className="text-xs text-slate-400">Loading database &amp; backup telemetry...</div>;
 
   const { mongo, redis, backups, diskForecast } = data;
