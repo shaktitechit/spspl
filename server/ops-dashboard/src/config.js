@@ -29,7 +29,42 @@ export const config = {
 
   probeUrls: (
     process.env.PROBE_URLS ||
-    'https://app.spspl.com,https://opms.spspl.com,https://users.spspl.com,https://plans.spspl.com,https://leads.spspl.com,https://expense.spspl.com,https://hrms.spspl.com,https://app.medicaent.in,https://opms.medicaent.in'
+    [
+      'https://app.spspl.com',
+      'https://opms.spspl.com',
+      'https://users.spspl.com',
+      'https://plans.spspl.com',
+      'https://leads.spspl.com',
+      'https://expense.spspl.com',
+      'https://hrms.spspl.com',
+      'https://api-opms.spspl.com',
+      'https://auth.spspl.com',
+      'https://api-products.spspl.com',
+      'https://api-parties.spspl.com',
+      'https://api-plans.spspl.com',
+      'https://api-leads.spspl.com',
+      'https://api-message.spspl.com',
+      'https://api-notification.spspl.com',
+      'https://api-expense.spspl.com',
+      'https://api-hrms.spspl.com',
+      'https://api-email.spspl.com',
+      'https://app.medicaent.in',
+      'https://opms.medicaent.in',
+      'https://users.medicaent.in',
+      'https://plans.medicaent.in',
+      'https://leads.medicaent.in',
+      'https://expense.medicaent.in',
+      'https://hrms.medicaent.in',
+      'https://api.medicaent.in',
+      'https://auth.medicaent.in',
+      'https://api-products.medicaent.in',
+      'https://api-parties.medicaent.in',
+      'https://api-plans.medicaent.in',
+      'https://api-leads.medicaent.in',
+      'https://api-expense.medicaent.in',
+      'https://api-hrms.medicaent.in',
+      'https://api-email.medicaent.in',
+    ].join(',')
   )
     .split(',')
     .map((u) => u.trim())
@@ -40,4 +75,14 @@ export const config = {
   gmailAppPassword: (process.env.GMAIL_APP_PASSWORD || '').replace(/\s+/g, ''),
   alertToEmail: process.env.ALERT_TO || '',
   alertWebhookUrl: process.env.ALERT_WEBHOOK_URL || '',
+
+  // v3.1 Databases & Backups
+  mongoUri: process.env.MONGO_URI || 'mongodb://127.0.0.1:27017',
+  redisProdHost: process.env.REDIS_PROD_HOST || '127.0.0.1',
+  redisProdPort: Number(process.env.REDIS_PROD_PORT || 7014),
+  redisProdPassword: process.env.REDIS_PROD_PASSWORD || '',
+  redisDevHost: process.env.REDIS_DEV_HOST || '127.0.0.1',
+  redisDevPort: Number(process.env.REDIS_DEV_PORT || 5014),
+  redisDevPassword: process.env.REDIS_DEV_PASSWORD || '',
+  backupDir: process.env.BACKUP_DIR || '/opt/server/backups',
 };

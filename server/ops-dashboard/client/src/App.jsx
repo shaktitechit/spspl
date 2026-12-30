@@ -5,6 +5,7 @@ import Layout from './components/Layout';
 import LoginPage from './pages/LoginPage';
 import OverviewPage from './pages/OverviewPage';
 import ServicesPage from './pages/ServicesPage';
+import DatabasesPage from './pages/DatabasesPage';
 import TrafficPage from './pages/TrafficPage';
 import ApmPage from './pages/ApmPage';
 import SecurityPage from './pages/SecurityPage';
@@ -43,6 +44,7 @@ export default function App() {
           >
             <Route path="/" element={<OverviewPage />} />
             <Route path="/services" element={<ServicesPage />} />
+            <Route path="/databases" element={<DatabasesPage />} />
             <Route path="/traffic" element={<TrafficPage />} />
             <Route path="/apm" element={<ApmPage />} />
             <Route path="/security" element={<SecurityPage />} />

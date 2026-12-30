@@ -13,6 +13,8 @@ import { collectDockerContainers, getContainerLogs } from '../collectors/docker.
 import { collectGeoTraffic } from '../collectors/goaccess.js';
 import { collectNginxLatencyAndErrors } from '../collectors/nginxLogs.js';
 import { collectCrowdSec, deleteCrowdSecDecisionByIp } from '../collectors/crowdsec.js';
+import { collectDatabases } from '../collectors/databases.js';
+import { collectBackupsAndForecast } from '../collectors/backups.js';
 
 export const apiRouter = express.Router();
 
@@ -118,6 +120,11 @@ apiRouter.get('/apm', async (req, res) => {
 
 apiRouter.get('/security', async (_req, res) => {
   res.json(await collectCrowdSec());
+});
+
+apiRouter.get('/databases', async (_req, res) => {
+  const [dbs, bf] = await Promise.all([collectDatabases(), collectBackupsAndForecast()]);
+  res.json({ ...dbs, ...bf });
 });
 
 apiRouter.delete('/security/decisions/:ip', requireRole('admin'), async (req, res) => {

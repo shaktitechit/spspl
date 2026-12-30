@@ -7,6 +7,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Cpu,
+  Database,
   Globe,
   KeyRound,
   LogOut,
@@ -24,6 +25,7 @@ import { useAuth } from '../context/AuthContext';
 const NAV_ITEMS = [
   { to: '/', label: 'Overview', icon: Cpu, end: true },
   { to: '/services', label: 'Services & Docker', icon: Server },
+  { to: '/databases', label: 'Databases & Backups', icon: Database },
   { to: '/traffic', label: 'Traffic & Geo', icon: Globe },
   { to: '/apm', label: 'API APM & Errors', icon: Activity },
   { to: '/security', label: 'Security & Bans', icon: ShieldAlert },
