@@ -17,9 +17,11 @@ sudo cscli collections install crowdsecurity/nginx
 sudo cscli collections install crowdsecurity/http-cve
 sudo cscli collections install crowdsecurity/base-http-scenarios
 
-echo "[3/4] Installing acquisition config..."
+echo "[3/4] Installing acquisition & whitelist configs..."
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 sudo cp "${SCRIPT_DIR}/acquis.yaml" /etc/crowdsec/acquis.d/spit.yaml
+sudo mkdir -p /etc/crowdsec/parsers/s02-enrich
+sudo cp "${SCRIPT_DIR}/spit-whitelist.yaml" /etc/crowdsec/parsers/s02-enrich/spit-whitelist.yaml
 
 echo "[4/4] Enabling and restarting CrowdSec..."
 sudo systemctl enable --now crowdsec

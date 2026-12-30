@@ -1,0 +1,14 @@
+name: spit/whitelists
+description: "Never ban loopback, LAN, WireGuard, Tailscale, or VPS edge proxy"
+whitelist:
+  reason: "spit trusted infrastructure"
+  ip:
+    - "127.0.0.1"
+    - "::1"
+    - "187.127.142.64"
+    - "100.77.157.10"
+    - "100.80.102.1"
+  cidr:
+    - "192.168.1.0/24"
+    - "10.50.0.0/24"
+    - "100.64.0.0/10"
