@@ -54,7 +54,7 @@ export async function collectAvailability() {
     config.probeUrls.map(async (url) => {
       const start = Date.now();
       try {
-        const res = await fetchWithTimeout(url, { method: 'HEAD' }, 4000);
+        const res = await fetchWithTimeout(url, { method: 'HEAD' }, 8000);
         return {
           name: new URL(url).hostname,
           url,
