@@ -1,0 +1,11 @@
+services:
+  ops-dashboard:
+    build: .
+    container_name: spit-ops-dashboard
+    restart: unless-stopped
+    network_mode: host
+    env_file:
+      - .env
+    volumes:
+      - /var/log/nginx:/var/log/nginx:ro
+      - ../monitoring/data/goaccess:/data/goaccess:ro

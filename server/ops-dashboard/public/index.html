@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>spit — Centralized Ops Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen antialiased">
+  <div class="max-w-7xl mx-auto p-4 sm:p-6 space-y-6">
+    <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 pb-4 border-b border-slate-800">
+      <div>
+        <h1 class="text-xl font-semibold tracking-tight">spit — Centralized Ops Dashboard</h1>
+        <p class="text-xs text-slate-400 mt-0.5">Availability · Resources · Bandwidth · Geo Traffic · CrowdSec · API Latency</p>
+      </div>
+      <div class="flex items-center gap-3 text-xs">
+        <span id="last-updated" class="text-slate-400">Loading...</span>
+        <button id="refresh-btn" class="px-3 py-1.5 rounded bg-indigo-600 hover:bg-indigo-500 text-white font-medium">Refresh</button>
+      </div>
+    </header>
+
+    <!-- Row 1: Server Resources & Bandwidth -->
+    <section class="grid grid-cols-2 lg:grid-cols-5 gap-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-lg p-4">
+        <div class="text-xs text-slate-400">CPU Usage</div>
+        <div id="stat-cpu" class="text-2xl font-semibold mt-1">—</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-lg p-4">
+        <div class="text-xs text-slate-400">Memory Usage</div>
+        <div id="stat-ram" class="text-2xl font-semibold mt-1">—</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-lg p-4">
+        <div class="text-xs text-slate-400">Disk Used (/)</div>
+        <div id="stat-disk" class="text-2xl font-semibold mt-1">—</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-lg p-4">
+        <div class="text-xs text-slate-400">Incoming (Rx)</div>
+        <div id="stat-rx" class="text-2xl font-semibold mt-1 text-emerald-400">—</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-lg p-4">
+        <div class="text-xs text-slate-400">Outgoing (Tx)</div>
+        <div id="stat-tx" class="text-2xl font-semibold mt-1 text-sky-400">—</div>
+      </div>
+    </section>
+
+    <!-- Row 2: Availability & API Latency / HTTP Errors -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-lg p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold">Application Availability</h2>
+          <span id="avail-source" class="text-xs text-slate-400"></span>
+        </div>
+        <div id="avail-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs"></div>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-lg p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold">API Response Times &amp; HTTP Errors</h2>
+          <span id="latency-sample" class="text-xs text-slate-400"></span>
+        </div>
+        <div class="grid grid-cols-4 gap-2 text-center text-xs">
+          <div class="bg-slate-950 border border-slate-800 rounded p-2">
+            <div class="text-slate-400">P50</div>
+            <div id="lat-p50" class="text-base font-semibold mt-0.5">—</div>
+          </div>
+          <div class="bg-slate-950 border border-slate-800 rounded p-2">
+            <div class="text-slate-400">P95</div>
+            <div id="lat-p95" class="text-base font-semibold mt-0.5">—</div>
+          </div>
+          <div class="bg-slate-950 border border-slate-800 rounded p-2">
+            <div class="text-slate-400">4xx</div>
+            <div id="err-4xx" class="text-base font-semibold mt-0.5 text-amber-400">—</div>
+          </div>
+          <div class="bg-slate-950 border border-slate-800 rounded p-2">
+            <div class="text-slate-400">5xx</div>
+            <div id="err-5xx" class="text-base font-semibold mt-0.5 text-rose-400">—</div>
+          </div>
+        </div>
+        <div id="recent-errors" class="text-xs space-y-1 max-h-40 overflow-y-auto"></div>
+      </div>
+    </section>
+
+    <!-- Row 3: Country-wise Traffic & CrowdSec Security -->
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-lg p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold">Country-Wise Traffic (GoAccess)</h2>
+          <span id="geo-status" class="text-xs text-slate-400"></span>
+        </div>
+        <div id="geo-table" class="text-xs overflow-x-auto"></div>
+      </div>
+
+      <div class="bg-slate-900 border border-slate-800 rounded-lg p-4 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="text-sm font-semibold">Blocked IPs &amp; Security Events (CrowdSec)</h2>
+          <span id="sec-status" class="text-xs text-slate-400"></span>
+        </div>
+        <div id="sec-list" class="text-xs space-y-1.5 max-h-56 overflow-y-auto"></div>
+      </div>
+    </section>
+  </div>
+
+  <script src="/app.js"></script>
+</body>
+</html>

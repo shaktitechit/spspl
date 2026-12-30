@@ -11,6 +11,7 @@ import { Topbar } from "@/components/shell/Topbar";
 import { MobileBottomNav } from "@/components/shell/MobileBottomNav";
 import { ChatSocketProvider } from "@/components/chat/ChatSocketProvider";
 import { CallProvider } from "@/components/chat/CallProvider";
+import { WebLiveLocationController } from "@/components/location/WebLiveLocationController";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
@@ -137,6 +138,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
 
   return (
     <ChatSocketProvider token={session.token} userId={session.user?._id}>
+      <WebLiveLocationController userId={session.user?._id} />
       <CallProvider>
         <div className="flex h-screen w-full overflow-hidden bg-background text-foreground">
       <Sidebar

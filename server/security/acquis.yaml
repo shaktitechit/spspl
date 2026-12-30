@@ -1,0 +1,11 @@
+# CrowdSec Log Acquisition for spit (/etc/crowdsec/acquis.d/spit.yaml)
+filenames:
+  - /var/log/nginx/*.log
+labels:
+  type: nginx
+---
+source: journalctl
+journalctl_filter:
+  - "_SYSTEMD_UNIT=ssh.service"
+labels:
+  type: syslog

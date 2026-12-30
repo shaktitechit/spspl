@@ -1,0 +1,36 @@
+services:
+  uptime-kuma:
+    image: louislam/uptime-kuma:1
+    container_name: spit-uptime-kuma
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:3001:3001"
+    volumes:
+      - uptime_kuma_data:/app/data
+    networks:
+      - spit-monitoring
+
+  goaccess:
+    image: allinurl/goaccess:latest
+    container_name: spit-goaccess
+    restart: unless-stopped
+    volumes:
+      - /var/log/nginx:/var/log/nginx:ro
+      - ./data/goaccess:/report
+      - ./data/geoip:/geoip:ro
+    command:
+      - /var/log/nginx/access.log
+      - --log-format=COMBINED
+      - --real-time-html
+      - --output=/report/report.html
+      - --output=/report/report.json
+      - --geoip-database=/geoip/GeoLite2-Country.mmdb
+    networks:
+      - spit-monitoring
+
+volumes:
+  uptime_kuma_data:
+
+networks:
+  spit-monitoring:
+    driver: bridge
