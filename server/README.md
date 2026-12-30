@@ -11,6 +11,7 @@ Everything here is designed to deploy **without modifying existing `docker-compo
 | Phase | Guide | Scope |
 | :--- | :--- | :--- |
 | **Runbook** | [COMMANDS.md](file:///Users/macbook/Desktop/one-stop/opms-spspl/server/docs/COMMANDS.md) | Copy-paste command runbook for all 4 phases + Day-2 ops |
+| **Access & IR** | [ACCESS_AND_IR.md](file:///Users/macbook/Desktop/one-stop/opms-spspl/server/docs/ACCESS_AND_IR.md) | SSH/OS hardening, emergency IP blocking, offline backups, and security testing |
 | **Phase 1** | [PHASE1_SECURITY.md](file:///Users/macbook/Desktop/one-stop/opms-spspl/server/docs/PHASE1_SECURITY.md) | UFW, `DOCKER-USER` iptables protection, Tailscale/WireGuard safety, CrowdSec + bouncer |
 | **Phase 2** | [PHASE2_TRAFFIC.md](file:///Users/macbook/Desktop/one-stop/opms-spspl/server/docs/PHASE2_TRAFFIC.md) | Real-IP restoration, JSON API metrics log, rate/connection limits, `/nginx_status`, consolidated upstreams |
 | **Phase 3** | [PHASE3_MONITORING.md](file:///Users/macbook/Desktop/one-stop/opms-spspl/server/docs/PHASE3_MONITORING.md) | Netdata (`127.0.0.1:19999`), Uptime Kuma (`127.0.0.1:3001`), GoAccess + GeoIP2, VPS heartbeat |

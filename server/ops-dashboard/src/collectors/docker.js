@@ -3,14 +3,16 @@ import { config } from '../config.js';
 
 function dockerRequest(path, isRawStream = false) {
   return new Promise((resolve, reject) => {
-    const req = http.request(
-      {
-        socketPath: config.dockerSocketPath,
-        path,
-        method: 'GET',
-        timeout: 4000,
-      },
-      (res) => {
+    const target = config.dockerSocketPath || '/var/run/docker.sock';
+    const isHttp = target.startsWith('http://');
+    const opts = isHttp
+      ? (() => {
+          const u = new URL(target);
+          return { hostname: u.hostname, port: u.port || 2375, path, method: 'GET', timeout: 4000 };
+        })()
+      : { socketPath: target, path, method: 'GET', timeout: 4000 };
+
+    const req = http.request(opts, (res) => {
         const chunks = [];
         res.on('data', (c) => chunks.push(c));
         res.on('end', () => {

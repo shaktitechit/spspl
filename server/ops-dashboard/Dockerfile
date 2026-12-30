@@ -14,6 +14,7 @@ COPY package*.json ./
 RUN npm install --omit=dev
 COPY src ./src
 COPY --from=client-builder /client/dist ./client/dist
-RUN mkdir -p /app/data
+RUN mkdir -p /app/data && chown -R node:node /app
+USER node
 EXPOSE 3100
 CMD ["npm", "start"]

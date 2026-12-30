@@ -1,0 +1,19 @@
+# CrowdSec Remediation Profiles (/etc/crowdsec/profiles.yaml)
+# Enforces 4h initial bans and escalates repeat offenders to 24h.
+name: default_ip_remediation
+# debug: true
+filters:
+  - Alert.Remediation == true && Alert.GetScope() == "Ip"
+decisions:
+  - type: ban
+    duration: 4h
+duration_expr: Sprintf('%dh', (GetDecisionsCount(Alert.GetValue()) + 1) * 4)
+on_success: break
+---
+name: default_range_remediation
+filters:
+  - Alert.Remediation == true && Alert.GetScope() == "Range"
+decisions:
+  - type: ban
+    duration: 12h
+on_success: break

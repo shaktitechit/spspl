@@ -9,6 +9,15 @@ services:
       - uptime_kuma_data:/app/data
     networks:
       - spit-monitoring
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "0.5"
 
   goaccess:
     image: allinurl/goaccess:latest
@@ -27,6 +36,15 @@ services:
       - --geoip-database=/geoip/GeoLite2-Country.mmdb
     networks:
       - spit-monitoring
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: "0.5"
 
 volumes:
   uptime_kuma_data:

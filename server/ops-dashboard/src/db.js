@@ -107,6 +107,7 @@ export function initDb() {
     insertRule.run('Low Disk Space', 'disk_pct', '>', 85, 60);
     insertRule.run('5xx Error Spike', 'err_5xx', '>', 10, 10);
     insertRule.run('High P95 Latency (ms)', 'p95_ms', '>', 2000, 15);
+    insertRule.run('CrowdSec Active Ban Spike', 'active_bans', '>', 20, 30);
   }
 }
 
