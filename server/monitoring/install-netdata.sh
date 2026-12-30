@@ -20,7 +20,7 @@ sudo mkdir -p /etc/netdata/go.d
 sudo tee /etc/netdata/go.d/nginx.conf > /dev/null <<'EOF'
 jobs:
   - name: local_nginx
-    url: http://127.0.0.1:8080/nginx_status
+    url: http://127.0.0.1:8081/nginx_status
 EOF
 
 sudo tee /etc/netdata/go.d/redis.conf > /dev/null <<'EOF'
