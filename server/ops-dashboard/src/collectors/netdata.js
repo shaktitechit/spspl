@@ -59,9 +59,18 @@ export async function collectSystemAndBandwidth() {
   const diskLatest = latestPoint(disk);
   const netLatest = latestPoint(net);
 
-  const cpuUsedPct = cpuLatest
-    ? Number((100 - (cpuLatest.idle ?? 100)).toFixed(1))
-    : null;
+  let cpuUsedPct = null;
+  if (cpuLatest) {
+    if (cpuLatest.idle != null) {
+      cpuUsedPct = Number((100 - cpuLatest.idle).toFixed(1));
+    } else {
+      // Netdata system.cpu reports active dimensions (user, system, iowait, etc.) without 'idle'
+      const totalUsed = Object.entries(cpuLatest)
+        .filter(([k]) => k !== 'time')
+        .reduce((sum, [, val]) => sum + (Number(val) || 0), 0);
+      cpuUsedPct = Number(Math.min(100, totalUsed).toFixed(1));
+    }
+  }
 
   const ramTotal = ramLatest
     ? (ramLatest.used || 0) + (ramLatest.free || 0) + (ramLatest.cached || 0) + (ramLatest.buffers || 0)
