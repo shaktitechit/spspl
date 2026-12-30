@@ -1,33 +1,97 @@
 import { config } from '../config.js';
 
+let cachedJwt = null;
+let jwtExpiresAt = 0;
+
+async function getWatcherJwt() {
+  if (!config.crowdsecMachineId || !config.crowdsecMachinePassword) return null;
+  if (cachedJwt && Date.now() < jwtExpiresAt - 60000) return cachedJwt;
+
+  const res = await fetch(`${config.crowdsecLapiUrl}/v1/watchers/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      machine_id: config.crowdsecMachineId,
+      password: config.crowdsecMachinePassword,
+    }),
+  });
+  if (!res.ok) throw new Error(`CrowdSec watcher login HTTP ${res.status}`);
+  const data = await res.json();
+  cachedJwt = data.token;
+  jwtExpiresAt = data.expire ? new Date(data.expire).getTime() : Date.now() + 3600000;
+  return cachedJwt;
+}
+
 export async function collectCrowdSec() {
-  if (!config.crowdsecApiKey) {
+  if (!config.crowdsecMachineId && !config.crowdsecApiKey) {
     return {
       status: 'unconfigured',
-      message: 'Set CROWDSEC_API_KEY (from cscli bouncers add ops-dashboard) to query LAPI',
+      message: 'Set CROWDSEC_MACHINE_ID + CROWDSEC_MACHINE_PASSWORD (from /etc/crowdsec/local_api_credentials.yaml)',
       activeBanCount: 0,
       activeDecisions: [],
       recentAlerts: [],
     };
   }
 
-  const headers = { 'X-Api-Key': config.crowdsecApiKey };
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 3000);
+  const timer = setTimeout(() => controller.abort(), 3500);
 
   try {
-    const [decRes, alertRes] = await Promise.all([
-      fetch(`${config.crowdsecLapiUrl}/v1/decisions`, { headers, signal: controller.signal }),
-      fetch(`${config.crowdsecLapiUrl}/v1/alerts?limit=30`, { headers, signal: controller.signal }),
-    ]);
+    // 1. Prefer Watcher JWT (gives full access to both /v1/decisions and /v1/alerts)
+    const jwt = await getWatcherJwt();
+    if (jwt) {
+      const headers = { Authorization: `Bearer ${jwt}` };
+      const [decRes, alertRes] = await Promise.all([
+        fetch(`${config.crowdsecLapiUrl}/v1/decisions`, { headers, signal: controller.signal }),
+        fetch(`${config.crowdsecLapiUrl}/v1/alerts?limit=30`, { headers, signal: controller.signal }),
+      ]);
 
-    const decisions = decRes.ok ? await decRes.json() : [];
-    const alerts = alertRes.ok ? await alertRes.json() : [];
+      const decisions = decRes.ok ? await decRes.json() : [];
+      const alerts = alertRes.ok ? await alertRes.json() : [];
 
+      return {
+        status: 'ok',
+        activeBanCount: Array.isArray(decisions) ? decisions.length : 0,
+        activeDecisions: (Array.isArray(decisions) ? decisions : []).slice(0, 50).map((d) => ({
+          id: d.id,
+          ip: d.value,
+          type: d.type,
+          scenario: d.scenario,
+          duration: d.duration,
+          origin: d.origin,
+        })),
+        recentAlerts: (Array.isArray(alerts) ? alerts : []).slice(0, 25).map((a) => ({
+          id: a.id,
+          scenario: a.scenario,
+          sourceIp: a.source?.ip || '',
+          country: a.source?.cn || '',
+          asName: a.source?.as_name || '',
+          eventsCount: a.events_count,
+          createdAt: a.created_at,
+        })),
+      };
+    }
+
+    // 2. Fallback: Bouncer X-Api-Key via /v1/decisions/stream?startup=true
+    const streamRes = await fetch(`${config.crowdsecLapiUrl}/v1/decisions/stream?startup=true`, {
+      headers: { 'X-Api-Key': config.crowdsecApiKey },
+      signal: controller.signal,
+    });
+    if (!streamRes.ok) {
+      return {
+        status: 'unavailable',
+        error: `CrowdSec LAPI HTTP ${streamRes.status} (set CROWDSEC_MACHINE_ID/PASSWORD for full access)`,
+        activeBanCount: 0,
+        activeDecisions: [],
+        recentAlerts: [],
+      };
+    }
+    const streamData = await streamRes.json();
+    const decisions = Array.isArray(streamData?.new) ? streamData.new : [];
     return {
       status: 'ok',
-      activeBanCount: Array.isArray(decisions) ? decisions.length : 0,
-      activeDecisions: (Array.isArray(decisions) ? decisions : []).slice(0, 50).map((d) => ({
+      activeBanCount: decisions.length,
+      activeDecisions: decisions.slice(0, 50).map((d) => ({
         id: d.id,
         ip: d.value,
         type: d.type,
@@ -35,15 +99,7 @@ export async function collectCrowdSec() {
         duration: d.duration,
         origin: d.origin,
       })),
-      recentAlerts: (Array.isArray(alerts) ? alerts : []).slice(0, 25).map((a) => ({
-        id: a.id,
-        scenario: a.scenario,
-        sourceIp: a.source?.ip || '',
-        country: a.source?.cn || '',
-        asName: a.source?.as_name || '',
-        eventsCount: a.events_count,
-        createdAt: a.created_at,
-      })),
+      recentAlerts: [],
     };
   } catch (err) {
     return {
@@ -59,10 +115,17 @@ export async function collectCrowdSec() {
 }
 
 export async function deleteCrowdSecDecisionByIp(ip) {
-  if (!config.crowdsecApiKey) throw new Error('CROWDSEC_API_KEY not configured');
+  const jwt = await getWatcherJwt();
+  const headers = jwt
+    ? { Authorization: `Bearer ${jwt}` }
+    : config.crowdsecApiKey
+    ? { 'X-Api-Key': config.crowdsecApiKey }
+    : null;
+  if (!headers) throw new Error('CrowdSec credentials not configured');
+
   const res = await fetch(`${config.crowdsecLapiUrl}/v1/decisions?ip=${encodeURIComponent(ip)}`, {
     method: 'DELETE',
-    headers: { 'X-Api-Key': config.crowdsecApiKey },
+    headers,
   });
   if (!res.ok) throw new Error(`CrowdSec LAPI DELETE ${res.status}`);
   return await res.json();

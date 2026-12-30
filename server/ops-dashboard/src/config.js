@@ -23,6 +23,8 @@ export const config = {
   uptimeKumaApiKey: process.env.UPTIME_KUMA_API_KEY || '',
   crowdsecLapiUrl: (process.env.CROWDSEC_LAPI_URL || 'http://127.0.0.1:8080').replace(/\/$/, ''),
   crowdsecApiKey: process.env.CROWDSEC_API_KEY || '',
+  crowdsecMachineId: process.env.CROWDSEC_MACHINE_ID || '',
+  crowdsecMachinePassword: process.env.CROWDSEC_MACHINE_PASSWORD || '',
   goaccessJsonPath: process.env.GOACCESS_JSON_PATH || '/data/goaccess/report.json',
   nginxMetricsLogPath: process.env.NGINX_METRICS_LOG_PATH || '/var/log/nginx/api-metrics.access.log',
   nginxAuthLogPath: process.env.NGINX_AUTH_LOG_PATH || '/var/log/nginx/auth-login.access.log',
