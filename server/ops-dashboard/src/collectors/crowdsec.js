@@ -41,18 +41,22 @@ export async function collectCrowdSec() {
     const jwt = await getWatcherJwt();
     if (jwt) {
       const headers = { Authorization: `Bearer ${jwt}`, 'User-Agent': 'spit-ops/2.0.0' };
-      const [decRes, alertRes] = await Promise.all([
-        fetch(`${config.crowdsecLapiUrl}/v1/decisions`, { headers, signal: controller.signal }),
+      const [activeRes, alertRes] = await Promise.all([
+        fetch(`${config.crowdsecLapiUrl}/v1/alerts?has_active_decision=true&limit=50`, {
+          headers,
+          signal: controller.signal,
+        }),
         fetch(`${config.crowdsecLapiUrl}/v1/alerts?limit=30`, { headers, signal: controller.signal }),
       ]);
 
-      const decisions = decRes.ok ? await decRes.json() : [];
+      const activeAlerts = activeRes.ok ? await activeRes.json() : [];
       const alerts = alertRes.ok ? await alertRes.json() : [];
+      const decisions = (Array.isArray(activeAlerts) ? activeAlerts : []).flatMap((a) => a.decisions || []);
 
       return {
         status: 'ok',
-        activeBanCount: Array.isArray(decisions) ? decisions.length : 0,
-        activeDecisions: (Array.isArray(decisions) ? decisions : []).slice(0, 50).map((d) => ({
+        activeBanCount: decisions.length,
+        activeDecisions: decisions.slice(0, 50).map((d) => ({
           id: d.id,
           ip: d.value,
           type: d.type,
