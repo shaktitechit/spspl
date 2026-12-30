@@ -18,6 +18,7 @@ export default function OverviewPage() {
   }, [range]);
 
   const sys = liveTick?.system || data?.system || {};
+  const host = data?.host || null;
   const avail = data?.availability || {};
   const docker = data?.docker || {};
   const lat = data?.latency || {};
@@ -25,19 +26,52 @@ export default function OverviewPage() {
 
   const upCount = (avail.monitors || []).filter((m) => m.up).length;
   const totalMon = (avail.monitors || []).length;
+  const uptimeHours = host?.uptimeSec != null ? Math.floor(host.uptimeSec / 3600) : null;
 
   return (
     <div className="space-y-6">
       {/* Top KPI Row */}
-      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3">
-        <KpiCard label="CPU Usage" value={sys.cpuUsedPct != null ? `${sys.cpuUsedPct}%` : 'N/A'} sub={sys.load1 != null ? `Load ${sys.load1}` : ''} />
-        <KpiCard label="Memory" value={sys.ramUsedPct != null ? `${sys.ramUsedPct}%` : 'N/A'} sub={sys.ramUsedGiB != null ? `${sys.ramUsedGiB} GiB` : ''} />
-        <KpiCard label="Disk (/)" value={sys.diskUsedPct != null ? `${sys.diskUsedPct}%` : 'N/A'} sub={sys.diskUsedGiB != null ? `${sys.diskUsedGiB} GB` : ''} />
+      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3">
+        <KpiCard
+          label="Health Score"
+          value={data?.healthScore != null ? `${data.healthScore}/100` : '—'}
+          sub={uptimeHours != null ? `Up ${uptimeHours}h` : 'Aggregated'}
+          accent={data?.healthScore >= 85 ? 'text-emerald-400' : 'text-amber-400'}
+        />
+        <KpiCard
+          label="CPU Usage"
+          value={sys.cpuUsedPct != null ? `${sys.cpuUsedPct}%` : 'N/A'}
+          sub={host?.load ? `Load ${host.load.load1}/${host.load.load5}/${host.load.load15}` : sys.load1 != null ? `Load ${sys.load1}` : ''}
+        />
+        <KpiCard
+          label="Memory"
+          value={sys.ramUsedPct != null ? `${sys.ramUsedPct}%` : 'N/A'}
+          sub={host?.mem ? `${host.mem.usedGiB}G (${host.mem.cachedGiB}G cache)` : sys.ramUsedGiB != null ? `${sys.ramUsedGiB} GiB` : ''}
+        />
+        <KpiCard label="Disk (/)" value={sys.diskUsedPct != null ? `${sys.diskUsedPct}%` : 'N/A'} sub={host?.tempC != null ? `Temp ${host.tempC}°C` : sys.diskUsedGiB != null ? `${sys.diskUsedGiB} GB` : ''} />
         <KpiCard label="Rx / Tx" value={sys.bandwidth?.rxMbps != null ? `${sys.bandwidth.rxMbps} / ${sys.bandwidth.txMbps}` : 'N/A'} sub="Mbps" accent="text-emerald-400" />
         <KpiCard label="Endpoints" value={totalMon ? `${upCount}/${totalMon}` : '—'} sub={avail.source || ''} accent={upCount === totalMon ? 'text-emerald-400' : 'text-amber-400'} />
         <KpiCard label="Containers" value={docker.total ? `${docker.running}/${docker.total}` : 'N/A'} sub="Running" />
         <KpiCard label="CrowdSec Bans" value={sec.activeBanCount ?? 0} sub={`${data?.openIncidents ?? 0} open incidents`} accent={sec.activeBanCount > 0 ? 'text-rose-400' : ''} />
       </div>
+
+      {host?.services?.length > 0 && (
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-3 flex flex-wrap items-center gap-2 text-xs">
+          <span className="font-semibold text-slate-400 mr-2">Host Services:</span>
+          {host.services.map((s) => (
+            <span
+              key={s.name}
+              className={`px-2 py-0.5 rounded-full border ${
+                s.state === 'active'
+                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400'
+                  : 'border-rose-500/30 bg-rose-500/10 text-rose-400'
+              }`}
+            >
+              {s.name}: {s.state}
+            </span>
+          ))}
+        </div>
+      )}
 
       {/* Time-Series Row */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">

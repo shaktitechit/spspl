@@ -21,7 +21,10 @@ export async function collectNginxLatencyAndErrors(filters = {}) {
     const reqTimes = [];
     const upstreamTimes = [];
     const statusCounts = { '2xx': 0, '3xx': 0, '4xx': 0, '5xx': 0, '429': 0 };
+    const methodCounts = {};
     const hostStats = new Map();
+    const ipStats = new Map();
+    const uriStats = new Map();
     const slowRequests = [];
     const errorRequests = [];
 
@@ -39,18 +42,34 @@ export async function collectNginxLatencyAndErrors(filters = {}) {
 
       const host = entry.host || 'unknown';
       const uri = entry.uri || '/';
+      const method = entry.method || 'GET';
+      const ip = entry.remote_addr || 'unknown';
+      const bytes = Number(entry.bytes_sent || 0);
       const s = Number(entry.status || 0);
       const rt = Number(entry.request_time || 0);
       const urtRaw = Number(entry.upstream_response_time);
       const urt = Number.isFinite(urtRaw) ? urtRaw : null;
 
       if (hostFilter && !host.toLowerCase().includes(hostFilter)) continue;
-      if (queryFilter && !uri.toLowerCase().includes(queryFilter) && !(entry.remote_addr || '').includes(queryFilter)) {
+      if (queryFilter && !uri.toLowerCase().includes(queryFilter) && !ip.includes(queryFilter)) {
         continue;
       }
 
       reqTimes.push(rt);
       if (urt !== null) upstreamTimes.push(urt);
+      methodCounts[method] = (methodCounts[method] || 0) + 1;
+
+      const ipCur = ipStats.get(ip) || { ip, requests: 0, errors: 0, bytesSent: 0 };
+      ipCur.requests++;
+      ipCur.bytesSent += bytes;
+      if (s >= 400) ipCur.errors++;
+      ipStats.set(ip, ipCur);
+
+      const uriCur = uriStats.get(uri) || { uri, requests: 0, errors: 0, bytesSent: 0 };
+      uriCur.requests++;
+      uriCur.bytesSent += bytes;
+      if (s >= 400) uriCur.errors++;
+      uriStats.set(uri, uriCur);
 
       if (s === 429) statusCounts['429']++;
       if (s >= 500) statusCounts['5xx']++;
@@ -120,6 +139,14 @@ export async function collectNginxLatencyAndErrors(filters = {}) {
       .sort((a, b) => b.requests - a.requests)
       .slice(0, 15);
 
+    const topSourceIps = Array.from(ipStats.values())
+      .sort((a, b) => b.requests - a.requests)
+      .slice(0, 15);
+
+    const topEndpoints = Array.from(uriStats.values())
+      .sort((a, b) => b.requests - a.requests)
+      .slice(0, 15);
+
     return {
       status: 'ok',
       sampleSize: reqTimes.length,
@@ -134,7 +161,10 @@ export async function collectNginxLatencyAndErrors(filters = {}) {
         p95: percentile(upstreamTimes, 95),
       },
       statusCounts,
+      methodCounts,
       topHosts,
+      topSourceIps,
+      topEndpoints,
       slowRequests: slowRequests.slice(-30).reverse(),
       recentErrors: errorRequests.slice(-50).reverse(),
     };
@@ -146,7 +176,10 @@ export async function collectNginxLatencyAndErrors(filters = {}) {
       latencyMs: { p50: 0, p90: 0, p95: 0, p99: 0 },
       upstreamLatencyMs: { p50: 0, p95: 0 },
       statusCounts: { '2xx': 0, '3xx': 0, '4xx': 0, '5xx': 0, '429': 0 },
+      methodCounts: {},
       topHosts: [],
+      topSourceIps: [],
+      topEndpoints: [],
       slowRequests: [],
       recentErrors: [],
     };

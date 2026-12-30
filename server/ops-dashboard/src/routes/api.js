@@ -15,6 +15,8 @@ import { collectNginxLatencyAndErrors } from '../collectors/nginxLogs.js';
 import { collectCrowdSec, deleteCrowdSecDecisionByIp } from '../collectors/crowdsec.js';
 import { collectDatabases } from '../collectors/databases.js';
 import { collectBackupsAndForecast } from '../collectors/backups.js';
+import { callHostAgent } from '../collectors/hostAgent.js';
+import { collectFirewallStatus } from '../collectors/firewall.js';
 
 export const apiRouter = express.Router();
 
@@ -66,21 +68,34 @@ apiRouter.use(requireAuth);
 
 apiRouter.get('/overview', async (req, res) => {
   const range = String(req.query.range || '15m');
-  const [availability, system, docker, traffic, security, latency] = await Promise.all([
+  const [availability, system, docker, traffic, security, latency, host] = await Promise.all([
     collectAvailability(),
     collectSystemAndBandwidth(range),
     collectDockerContainers(),
     collectGeoTraffic(),
     collectCrowdSec(),
     collectNginxLatencyAndErrors(),
+    callHostAgent('/host/metrics'),
   ]);
   const openIncidents = db.prepare("SELECT COUNT(*) AS c FROM incidents WHERE status != 'resolved'").get().c;
+
+  // Compute aggregated infrastructure health score (0-100)
+  let healthScore = 100;
+  if (system.cpuUsedPct > 85) healthScore -= 15;
+  if (system.ramUsedPct > 90) healthScore -= 15;
+  if (system.diskUsedPct > 85) healthScore -= 15;
+  if (availability.summary?.down > 0) healthScore -= Math.min(30, availability.summary.down * 10);
+  if (openIncidents > 0) healthScore -= Math.min(20, openIncidents * 5);
+  healthScore = Math.max(0, healthScore);
+
   res.json({
     ts: new Date().toISOString(),
     range,
+    healthScore,
     openIncidents,
     availability,
     system,
+    host: host.status === 'ok' ? host : null,
     docker,
     traffic,
     security,
@@ -110,7 +125,39 @@ apiRouter.get('/services/containers/:id/logs', async (req, res) => {
 });
 
 apiRouter.get('/traffic', async (_req, res) => {
-  res.json(await collectGeoTraffic());
+  const [geo, nginx] = await Promise.all([collectGeoTraffic(), collectNginxLatencyAndErrors()]);
+  res.json({
+    ...geo,
+    methodCounts: nginx.methodCounts || {},
+    topSourceIps: nginx.topSourceIps || [],
+    topEndpoints: nginx.topEndpoints || [],
+    statusCounts: nginx.statusCounts || {},
+  });
+});
+
+apiRouter.get('/firewall', async (_req, res) => {
+  res.json(await collectFirewallStatus());
+});
+
+apiRouter.post('/firewall/allow', requireRole('admin'), async (req, res) => {
+  const r = await callHostAgent('/firewall/allow', { method: 'POST', body: req.body || {} });
+  if (!r.ok) return res.status(r.httpStatus || 502).json({ error: r.error || r.stderr || 'Failed' });
+  logAudit(req.user.username, 'FIREWALL_ALLOW', req.body?.ip, req.body, req.ip);
+  res.json(r);
+});
+
+apiRouter.post('/firewall/deny', requireRole('admin'), async (req, res) => {
+  const r = await callHostAgent('/firewall/deny', { method: 'POST', body: req.body || {} });
+  if (!r.ok) return res.status(r.httpStatus || 502).json({ error: r.error || r.stderr || 'Failed' });
+  logAudit(req.user.username, 'FIREWALL_DENY', req.body?.ip, req.body, req.ip);
+  res.json(r);
+});
+
+apiRouter.post('/firewall/backup', requireRole('admin'), async (req, res) => {
+  const r = await callHostAgent('/firewall/backup', { method: 'POST', body: {} });
+  if (!r.ok) return res.status(r.httpStatus || 502).json({ error: r.error || r.stderr || 'Backup failed' });
+  logAudit(req.user.username, 'FIREWALL_BACKUP', 'spit', r.stdout, req.ip);
+  res.json(r);
 });
 
 apiRouter.get('/apm', async (req, res) => {
@@ -125,6 +172,13 @@ apiRouter.get('/security', async (_req, res) => {
 apiRouter.get('/databases', async (_req, res) => {
   const [dbs, bf] = await Promise.all([collectDatabases(), collectBackupsAndForecast()]);
   res.json({ ...dbs, ...bf });
+});
+
+apiRouter.post('/security/decisions', requireRole('admin'), async (req, res) => {
+  const r = await callHostAgent('/crowdsec/ban', { method: 'POST', body: req.body || {} });
+  if (!r.ok) return res.status(r.httpStatus || 502).json({ error: r.error || r.stderr || 'Ban failed' });
+  logAudit(req.user.username, 'CROWDSEC_BAN', req.body?.ip, req.body, req.ip);
+  res.json(r);
 });
 
 apiRouter.delete('/security/decisions/:ip', requireRole('admin'), async (req, res) => {

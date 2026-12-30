@@ -100,6 +100,53 @@ export default function TrafficPage() {
           </div>
         </div>
       </div>
+
+      {/* V2.1 HTTP Methods & Top Source IPs */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+          <h2 className="text-sm font-semibold">HTTP Methods &amp; Status Distribution (Live NGINX Log)</h2>
+          <div className="flex flex-wrap gap-2 text-xs">
+            {Object.entries(data.methodCounts || {}).map(([method, count]) => (
+              <span key={method} className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 font-mono">
+                {method}: <span className="text-indigo-400">{count}</span>
+              </span>
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-2 text-xs pt-2">
+            {Object.entries(data.statusCounts || {}).map(([code, count]) => (
+              <span key={code} className="px-2.5 py-1 rounded-lg bg-slate-950 border border-slate-800 font-mono">
+                {code}: <span className={code === '5xx' ? 'text-rose-400' : 'text-emerald-400'}>{count}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-4 space-y-3">
+          <h2 className="text-sm font-semibold">Top Source IPs &amp; Bandwidth</h2>
+          <div className="overflow-x-auto max-h-64">
+            <table className="w-full text-left text-xs">
+              <thead className="text-slate-400 border-b border-slate-200 dark:border-slate-800">
+                <tr>
+                  <th className="py-2">Client IP</th>
+                  <th className="py-2">Requests</th>
+                  <th className="py-2">Errors</th>
+                  <th className="py-2">Bandwidth</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 dark:divide-slate-800">
+                {(data.topSourceIps || []).map((row) => (
+                  <tr key={row.ip}>
+                    <td className="py-1.5 font-mono">{row.ip}</td>
+                    <td className="py-1.5 font-mono">{row.requests.toLocaleString()}</td>
+                    <td className="py-1.5 font-mono text-amber-400">{row.errors}</td>
+                    <td className="py-1.5 font-mono text-slate-400">{fmtBytes(row.bytesSent)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

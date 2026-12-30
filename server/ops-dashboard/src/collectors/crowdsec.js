@@ -1,4 +1,41 @@
 import { config } from '../config.js';
+import { callHostAgent } from './hostAgent.js';
+
+function classifyScenario(scenario = '') {
+  const s = scenario.toLowerCase();
+  if (s.includes('brute') || s.includes('ssh')) return 'Brute Force';
+  if (s.includes('cve') || s.includes('exploit') || s.includes('sqli') || s.includes('xss')) return 'CVE / Exploit';
+  if (s.includes('probing') || s.includes('crawl') || s.includes('scan') || s.includes('sensitive')) return 'HTTP Probing';
+  return 'Other';
+}
+
+function summarizeAlerts(recentAlerts = []) {
+  const ipMap = new Map();
+  const catMap = new Map();
+  const geoMap = new Map();
+
+  for (const a of recentAlerts) {
+    if (a.sourceIp) {
+      const cur = ipMap.get(a.sourceIp) || { ip: a.sourceIp, country: a.country || '', alerts: 0, events: 0 };
+      cur.alerts++;
+      cur.events += Number(a.eventsCount || 0);
+      ipMap.set(a.sourceIp, cur);
+    }
+    const cat = classifyScenario(a.scenario);
+    catMap.set(cat, (catMap.get(cat) || 0) + 1);
+    const cn = a.country || 'Unknown';
+    geoMap.set(cn, (geoMap.get(cn) || 0) + 1);
+  }
+
+  return {
+    topAttackingIps: Array.from(ipMap.values()).sort((a, b) => b.alerts - a.alerts).slice(0, 10),
+    attackCategories: Array.from(catMap.entries()).map(([category, count]) => ({ category, count })),
+    countryStats: Array.from(geoMap.entries())
+      .map(([country, count]) => ({ country, count }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 10),
+  };
+}
 
 let cachedJwt = null;
 let jwtExpiresAt = 0;
@@ -53,6 +90,17 @@ export async function collectCrowdSec() {
       const alerts = alertRes.ok ? await alertRes.json() : [];
       const decisions = (Array.isArray(activeAlerts) ? activeAlerts : []).flatMap((a) => a.decisions || []);
 
+      const recentAlerts = (Array.isArray(alerts) ? alerts : []).slice(0, 25).map((a) => ({
+        id: a.id,
+        scenario: a.scenario,
+        sourceIp: a.source?.ip || '',
+        country: a.source?.cn || '',
+        asName: a.source?.as_name || '',
+        eventsCount: a.events_count,
+        createdAt: a.created_at,
+      }));
+      const hostDetails = await callHostAgent('/crowdsec/details');
+
       return {
         status: 'ok',
         activeBanCount: decisions.length,
@@ -64,15 +112,9 @@ export async function collectCrowdSec() {
           duration: d.duration,
           origin: d.origin,
         })),
-        recentAlerts: (Array.isArray(alerts) ? alerts : []).slice(0, 25).map((a) => ({
-          id: a.id,
-          scenario: a.scenario,
-          sourceIp: a.source?.ip || '',
-          country: a.source?.cn || '',
-          asName: a.source?.as_name || '',
-          eventsCount: a.events_count,
-          createdAt: a.created_at,
-        })),
+        recentAlerts,
+        ...summarizeAlerts(recentAlerts),
+        hostDetails: hostDetails.status === 'ok' ? hostDetails : null,
       };
     }
 

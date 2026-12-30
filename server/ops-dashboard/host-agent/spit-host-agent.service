@@ -1,0 +1,14 @@
+[Unit]
+Description=spit OPS Dashboard Host Agent (127.0.0.1:9110)
+After=network.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/spit-host-agent.env
+ExecStart=/usr/bin/node /opt/medica/server/ops-dashboard/host-agent/agent.mjs
+Restart=always
+RestartSec=3
+NoNewPrivileges=false
+
+[Install]
+WantedBy=multi-user.target
