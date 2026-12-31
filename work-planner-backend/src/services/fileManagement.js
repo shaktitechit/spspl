@@ -289,26 +289,69 @@ async function uploadMulterFile(file, resourceType = 'work_plan_expense', resour
   }
 
   const initiate = initiateRes.data;
-  const { fileId, presignedUrl, headers = {} } = initiate;
+  const { fileId, presignedUrl, headers = {}, uploadMode, partSizeBytes, partCount } = initiate;
 
-  const putHeaders = { ...headers };
-  if (!putHeaders['Content-Type'] && !putHeaders['content-type']) {
-    putHeaders['Content-Type'] = mimeType;
+  if (uploadMode === 'multipart' || (!presignedUrl && partSizeBytes && partCount)) {
+    const chunkSize = Number(partSizeBytes) || 5 * 1024 * 1024;
+    const totalParts = Number(partCount) || Math.ceil(sizeBytes / chunkSize);
+    const completedParts = [];
+
+    for (let partNumber = 1; partNumber <= totalParts; partNumber++) {
+      const start = (partNumber - 1) * chunkSize;
+      const end = Math.min(start + chunkSize, sizeBytes);
+      const chunk = file.buffer.subarray(start, end);
+
+      const partUrlRes = await axios.post(
+        `${FILE_MANAGEMENT_API_URL}/files/upload/part-url`,
+        { fileId, partNumber },
+        { headers: fmHeaders({ 'Content-Type': 'application/json' }) },
+      );
+
+      const partUrl = partUrlRes.data?.url;
+      if (!partUrl) {
+        throw new Error(`File Management part-url missing for part ${partNumber}`);
+      }
+
+      const putRes = await axios.put(partUrl, chunk, {
+        maxBodyLength: Infinity,
+        maxContentLength: Infinity,
+      });
+
+      const etag = putRes.headers?.etag || putRes.headers?.ETag;
+      if (!etag) {
+        throw new Error(`Missing ETag header from storage for part ${partNumber}`);
+      }
+      completedParts.push({ partNumber, etag });
+    }
+
+    await axios.post(
+      `${FILE_MANAGEMENT_API_URL}/files/upload/complete`,
+      { fileId, parts: completedParts },
+      { headers: fmHeaders({ 'Content-Type': 'application/json' }) },
+    );
+  } else {
+    if (!presignedUrl) {
+      throw new Error('File Management initiate did not return presignedUrl');
+    }
+    const putHeaders = { ...headers };
+    if (!putHeaders['Content-Type'] && !putHeaders['content-type']) {
+      putHeaders['Content-Type'] = mimeType;
+    }
+
+    await axios.put(presignedUrl, file.buffer, {
+      headers: putHeaders,
+      maxBodyLength: Infinity,
+      maxContentLength: Infinity,
+    });
+
+    await axios.post(
+      `${FILE_MANAGEMENT_API_URL}/files/upload/complete`,
+      { fileId },
+      {
+        headers: fmHeaders({ 'Content-Type': 'application/json' }),
+      },
+    );
   }
-
-  await axios.put(presignedUrl, file.buffer, {
-    headers: putHeaders,
-    maxBodyLength: Infinity,
-    maxContentLength: Infinity,
-  });
-
-  await axios.post(
-    `${FILE_MANAGEMENT_API_URL}/files/upload/complete`,
-    { fileId },
-    {
-      headers: fmHeaders({ 'Content-Type': 'application/json' }),
-    },
-  );
 
   const meta = await waitUntilFileAccessible(fileId);
   const viewUrl = await getViewPresignedUrl(fileId);
