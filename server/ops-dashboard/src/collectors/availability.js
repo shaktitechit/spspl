@@ -155,7 +155,7 @@ export async function collectAvailability() {
           return { name: url, url, up: false, httpStatus: 0, latencyMs: 0, sslDaysLeft: null };
         }
 
-        const probe = await probeEndpointDirect(parsed, 8000);
+        const probe = await probeEndpointDirect(parsed, 15000);
         const sslDaysLeft =
           probe.sslDaysLeft != null
             ? probe.sslDaysLeft
