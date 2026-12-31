@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useActiveWorkspace } from "@/hooks/useActiveWorkspace";
+import { getIstTodayIso } from "@/lib/date";
 import { NoWorkspaceState } from "@/components/hrms/NoWorkspaceState";
 import {
   useCreateHolidayMutation,
@@ -132,7 +133,7 @@ export default function AttendanceSettingsPage() {
     graceMinutes: workspace?.settings?.graceMinutes ?? 15,
   });
   const [holidayForm, setHolidayForm] = useState({
-    date: new Date().toISOString().slice(0, 10),
+    date: getIstTodayIso(),
     name: "",
     type: "public" as const,
   });

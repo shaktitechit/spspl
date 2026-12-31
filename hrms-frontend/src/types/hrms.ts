@@ -176,6 +176,15 @@ export type ShiftRotationSlot = {
   endTime: string;
 };
 
+export type ShiftRuleOverrides = {
+  lateGraceMinutes?: number | null;
+  earlyOutGraceMinutes?: number | null;
+  halfDayThresholdMinutes?: number | null;
+  cutoffTime?: string | null;
+  maxBreakMinutes?: number | null;
+  overtimeThresholdMinutes?: number | null;
+};
+
 export type Shift = {
   _id: string;
   workspaceId: string;
@@ -197,6 +206,7 @@ export type Shift = {
   halfDayMinutes: number;
   fullDayMinutes: number;
   weeklyOffDays: number[];
+  ruleOverrides?: ShiftRuleOverrides;
   isDefault: boolean;
   isActive: boolean;
 };
@@ -214,9 +224,17 @@ export type Employee = {
   departmentId?: Department | string | null;
   designation?: string;
   shiftId?: Shift | string | null;
+  reportingManagerId?: Employee | string | null;
   joiningDate?: string;
   employmentType: "full_time" | "part_time" | "contract" | "intern";
   status: "active" | "deactivated";
+  statusActionDate?: string;
+  statusChangeReason?: string;
+  businessUnit?: string;
+  officialPhone?: string;
+  hasOfficialPhone?: boolean;
+  hasLaptop?: boolean;
+  isKitEngineer?: boolean;
   salaryStructure: {
     basic: number;
     hra: number;
@@ -232,8 +250,26 @@ export type Employee = {
     maritalStatus?: string;
     bloodGroup?: string;
     personalEmail?: string;
+    fatherName?: string;
+    motherName?: string;
+    spouseName?: string;
+    physicallyChallenged?: boolean;
     currentAddress?: string;
     permanentAddress?: string;
+    presentAddress?: {
+      line1?: string;
+      line2?: string;
+      city?: string;
+      state?: string;
+      postalCode?: string;
+    };
+    permanentAddressDetails?: {
+      line1?: string;
+      line2?: string;
+      city?: string;
+      state?: string;
+      postalCode?: string;
+    };
   };
   emergencyContact?: {
     name?: string;
@@ -246,12 +282,15 @@ export type Employee = {
     accountNumber?: string;
     ifscCode?: string;
     branch?: string;
+    vpa?: string;
   };
   statutoryIds?: {
     pan?: string;
     aadhaar?: string;
+    aadhaarEnrollmentNumber?: string;
     uan?: string;
     esic?: string;
+    pfNumber?: string;
   };
   notes?: string;
 };
@@ -279,7 +318,7 @@ export type EmployeeAsset = {
   employeeId: string;
   assetName: string;
   assetCode: string;
-  category: "laptop" | "mobile" | "access_card" | "vehicle" | "other";
+  category: "laptop" | "mobile" | "access_card" | "vehicle" | "kit" | "other";
   serialNumber?: string;
   assignedDate?: string;
   returnDate?: string;
@@ -492,6 +531,8 @@ export type EmailAutomationRuleKey =
   | "breakExceededAlert"
   | "overtimeLoggedAlert"
   | "regularisationRequestAlert"
+  | "morningSummaryDigest"
+  | "eveningSummaryDigest"
   | "dailySummaryDigest";
 
 export type EmailRecipientType = "employee" | "manager" | "hr_admin" | "custom";
@@ -524,6 +565,8 @@ export type EmailAutomationRules = {
   breakExceededAlert: EmailAutomationRuleConfig;
   overtimeLoggedAlert: EmailAutomationRuleConfig;
   regularisationRequestAlert: EmailAutomationRuleConfig;
+  morningSummaryDigest?: EmailAutomationRuleConfig;
+  eveningSummaryDigest?: EmailAutomationRuleConfig;
   dailySummaryDigest: EmailAutomationRuleConfig;
 };
 

@@ -5,6 +5,7 @@ import { Save, Send } from "lucide-react";
 import { toast } from "sonner";
 import { useUpdateEmployeeMutation } from "@/store/api/employeeApiSlice";
 import { useCreateSalaryRevisionMutation } from "@/store/api/salaryApiSlice";
+import { getIstTodayIso } from "@/lib/date";
 import type { Employee } from "@/types/hrms";
 
 export function EmployeeSalaryStructureTab({
@@ -22,7 +23,7 @@ export function EmployeeSalaryStructureTab({
   const [sal, setSal] = useState({ basic: 0, hra: 0, allowances: 0, deductions: 0 });
   const [rev, setRev] = useState({
     proposedCtc: 0,
-    effectiveFrom: new Date().toISOString().slice(0, 10),
+    effectiveFrom: getIstTodayIso(),
     reason: "",
   });
 

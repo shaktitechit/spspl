@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { useActiveWorkspace } from "@/hooks/useActiveWorkspace";
+import { formatDateInIst, getIstTodayIso } from "@/lib/date";
 import { NoWorkspaceState } from "@/components/hrms/NoWorkspaceState";
 import { EmployeeMultiSelect } from "@/components/hrms/EmployeeMultiSelect";
 import { useGetAuthDepartmentsQuery } from "@/store/api/directoryApiSlice";
@@ -59,7 +60,7 @@ function addDaysIso(iso: string, delta: number) {
 }
 
 function toIsoDate(d: Date) {
-  return d.toISOString().slice(0, 10);
+  return formatDateInIst(d);
 }
 
 function getMonday(d: Date) {
@@ -110,7 +111,24 @@ type ShiftFormState = {
   halfDayMinutes: number;
   fullDayMinutes: number;
   weeklyOffDays: number[];
+  ruleOverrides: {
+    lateGraceMinutes: string;
+    earlyOutGraceMinutes: string;
+    halfDayThresholdMinutes: string;
+    cutoffTime: string;
+    maxBreakMinutes: string;
+    overtimeThresholdMinutes: string;
+  };
   isDefault: boolean;
+};
+
+const EMPTY_RULE_OVERRIDES = {
+  lateGraceMinutes: "",
+  earlyOutGraceMinutes: "",
+  halfDayThresholdMinutes: "",
+  cutoffTime: "",
+  maxBreakMinutes: "",
+  overtimeThresholdMinutes: "",
 };
 
 const INITIAL_FORM: ShiftFormState = {
@@ -128,6 +146,7 @@ const INITIAL_FORM: ShiftFormState = {
   halfDayMinutes: 240,
   fullDayMinutes: 480,
   weeklyOffDays: [0],
+  ruleOverrides: { ...EMPTY_RULE_OVERRIDES },
   isDefault: false,
 };
 
@@ -151,7 +170,9 @@ export default function ShiftsRostersPage() {
   const [rosterDept, setRosterDept] = useState("all");
   const [selectedRosterEmpIds, setSelectedRosterEmpIds] = useState<string[]>([]);
   const [showBulkRoster, setShowBulkRoster] = useState(false);
-  const [weekStart, setWeekStart] = useState(() => toIsoDate(getMonday(new Date())));
+  const [weekStart, setWeekStart] = useState(() =>
+    toIsoDate(getMonday(new Date(`${getIstTodayIso()}T00:00:00+05:30`)))
+  );
   const weekEnd = useMemo(() => addDaysIso(weekStart, 6), [weekStart]);
 
   const { data: authDeptsRes } = useGetAuthDepartmentsQuery(undefined, {
@@ -240,6 +261,29 @@ export default function ShiftsRostersPage() {
       halfDayMinutes: s.halfDayMinutes ?? 240,
       fullDayMinutes: s.fullDayMinutes ?? 480,
       weeklyOffDays: s.weeklyOffDays ?? [0],
+      ruleOverrides: {
+        lateGraceMinutes:
+          s.ruleOverrides?.lateGraceMinutes != null
+            ? String(s.ruleOverrides.lateGraceMinutes)
+            : "",
+        earlyOutGraceMinutes:
+          s.ruleOverrides?.earlyOutGraceMinutes != null
+            ? String(s.ruleOverrides.earlyOutGraceMinutes)
+            : "",
+        halfDayThresholdMinutes:
+          s.ruleOverrides?.halfDayThresholdMinutes != null
+            ? String(s.ruleOverrides.halfDayThresholdMinutes)
+            : "",
+        cutoffTime: s.ruleOverrides?.cutoffTime || "",
+        maxBreakMinutes:
+          s.ruleOverrides?.maxBreakMinutes != null
+            ? String(s.ruleOverrides.maxBreakMinutes)
+            : "",
+        overtimeThresholdMinutes:
+          s.ruleOverrides?.overtimeThresholdMinutes != null
+            ? String(s.ruleOverrides.overtimeThresholdMinutes)
+            : "",
+      },
       isDefault: s.isDefault ?? false,
     });
   };
@@ -284,6 +328,9 @@ export default function ShiftsRostersPage() {
     e.preventDefault();
     if (!workspaceId || !shiftForm.name.trim()) return;
 
+    const toNumOrNull = (val: string) =>
+      val.trim() === "" ? null : Number(val);
+
     const body: Partial<Shift> = {
       shiftType: shiftForm.shiftType,
       name: shiftForm.name.trim(),
@@ -298,6 +345,14 @@ export default function ShiftsRostersPage() {
       halfDayMinutes: Number(shiftForm.halfDayMinutes),
       fullDayMinutes: Number(shiftForm.fullDayMinutes),
       weeklyOffDays: shiftForm.weeklyOffDays,
+      ruleOverrides: {
+        lateGraceMinutes: toNumOrNull(shiftForm.ruleOverrides.lateGraceMinutes),
+        earlyOutGraceMinutes: toNumOrNull(shiftForm.ruleOverrides.earlyOutGraceMinutes),
+        halfDayThresholdMinutes: toNumOrNull(shiftForm.ruleOverrides.halfDayThresholdMinutes),
+        cutoffTime: shiftForm.ruleOverrides.cutoffTime.trim() || null,
+        maxBreakMinutes: toNumOrNull(shiftForm.ruleOverrides.maxBreakMinutes),
+        overtimeThresholdMinutes: toNumOrNull(shiftForm.ruleOverrides.overtimeThresholdMinutes),
+      },
       isDefault: shiftForm.isDefault,
     };
 
@@ -767,6 +822,144 @@ export default function ShiftsRostersPage() {
                     />
                     <span>Set as workspace default shift</span>
                   </label>
+
+                  <div className="border-t border-border pt-3 space-y-2.5">
+                    <div>
+                      <div className="text-[11px] font-bold text-foreground">
+                        Punctuality, Cutoff & Break Overrides (Optional)
+                      </div>
+                      <div className="text-[10px] text-muted">
+                        Leave blank to inherit from Workspace Automation Rules. Shift values take
+                        priority when set.
+                      </div>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-muted mb-1">
+                          Late Grace (min)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          placeholder="Workspace default"
+                          value={shiftForm.ruleOverrides.lateGraceMinutes}
+                          onChange={(e) =>
+                            setShiftForm((f) => ({
+                              ...f,
+                              ruleOverrides: {
+                                ...f.ruleOverrides,
+                                lateGraceMinutes: e.target.value,
+                              },
+                            }))
+                          }
+                          className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-muted mb-1">
+                          Early Out Grace (min)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          placeholder="Workspace default"
+                          value={shiftForm.ruleOverrides.earlyOutGraceMinutes}
+                          onChange={(e) =>
+                            setShiftForm((f) => ({
+                              ...f,
+                              ruleOverrides: {
+                                ...f.ruleOverrides,
+                                earlyOutGraceMinutes: e.target.value,
+                              },
+                            }))
+                          }
+                          className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-muted mb-1">
+                          Half-Day Threshold (min)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          placeholder="Workspace default"
+                          value={shiftForm.ruleOverrides.halfDayThresholdMinutes}
+                          onChange={(e) =>
+                            setShiftForm((f) => ({
+                              ...f,
+                              ruleOverrides: {
+                                ...f.ruleOverrides,
+                                halfDayThresholdMinutes: e.target.value,
+                              },
+                            }))
+                          }
+                          className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-muted mb-1">
+                          Cutoff Time (HH:mm)
+                        </label>
+                        <input
+                          type="time"
+                          value={shiftForm.ruleOverrides.cutoffTime}
+                          onChange={(e) =>
+                            setShiftForm((f) => ({
+                              ...f,
+                              ruleOverrides: {
+                                ...f.ruleOverrides,
+                                cutoffTime: e.target.value,
+                              },
+                            }))
+                          }
+                          className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-muted mb-1">
+                          Max Break (min)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          placeholder="Workspace default"
+                          value={shiftForm.ruleOverrides.maxBreakMinutes}
+                          onChange={(e) =>
+                            setShiftForm((f) => ({
+                              ...f,
+                              ruleOverrides: {
+                                ...f.ruleOverrides,
+                                maxBreakMinutes: e.target.value,
+                              },
+                            }))
+                          }
+                          className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] font-semibold text-muted mb-1">
+                          OT Threshold (min)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          placeholder="Workspace default"
+                          value={shiftForm.ruleOverrides.overtimeThresholdMinutes}
+                          onChange={(e) =>
+                            setShiftForm((f) => ({
+                              ...f,
+                              ruleOverrides: {
+                                ...f.ruleOverrides,
+                                overtimeThresholdMinutes: e.target.value,
+                              },
+                            }))
+                          }
+                          className="w-full rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs"
+                        />
+                      </div>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>

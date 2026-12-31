@@ -10,6 +10,7 @@ const { isWeeklyOffDate } = require('../../utils/weeklyOff');
 const { triggerRuleEmail } = require('./emailAutomation.service');
 const { evaluateAttendanceRules } = require('./attendanceRuleEngine');
 const { ApiError } = require('../../utils/ApiError');
+const { getTodayInTimezone } = require('../../utils/dateTimezone');
 
 function isValidIsoDate(d) {
   return typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d);
@@ -156,6 +157,27 @@ async function listShifts(workspaceId) {
   return Shift.find({ workspaceId }).sort({ isDefault: -1, name: 1 }).lean();
 }
 
+function sanitizeRuleOverrides(raw) {
+  if (!raw || typeof raw !== 'object') return {};
+  const numOrNull = (val) => {
+    if (val === '' || val === null || val === undefined) return null;
+    const n = Number(val);
+    return Number.isFinite(n) && n >= 0 ? n : null;
+  };
+  const strOrNull = (val) => {
+    const s = String(val || '').trim();
+    return s || null;
+  };
+  return {
+    lateGraceMinutes: numOrNull(raw.lateGraceMinutes),
+    earlyOutGraceMinutes: numOrNull(raw.earlyOutGraceMinutes),
+    halfDayThresholdMinutes: numOrNull(raw.halfDayThresholdMinutes),
+    cutoffTime: strOrNull(raw.cutoffTime),
+    maxBreakMinutes: numOrNull(raw.maxBreakMinutes),
+    overtimeThresholdMinutes: numOrNull(raw.overtimeThresholdMinutes),
+  };
+}
+
 async function createShift(workspaceId, payload) {
   const name = String(payload?.name || '').trim();
   if (!name) throw new ApiError(400, 'Shift name is required');
@@ -179,6 +201,7 @@ async function createShift(workspaceId, payload) {
     halfDayMinutes: Number(payload?.halfDayMinutes ?? 240),
     fullDayMinutes: Number(payload?.fullDayMinutes ?? 480),
     weeklyOffDays: Array.isArray(payload?.weeklyOffDays) ? payload.weeklyOffDays : [0],
+    ruleOverrides: sanitizeRuleOverrides(payload?.ruleOverrides),
     isDefault: Boolean(payload?.isDefault),
   });
 }
@@ -212,6 +235,9 @@ async function updateShift(workspaceId, shiftId, payload) {
     if (payload[f] !== undefined) {
       shift[f] = payload[f];
     }
+  }
+  if (payload.ruleOverrides !== undefined) {
+    shift.ruleOverrides = sanitizeRuleOverrides(payload.ruleOverrides);
   }
   await shift.save();
   return shift;
@@ -579,7 +605,7 @@ async function copyRosterWeek(workspaceId, payload, user) {
 
 // --- Daily Register & 9-Metric Summary ---
 async function getDailyAttendance(workspaceId, date, { department } = {}) {
-  const targetDate = isValidIsoDate(date) ? date : new Date().toISOString().slice(0, 10);
+  const targetDate = isValidIsoDate(date) ? date : getTodayInTimezone('Asia/Kolkata');
 
   const empFilter = { workspaceId, status: 'active' };
   if (department && department !== 'all') {

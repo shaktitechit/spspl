@@ -7,10 +7,11 @@ const LeaveType = require('../../models/LeaveType.model');
 const LeaveRequest = require('../../models/LeaveRequest.model');
 const Department = require('../../models/Department.model');
 const { ApiError } = require('../../utils/ApiError');
+const { getTodayInTimezone } = require('../../utils/dateTimezone');
 const { isHrmsAdmin } = require('../auth/auth.constants');
 
 function todayIsoDate() {
-  return new Date().toISOString().slice(0, 10);
+  return getTodayInTimezone('Asia/Kolkata');
 }
 
 async function listWorkspaces(user, { includeArchived = false } = {}) {
@@ -85,6 +86,7 @@ async function createWorkspace(payload, user) {
     timezone: String(payload?.timezone || 'Asia/Kolkata').trim(),
     currency: String(payload?.currency || 'INR').trim().toUpperCase(),
     settings: payload?.settings || {},
+    organizationProfile: payload?.organizationProfile || {},
     createdBy: {
       userId,
       name: user?.name || '',

@@ -83,6 +83,39 @@ const employeeSchema = new mongoose.Schema(
       default: 'active',
       index: true,
     },
+    statusActionDate: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    statusChangeReason: {
+      type: String,
+      trim: true,
+      maxlength: 200,
+      default: '',
+    },
+    businessUnit: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    officialPhone: {
+      type: String,
+      trim: true,
+      default: '',
+    },
+    hasOfficialPhone: {
+      type: Boolean,
+      default: false,
+    },
+    hasLaptop: {
+      type: Boolean,
+      default: false,
+    },
+    isKitEngineer: {
+      type: Boolean,
+      default: false,
+    },
     salaryStructure: {
       basic: { type: Number, default: 0, min: 0 },
       hra: { type: Number, default: 0, min: 0 },
@@ -109,8 +142,26 @@ const employeeSchema = new mongoose.Schema(
       maritalStatus: { type: String, trim: true, default: '' },
       bloodGroup: { type: String, trim: true, default: '' },
       personalEmail: { type: String, trim: true, lowercase: true, default: '' },
+      fatherName: { type: String, trim: true, default: '' },
+      motherName: { type: String, trim: true, default: '' },
+      spouseName: { type: String, trim: true, default: '' },
+      physicallyChallenged: { type: Boolean, default: false },
       currentAddress: { type: String, trim: true, default: '' },
       permanentAddress: { type: String, trim: true, default: '' },
+      presentAddress: {
+        line1: { type: String, trim: true, default: '' },
+        line2: { type: String, trim: true, default: '' },
+        city: { type: String, trim: true, default: '' },
+        state: { type: String, trim: true, default: '' },
+        postalCode: { type: String, trim: true, default: '' },
+      },
+      permanentAddressDetails: {
+        line1: { type: String, trim: true, default: '' },
+        line2: { type: String, trim: true, default: '' },
+        city: { type: String, trim: true, default: '' },
+        state: { type: String, trim: true, default: '' },
+        postalCode: { type: String, trim: true, default: '' },
+      },
     },
     emergencyContact: {
       name: { type: String, trim: true, default: '' },
@@ -123,12 +174,15 @@ const employeeSchema = new mongoose.Schema(
       accountNumber: { type: String, trim: true, default: '' },
       ifscCode: { type: String, trim: true, uppercase: true, default: '' },
       branch: { type: String, trim: true, default: '' },
+      vpa: { type: String, trim: true, default: '' },
     },
     statutoryIds: {
       pan: { type: String, trim: true, uppercase: true, default: '' },
       aadhaar: { type: String, trim: true, default: '' },
+      aadhaarEnrollmentNumber: { type: String, trim: true, default: '' },
       uan: { type: String, trim: true, default: '' },
       esic: { type: String, trim: true, default: '' },
+      pfNumber: { type: String, trim: true, default: '' },
     },
     notes: {
       type: String,

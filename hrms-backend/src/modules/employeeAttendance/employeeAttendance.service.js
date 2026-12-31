@@ -17,7 +17,7 @@ const { evaluateAttendanceRules } = require('../attendance/attendanceRuleEngine'
 
 function formatInTimezone(dateObj, timeZone) {
   try {
-    const tz = timeZone || 'UTC';
+    const tz = timeZone || 'Asia/Kolkata';
     const date = new Intl.DateTimeFormat('en-CA', {
       timeZone: tz,
       year: 'numeric',
@@ -40,9 +40,9 @@ function formatInTimezone(dateObj, timeZone) {
   }
 }
 
-function resolveUserDateTime(payload = {}, workspaceTimezone = 'UTC') {
+function resolveUserDateTime(payload = {}, workspaceTimezone = 'Asia/Kolkata') {
   const now = new Date();
-  const tz = payload?.clientTimezone || workspaceTimezone || 'UTC';
+  const tz = payload?.clientTimezone || workspaceTimezone || 'Asia/Kolkata';
   const fallback = formatInTimezone(now, tz);
   const date =
     typeof payload?.clientDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(payload.clientDate)

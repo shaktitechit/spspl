@@ -1,16 +1,28 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { ExternalLink, Laptop, Paperclip, Plus, RotateCcw, Trash2, Upload } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  ExternalLink,
+  Laptop,
+  Paperclip,
+  Plus,
+  RotateCcw,
+  Save,
+  Smartphone,
+  Trash2,
+  Upload,
+} from "lucide-react";
 import { toast } from "sonner";
 import {
   useAddEmployeeAssetMutation,
   useDeleteEmployeeAssetMutation,
   useGetEmployeeAssetsQuery,
   useUpdateEmployeeAssetMutation,
+  useUpdateEmployeeMutation,
 } from "@/store/api/employeeApiSlice";
 import { publicHrmsApiOrigin } from "@/lib/env";
-import type { EmployeeAsset } from "@/types/hrms";
+import { getIstTodayIso } from "@/lib/date";
+import type { Employee, EmployeeAsset } from "@/types/hrms";
 
 function resolveHrmsFileUrl(url?: string) {
   if (!url) return "";
@@ -21,15 +33,59 @@ function resolveHrmsFileUrl(url?: string) {
 export function EmployeeAssetsTab({
   workspaceId,
   employeeId,
+  employee,
 }: {
   workspaceId: string;
   employeeId: string;
+  employee: Employee;
 }) {
   const { data, isLoading } = useGetEmployeeAssetsQuery({ workspaceId, employeeId });
   const [addAsset, { isLoading: adding }] = useAddEmployeeAssetMutation();
   const [updateAsset] = useUpdateEmployeeAssetMutation();
   const [deleteAsset] = useDeleteEmployeeAssetMutation();
+  const [updateEmployee, { isLoading: savingEquipment }] = useUpdateEmployeeMutation();
   const filesInputRef = useRef<HTMLInputElement | null>(null);
+
+  const [equipmentForm, setEquipmentForm] = useState({
+    officialPhone: employee.officialPhone || "",
+    hasOfficialPhone: Boolean(employee.hasOfficialPhone),
+    hasLaptop: Boolean(employee.hasLaptop),
+    isKitEngineer: Boolean(employee.isKitEngineer),
+    liveTrackingEnabled: Boolean(employee.liveTrackingEnabled),
+  });
+
+  useEffect(() => {
+    setEquipmentForm({
+      officialPhone: employee.officialPhone || "",
+      hasOfficialPhone: Boolean(employee.hasOfficialPhone),
+      hasLaptop: Boolean(employee.hasLaptop),
+      isKitEngineer: Boolean(employee.isKitEngineer),
+      liveTrackingEnabled: Boolean(employee.liveTrackingEnabled),
+    });
+  }, [employee]);
+
+  const handleSaveEquipment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await updateEmployee({
+        workspaceId,
+        employeeId,
+        body: {
+          officialPhone: equipmentForm.officialPhone.trim(),
+          hasOfficialPhone: equipmentForm.hasOfficialPhone,
+          hasLaptop: equipmentForm.hasLaptop,
+          isKitEngineer: equipmentForm.isKitEngineer,
+          liveTrackingEnabled: equipmentForm.liveTrackingEnabled,
+        },
+      }).unwrap();
+      toast.success("Equipment & official contact updated");
+    } catch (err: unknown) {
+      const msg =
+        (err as { data?: { message?: string } })?.data?.message ||
+        "Failed to update equipment & official contact";
+      toast.error(msg);
+    }
+  };
 
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   const [form, setForm] = useState({
@@ -37,7 +93,7 @@ export function EmployeeAssetsTab({
     assetCode: "",
     category: "laptop" as EmployeeAsset["category"],
     serialNumber: "",
-    assignedDate: new Date().toISOString().slice(0, 10),
+    assignedDate: getIstTodayIso(),
     condition: "good" as EmployeeAsset["condition"],
   });
 
@@ -68,7 +124,7 @@ export function EmployeeAssetsTab({
         assetCode: "",
         category: "laptop",
         serialNumber: "",
-        assignedDate: new Date().toISOString().slice(0, 10),
+        assignedDate: getIstTodayIso(),
         condition: "good",
       });
       setSelectedFiles([]);
@@ -79,7 +135,103 @@ export function EmployeeAssetsTab({
   };
 
   return (
-    <div className="grid gap-6 lg:grid-cols-3">
+    <div className="space-y-6">
+      {/* Equipment & Official Contact */}
+      <form
+        onSubmit={handleSaveEquipment}
+        className="rounded-2xl border border-border bg-card p-6 shadow-sm space-y-4"
+      >
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-3">
+          <div className="flex items-center gap-2">
+            <Smartphone className="h-4 w-4 text-primary" />
+            <div>
+              <h3 className="text-sm font-bold text-foreground">
+                Equipment & Official Contact
+              </h3>
+              <p className="text-[11px] text-muted">
+                Manage official phone, laptop, engineer kit, and live location tracking flags.
+              </p>
+            </div>
+          </div>
+          <button
+            type="submit"
+            disabled={savingEquipment}
+            className="inline-flex items-center gap-1.5 self-start sm:self-auto rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:bg-primary-hover disabled:opacity-60 transition cursor-pointer"
+          >
+            <Save className="h-3.5 w-3.5" />
+            <span>{savingEquipment ? "Saving..." : "Save Equipment"}</span>
+          </button>
+        </div>
+
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <div>
+            <label className="block text-xs font-semibold mb-1">
+              Official Phone Num
+            </label>
+            <input
+              type="text"
+              placeholder="e.g. +91 98765 43210"
+              value={equipmentForm.officialPhone}
+              onChange={(e) =>
+                setEquipmentForm((f) => ({ ...f, officialPhone: e.target.value }))
+              }
+              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs"
+            />
+          </div>
+        </div>
+
+        <div className="flex flex-wrap gap-6 pt-1">
+          <label className="inline-flex items-center gap-2 text-xs font-semibold text-foreground cursor-pointer">
+            <input
+              type="checkbox"
+              checked={equipmentForm.hasOfficialPhone}
+              onChange={(e) =>
+                setEquipmentForm((f) => ({ ...f, hasOfficialPhone: e.target.checked }))
+              }
+              className="rounded border-border"
+            />
+            <span>Official Phone Num (Yes/No)</span>
+          </label>
+          <label className="inline-flex items-center gap-2 text-xs font-semibold text-foreground cursor-pointer">
+            <input
+              type="checkbox"
+              checked={equipmentForm.hasLaptop}
+              onChange={(e) =>
+                setEquipmentForm((f) => ({ ...f, hasLaptop: e.target.checked }))
+              }
+              className="rounded border-border"
+            />
+            <span>Laptop (Yes/No)</span>
+          </label>
+          <label className="inline-flex items-center gap-2 text-xs font-semibold text-foreground cursor-pointer">
+            <input
+              type="checkbox"
+              checked={equipmentForm.isKitEngineer}
+              onChange={(e) =>
+                setEquipmentForm((f) => ({ ...f, isKitEngineer: e.target.checked }))
+              }
+              className="rounded border-border"
+            />
+            <span>Kit Engineer (Yes/No)</span>
+          </label>
+          <label className="inline-flex items-center gap-2 text-xs font-semibold text-foreground cursor-pointer">
+            <input
+              type="checkbox"
+              checked={equipmentForm.liveTrackingEnabled}
+              onChange={(e) =>
+                setEquipmentForm((f) => ({
+                  ...f,
+                  liveTrackingEnabled: e.target.checked,
+                }))
+              }
+              className="rounded border-border"
+            />
+            <span>Live Location Tracking</span>
+          </label>
+        </div>
+      </form>
+
+      <div className="grid gap-6 lg:grid-cols-3">
       <form
         onSubmit={handleAssign}
         className="rounded-2xl border border-border bg-card p-6 shadow-sm space-y-4 lg:col-span-1 self-start"
@@ -130,6 +282,7 @@ export function EmployeeAssetsTab({
               <option value="mobile">Mobile</option>
               <option value="access_card">Access Card</option>
               <option value="vehicle">Vehicle</option>
+              <option value="kit">Kit</option>
               <option value="other">Other</option>
             </select>
           </div>
@@ -257,7 +410,7 @@ export function EmployeeAssetsTab({
                           assetId: a._id,
                           body: {
                             status: "returned",
-                            returnDate: new Date().toISOString().slice(0, 10),
+                            returnDate: getIstTodayIso(),
                           },
                         })
                       }
@@ -285,5 +438,6 @@ export function EmployeeAssetsTab({
         )}
       </div>
     </div>
+  </div>
   );
 }

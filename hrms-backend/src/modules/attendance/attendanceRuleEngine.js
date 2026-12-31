@@ -33,6 +33,7 @@ function evaluateAttendanceRules({
   autoEvaluate = true,
 }) {
   const auto = settings?.automationRules || {};
+  const ov = shift?.ruleOverrides || {};
   const fineRules = settings?.fineRules || {};
   const otRules = settings?.overtimeRules || {};
 
@@ -67,18 +68,22 @@ function evaluateAttendanceRules({
 
   // 1. Breaks rule
   const trackBreaks = auto.trackBreaks === true;
-  const maxBreakMinutes = Number(auto.maxBreakMinutes ?? 60);
+  const maxBreakMinutes = Number(ov.maxBreakMinutes ?? auto.maxBreakMinutes ?? 60);
   const workMinutes = Math.max(0, grossMinutes - (trackBreaks ? breakMinutes : 0));
   const excessBreakMinutes = trackBreaks ? Math.max(0, breakMinutes - maxBreakMinutes) : 0;
 
   // 2. Shift & Short-hours thresholds
   const fullDay = Number(shift?.fullDayMinutes ?? 480);
-  const halfDayThreshold = Number(auto.halfDayThresholdMinutes ?? shift?.halfDayMinutes ?? 240);
+  const halfDayThreshold = Number(
+    ov.halfDayThresholdMinutes ?? auto.halfDayThresholdMinutes ?? shift?.halfDayMinutes ?? 240
+  );
   const autoHalfDayOnShortHours = auto.autoHalfDayOnShortHours === true;
 
   // 3. Punctuality: Late Entry
   const trackLateEntry = auto.trackLateEntry !== false;
-  const lateGrace = Number(shift?.graceMinutes ?? auto.lateGraceMinutes ?? 15);
+  const lateGrace = Number(
+    ov.lateGraceMinutes ?? shift?.graceMinutes ?? auto.lateGraceMinutes ?? 15
+  );
   const inMins = parseTimeToMinutes(firstCheckIn);
   const startMins = parseTimeToMinutes(shift?.startTime);
   let lateMinutes = 0;
@@ -88,7 +93,7 @@ function evaluateAttendanceRules({
 
   // 4. Punctuality: Early Out
   const trackEarlyOut = auto.trackEarlyOut !== false;
-  const earlyOutGrace = Number(auto.earlyOutGraceMinutes ?? 15);
+  const earlyOutGrace = Number(ov.earlyOutGraceMinutes ?? auto.earlyOutGraceMinutes ?? 15);
   const outMins = parseTimeToMinutes(lastCheckOut);
   const endMins = parseTimeToMinutes(shift?.endTime);
   let earlyOutMinutes = 0;
@@ -98,7 +103,7 @@ function evaluateAttendanceRules({
 
   // 5. Overtime & OT Amount
   const trackOvertime = auto.trackOvertime !== false;
-  const otThreshold = Number(auto.overtimeThresholdMinutes ?? 30);
+  const otThreshold = Number(ov.overtimeThresholdMinutes ?? auto.overtimeThresholdMinutes ?? 30);
   let rawOvertime = workMinutes > fullDay ? workMinutes - fullDay : 0;
   if (auto.trackEarlyOvertime === true && inMins !== null && startMins !== null && inMins < startMins) {
     rawOvertime += startMins - inMins;

@@ -168,7 +168,7 @@ const attendanceSettingsSchema = new mongoose.Schema(
       lateArrivalAlert: {
         enabled: { type: Boolean, default: false },
         minLateMinutes: { type: Number, default: 0, min: 0 },
-        recipients: { type: [String], default: ['employee', 'hr_admin'] },
+        recipients: { type: [String], default: ['employee'] },
         customEmails: { type: [String], default: [] },
         subjectTemplate: {
           type: String,
@@ -182,7 +182,7 @@ const attendanceSettingsSchema = new mongoose.Schema(
       },
       earlyOutAlert: {
         enabled: { type: Boolean, default: false },
-        recipients: { type: [String], default: ['employee', 'manager'] },
+        recipients: { type: [String], default: ['employee'] },
         customEmails: { type: [String], default: [] },
         subjectTemplate: {
           type: String,
@@ -196,7 +196,7 @@ const attendanceSettingsSchema = new mongoose.Schema(
       },
       absentCutoffAlert: {
         enabled: { type: Boolean, default: false },
-        recipients: { type: [String], default: ['employee', 'hr_admin'] },
+        recipients: { type: [String], default: ['employee'] },
         customEmails: { type: [String], default: [] },
         subjectTemplate: {
           type: String,
@@ -210,7 +210,7 @@ const attendanceSettingsSchema = new mongoose.Schema(
       },
       breakExceededAlert: {
         enabled: { type: Boolean, default: false },
-        recipients: { type: [String], default: ['employee', 'manager'] },
+        recipients: { type: [String], default: ['employee'] },
         customEmails: { type: [String], default: [] },
         subjectTemplate: {
           type: String,
@@ -224,7 +224,7 @@ const attendanceSettingsSchema = new mongoose.Schema(
       },
       overtimeLoggedAlert: {
         enabled: { type: Boolean, default: false },
-        recipients: { type: [String], default: ['manager', 'hr_admin'] },
+        recipients: { type: [String], default: ['employee'] },
         customEmails: { type: [String], default: [] },
         subjectTemplate: {
           type: String,
@@ -233,12 +233,12 @@ const attendanceSettingsSchema = new mongoose.Schema(
         bodyTemplate: {
           type: String,
           default:
-            'Hello,\n\n{{employeeName}} ({{employeeCode}}) logged {{overtimeMinutes}} minutes of overtime on {{date}}.\n\nWorkspace: {{workspaceName}}',
+            'Hi {{employeeName}},\n\nYou ({{employeeCode}}) logged {{overtimeMinutes}} minutes of overtime on {{date}}.\n\nWorkspace: {{workspaceName}}',
         },
       },
       regularisationRequestAlert: {
         enabled: { type: Boolean, default: false },
-        recipients: { type: [String], default: ['manager', 'hr_admin'] },
+        recipients: { type: [String], default: ['employee'] },
         customEmails: { type: [String], default: [] },
         subjectTemplate: {
           type: String,
@@ -247,7 +247,37 @@ const attendanceSettingsSchema = new mongoose.Schema(
         bodyTemplate: {
           type: String,
           default:
-            'Hello,\n\nAttendance regularisation for {{employeeName}} on {{date}} has been {{status}}.\n\nWorkspace: {{workspaceName}}',
+            'Hi {{employeeName}},\n\nYour attendance regularisation on {{date}} has been {{status}}.\n\nWorkspace: {{workspaceName}}',
+        },
+      },
+      morningSummaryDigest: {
+        enabled: { type: Boolean, default: false },
+        sendTime: { type: String, trim: true, default: '10:30' },
+        recipients: { type: [String], default: ['hr_admin'] },
+        customEmails: { type: [String], default: [] },
+        subjectTemplate: {
+          type: String,
+          default: 'Morning Attendance Digest — {{workspaceName}} ({{date}})',
+        },
+        bodyTemplate: {
+          type: String,
+          default:
+            'Morning Attendance Digest for {{workspaceName}} on {{date}}:\n\nPresent: {{presentCount}}\nLate: {{lateCount}}\nAbsent: {{absentCount}}\nOvertime Employees: {{overtimeCount}}',
+        },
+      },
+      eveningSummaryDigest: {
+        enabled: { type: Boolean, default: false },
+        sendTime: { type: String, trim: true, default: '19:30' },
+        recipients: { type: [String], default: ['hr_admin'] },
+        customEmails: { type: [String], default: [] },
+        subjectTemplate: {
+          type: String,
+          default: 'Evening Attendance Digest — {{workspaceName}} ({{date}})',
+        },
+        bodyTemplate: {
+          type: String,
+          default:
+            'Evening Attendance Digest for {{workspaceName}} on {{date}}:\n\nPresent: {{presentCount}}\nLate: {{lateCount}}\nAbsent: {{absentCount}}\nOvertime Employees: {{overtimeCount}}',
         },
       },
       dailySummaryDigest: {

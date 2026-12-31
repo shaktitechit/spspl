@@ -26,7 +26,7 @@ exports.deleteDepartment = asyncHandler(async (req, res) => {
 });
 
 exports.listEmployees = asyncHandler(async (req, res) => {
-  const data = await employeeService.listEmployees(req.workspaceId, req.query);
+  const data = await employeeService.listEmployees(req.workspaceId, req.query, req);
   res.json({ success: true, data });
 });
 
@@ -49,7 +49,8 @@ exports.updateEmployee = asyncHandler(async (req, res) => {
   const data = await employeeService.updateEmployee(
     req.workspaceId,
     req.params.employeeId,
-    req.body
+    req.body,
+    req
   );
   res.json({ success: true, data });
 });

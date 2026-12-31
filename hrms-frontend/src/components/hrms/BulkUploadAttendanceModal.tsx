@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { Download, FileSpreadsheet, Upload, X } from "lucide-react";
 import { toast } from "sonner";
+import { formatDateInIst } from "@/lib/date";
 import {
   useBulkUploadAttendanceMutation,
   type DailyAttendanceRow,
@@ -106,8 +107,8 @@ export function BulkUploadAttendanceModal({
   const downloadSampleCsv = () => {
     const emp1 = sampleRows[0]?.employee.employeeCode || "EMP-001";
     const emp2 = sampleRows[1]?.employee.employeeCode || "EMP-002";
-    const d1 = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
-    const d2 = new Date(Date.now() - 1 * 86400000).toISOString().slice(0, 10);
+    const d1 = formatDateInIst(new Date(Date.now() - 2 * 86400000));
+    const d2 = formatDateInIst(new Date(Date.now() - 1 * 86400000));
     const csv = [
       "employeeCode,date,status,checkIn,checkOut,remarks",
       `${emp1},${d1},present,09:30,18:30,Back-dated regular entry`,

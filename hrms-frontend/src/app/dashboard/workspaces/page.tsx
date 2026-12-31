@@ -5,7 +5,6 @@ import Link from "next/link";
 import { Archive, Building2, Check, ExternalLink, MapPin, Plus, Shield, Trash2, Users } from "lucide-react";
 import { toast } from "sonner";
 import {
-  useCreateWorkspaceMutation,
   useGetWorkspaceMembersQuery,
   useGetWorkspacesQuery,
   useRemoveWorkspaceMemberMutation,
@@ -14,6 +13,7 @@ import {
 } from "@/store/api/workspaceApiSlice";
 import { useGetAuthUsersQuery } from "@/store/api/directoryApiSlice";
 import { useActiveWorkspace } from "@/hooks/useActiveWorkspace";
+import { CreateWorkspaceModal } from "@/components/hrms/CreateWorkspaceModal";
 import type { Workspace, WorkspaceMember } from "@/types/hrms";
 
 export default function WorkspacesPage() {
@@ -21,7 +21,6 @@ export default function WorkspacesPage() {
   const { data, isLoading } = useGetWorkspacesQuery({ includeArchived });
   const { workspaceId, selectWorkspace } = useActiveWorkspace();
 
-  const [createWorkspace, { isLoading: creating }] = useCreateWorkspaceMutation();
   const [updateWorkspace] = useUpdateWorkspaceMutation();
 
   const [showCreate, setShowCreate] = useState(false);
@@ -36,43 +35,8 @@ export default function WorkspacesPage() {
   const [upsertMember] = useUpsertWorkspaceMemberMutation();
   const [removeMember] = useRemoveWorkspaceMemberMutation();
 
-  const [form, setForm] = useState({
-    name: "",
-    code: "",
-    location: "",
-    currency: "INR",
-    timezone: "Asia/Kolkata",
-    description: "",
-  });
-
   const workspaces = data?.data ?? [];
   const authUsers = authUsersRes?.data ?? [];
-
-  const handleCreate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!form.name.trim()) {
-      toast.error("Workspace name is required");
-      return;
-    }
-    try {
-      const res = await createWorkspace(form).unwrap();
-      toast.success(`Workspace "${res.data.name}" created`);
-      selectWorkspace(res.data._id);
-      setForm({
-        name: "",
-        code: "",
-        location: "",
-        currency: "INR",
-        timezone: "Asia/Kolkata",
-        description: "",
-      });
-      setShowCreate(false);
-    } catch (err: unknown) {
-      const msg =
-        (err as { data?: { message?: string } })?.data?.message || "Failed to create workspace";
-      toast.error(msg);
-    }
-  };
 
   const toggleArchive = async (ws: Workspace) => {
     const nextStatus = ws.status === "active" ? "archived" : "active";
@@ -139,99 +103,10 @@ export default function WorkspacesPage() {
         </div>
       </div>
 
-      {showCreate && (
-        <form
-          onSubmit={handleCreate}
-          className="rounded-2xl border border-border bg-card p-5 shadow-sm space-y-4"
-        >
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-foreground">Create New Workspace</h2>
-            <button
-              type="button"
-              onClick={() => setShowCreate(false)}
-              className="text-xs text-muted hover:text-foreground cursor-pointer"
-            >
-              Cancel
-            </button>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            <div>
-              <label className="block text-xs font-semibold text-foreground mb-1">
-                Workspace Name *
-              </label>
-              <input
-                type="text"
-                required
-                placeholder="e.g. Mumbai HQ"
-                value={form.name}
-                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground focus:outline-none focus:border-primary"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-foreground mb-1">
-                Code (auto if blank)
-              </label>
-              <input
-                type="text"
-                placeholder="e.g. MUM-HQ"
-                value={form.code}
-                onChange={(e) => setForm((f) => ({ ...f, code: e.target.value.toUpperCase() }))}
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground focus:outline-none focus:border-primary"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-foreground mb-1">Location</label>
-              <input
-                type="text"
-                placeholder="City / Branch"
-                value={form.location}
-                onChange={(e) => setForm((f) => ({ ...f, location: e.target.value }))}
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground focus:outline-none focus:border-primary"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-foreground mb-1">Currency</label>
-              <input
-                type="text"
-                value={form.currency}
-                onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value.toUpperCase() }))}
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground focus:outline-none focus:border-primary"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-foreground mb-1">Timezone</label>
-              <input
-                type="text"
-                value={form.timezone}
-                onChange={(e) => setForm((f) => ({ ...f, timezone: e.target.value }))}
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground focus:outline-none focus:border-primary"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold text-foreground mb-1">
-                Description
-              </label>
-              <input
-                type="text"
-                placeholder="Optional notes"
-                value={form.description}
-                onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs text-foreground focus:outline-none focus:border-primary"
-              />
-            </div>
-          </div>
-          <div className="flex justify-end gap-2">
-            <button
-              type="submit"
-              disabled={creating}
-              className="rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:bg-primary-hover disabled:opacity-60 transition cursor-pointer"
-            >
-              {creating ? "Creating..." : "Create Workspace"}
-            </button>
-          </div>
-        </form>
-      )}
+      <CreateWorkspaceModal
+        open={showCreate}
+        onClose={() => setShowCreate(false)}
+      />
 
       {membersWorkspace && (
         <div className="rounded-2xl border border-primary/30 bg-card p-5 shadow-sm space-y-4">

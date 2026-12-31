@@ -10,7 +10,6 @@ import {
   Layers,
   MapPin,
   Plus,
-  ShieldCheck,
   Trash2,
   Users,
   X,
@@ -19,53 +18,35 @@ import { toast } from "sonner";
 import { useActiveWorkspace } from "@/hooks/useActiveWorkspace";
 import { NoWorkspaceState } from "@/components/hrms/NoWorkspaceState";
 import { EmployeeMultiSelect } from "@/components/hrms/EmployeeMultiSelect";
+import { AttendanceTemplateModal } from "@/components/hrms/AttendanceTemplateModal";
 import { ShiftAttendanceTemplateModal } from "@/components/hrms/ShiftAttendanceTemplateModal";
 import {
   useAssignTemplateToEmployeesMutation,
   useGetAttendanceSettingsQuery,
-  useGetShiftsQuery,
   useUnassignTemplateFromEmployeesMutation,
   useUpdateAttendanceSettingsMutation,
 } from "@/store/api/attendanceApiSlice";
 import { useGetEmployeesQuery } from "@/store/api/employeeApiSlice";
 import type { AttendanceTemplate, Employee } from "@/types/hrms";
 
-const INITIAL_TEMPLATE: AttendanceTemplate = {
-  name: "",
-  code: "",
-  mode: "web",
-  enforceGeofence: false,
-  geofenceIds: [],
-  requireSelfieOnCheckIn: false,
-  requireSelfieOnCheckOut: false,
-  allowHolidayPunch: false,
-  allowWeekOffPunch: false,
-  allowWebPunch: true,
-  allowMobilePunch: true,
-  defaultShiftId: null,
-  weeklyOffTemplateId: "",
-  requireSelfie: false,
-  isDefault: false,
-  isActive: true,
-};
-
 export default function AttendanceTemplatesPage() {
   const { workspace, workspaceId, isLoading: wsLoading } = useActiveWorkspace();
   const { data: settingsRes, isLoading } = useGetAttendanceSettingsQuery(workspaceId || "", {
     skip: !workspaceId,
   });
-  const { data: shiftsRes } = useGetShiftsQuery(workspaceId || "", { skip: !workspaceId });
   const { data: empRes } = useGetEmployeesQuery(
     { workspaceId: workspaceId || "", status: "active" },
     { skip: !workspaceId }
   );
 
-  const [updateSettings, { isLoading: saving }] = useUpdateAttendanceSettingsMutation();
+  const [updateSettings] = useUpdateAttendanceSettingsMutation();
   const [assignTemplate, { isLoading: assigning }] = useAssignTemplateToEmployeesMutation();
   const [unassignTemplate] = useUnassignTemplateFromEmployeesMutation();
 
-  const [editingIdx, setEditingIdx] = useState<number | null>(null);
-  const [form, setForm] = useState<AttendanceTemplate>(INITIAL_TEMPLATE);
+  const [templateModal, setTemplateModal] = useState<{
+    open: boolean;
+    editingIndex: number | null;
+  }>({ open: false, editingIndex: null });
   const [assigningTemplate, setAssigningTemplate] = useState<AttendanceTemplate | null>(null);
   const [selectedEmpIds, setSelectedEmpIds] = useState<string[]>([]);
   const [shiftingState, setShiftingState] = useState<{
@@ -80,53 +61,13 @@ export default function AttendanceTemplatesPage() {
   const settings = settingsRes?.data.settings;
   const templates = settings?.attendanceTemplates ?? [];
   const geofences = settings?.geofences ?? [];
-  const weeklyOffTemplates = settings?.weeklyOffTemplates ?? [];
-  const shifts = shiftsRes?.data ?? [];
   const employees = empRes?.data ?? [];
-
-  const resetForm = () => {
-    setEditingIdx(null);
-    setForm(INITIAL_TEMPLATE);
-  };
-
-  const handleSaveTemplate = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!workspaceId || !form.name.trim() || !form.code.trim()) return;
-
-    const baseList = form.isDefault
-      ? templates.map((t) => ({ ...t, isDefault: false }))
-      : [...templates];
-
-    const payload: AttendanceTemplate = {
-      ...form,
-      name: form.name.trim(),
-      code: form.code.trim().toUpperCase(),
-      requireSelfie: Boolean(form.requireSelfieOnCheckIn || form.requireSelfieOnCheckOut),
-    };
-
-    const nextTemplates =
-      editingIdx !== null
-        ? baseList.map((t, i) => (i === editingIdx ? { ...t, ...payload } : t))
-        : [...baseList, payload];
-
-    try {
-      await updateSettings({
-        workspaceId,
-        body: { attendanceTemplates: nextTemplates },
-      }).unwrap();
-      toast.success(editingIdx !== null ? "Template updated" : "Attendance template created");
-      resetForm();
-    } catch {
-      toast.error("Failed to save attendance template");
-    }
-  };
 
   const handleDeleteTemplate = async (idx: number) => {
     if (!workspaceId) return;
     try {
       const next = templates.filter((_, i) => i !== idx);
       await updateSettings({ workspaceId, body: { attendanceTemplates: next } }).unwrap();
-      if (editingIdx === idx) resetForm();
       toast.success("Template deleted");
     } catch {
       toast.error("Failed to delete template");
@@ -171,31 +112,32 @@ export default function AttendanceTemplatesPage() {
     }
   };
 
-  const toggleGeofenceId = (id: string) => {
-    setForm((f) => {
-      const cur = f.geofenceIds || [];
-      return {
-        ...f,
-        geofenceIds: cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id],
-      };
-    });
-  };
-
   return (
     <div className="space-y-6">
-      <div>
-        <Link
-          href="/dashboard/attendance"
-          className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted hover:text-foreground mb-1"
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <Link
+            href="/dashboard/attendance"
+            className="inline-flex items-center gap-1 text-[11px] font-semibold text-muted hover:text-foreground mb-1"
+          >
+            <ArrowLeft className="h-3 w-3" />
+            <span>Attendance</span>
+          </Link>
+          <h1 className="text-lg font-bold text-foreground">Attendance Templates</h1>
+          <p className="text-xs text-muted">
+            Create per-group attendance templates (custom geofences, check-in/out selfies, shift &amp;
+            holiday rules) and assign them to employees.
+          </p>
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setTemplateModal({ open: true, editingIndex: null })}
+          className="inline-flex items-center gap-2 self-start sm:self-auto rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:bg-primary-hover transition cursor-pointer"
         >
-          <ArrowLeft className="h-3 w-3" />
-          <span>Attendance</span>
-        </Link>
-        <h1 className="text-lg font-bold text-foreground">Attendance Templates</h1>
-        <p className="text-xs text-muted">
-          Create per-group attendance templates (custom geofences, check-in/out selfies, shift &amp;
-          holiday rules) and assign them to employees.
-        </p>
+          <Plus className="h-4 w-4" />
+          <span>New Attendance Template</span>
+        </button>
       </div>
 
       {/* KPI Strip */}
@@ -288,228 +230,8 @@ export default function AttendanceTemplatesPage() {
         );
       })()}
 
-      <div className="grid gap-6 lg:grid-cols-5">
-        {/* Builder Form */}
-        <form
-          onSubmit={handleSaveTemplate}
-          className="rounded-2xl border border-border bg-card p-6 shadow-sm space-y-4 lg:col-span-2"
-        >
-          <div className="flex items-center justify-between border-b border-border pb-3">
-            <div className="flex items-center gap-2">
-              <Plus className="h-4 w-4 text-primary" />
-              <h2 className="text-sm font-bold text-foreground">
-                {editingIdx !== null ? "Edit Attendance Template" : "New Attendance Template"}
-              </h2>
-            </div>
-            {editingIdx !== null && (
-              <button
-                type="button"
-                onClick={resetForm}
-                className="inline-flex items-center gap-1 text-xs text-muted hover:text-foreground cursor-pointer"
-              >
-                <X className="h-3.5 w-3.5" />
-                <span>Cancel</span>
-              </button>
-            )}
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold mb-1">Template Name *</label>
-              <input
-                type="text"
-                required
-                placeholder="e.g. Field Sales"
-                value={form.name}
-                onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1">Code *</label>
-              <input
-                type="text"
-                required
-                placeholder="FIELD-1"
-                value={form.code}
-                onChange={(e) => setForm((f) => ({ ...f, code: e.target.value.toUpperCase() }))}
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs uppercase"
-              />
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-xs font-semibold mb-1">Attendance Mode</label>
-              <select
-                value={form.mode}
-                onChange={(e) =>
-                  setForm((f) => ({
-                    ...f,
-                    mode: e.target.value as AttendanceTemplate["mode"],
-                    enforceGeofence:
-                      e.target.value === "geofence" ? true : f.enforceGeofence,
-                  }))
-                }
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs"
-              >
-                <option value="web">Web / Mobile</option>
-                <option value="geofence">Geofenced</option>
-                <option value="manual">Manual Only</option>
-                <option value="biometric">Biometric</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-xs font-semibold mb-1">Default Shift</label>
-              <select
-                value={form.defaultShiftId || ""}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, defaultShiftId: e.target.value || null }))
-                }
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs"
-              >
-                <option value="">Workspace Default</option>
-                {shifts.map((s) => (
-                  <option key={s._id} value={s._id}>
-                    {s.name} ({s.startTime}–{s.endTime})
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          {weeklyOffTemplates.length > 0 && (
-            <div>
-              <label className="block text-xs font-semibold mb-1">Weekly Off Policy</label>
-              <select
-                value={form.weeklyOffTemplateId || ""}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, weeklyOffTemplateId: e.target.value }))
-                }
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-xs"
-              >
-                <option value="">Workspace Default</option>
-                {weeklyOffTemplates.map((w, i) => (
-                  <option key={w._id || i} value={w._id || ""}>
-                    {w.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-
-          {/* Geofence Rules */}
-          <div className="rounded-xl border border-border bg-surface-muted/30 p-3.5 space-y-2.5 text-xs">
-            <label className="flex items-center justify-between font-bold cursor-pointer">
-              <span>Enforce Geofence</span>
-              <input
-                type="checkbox"
-                checked={Boolean(form.enforceGeofence)}
-                onChange={(e) => setForm((f) => ({ ...f, enforceGeofence: e.target.checked }))}
-              />
-            </label>
-            {form.enforceGeofence && (
-              <div className="space-y-1.5 pt-1">
-                <div className="text-[11px] text-muted">
-                  Allowed Geofence Zones (leave unchecked to allow any active zone):
-                </div>
-                {geofences.length === 0 ? (
-                  <Link
-                    href="/dashboard/attendance/geofence"
-                    className="text-[11px] font-semibold text-primary hover:underline"
-                  >
-                    + Add geofence zones first
-                  </Link>
-                ) : (
-                  <div className="space-y-1 max-h-28 overflow-y-auto">
-                    {geofences.map((z, i) => {
-                      const zid = z._id || String(i);
-                      return (
-                        <label key={zid} className="flex items-center gap-2 cursor-pointer">
-                          <input
-                            type="checkbox"
-                            checked={(form.geofenceIds || []).includes(zid)}
-                            onChange={() => toggleGeofenceId(zid)}
-                          />
-                          <span>
-                            {z.name} ({z.radiusMeters}m)
-                          </span>
-                        </label>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Selfie & Punch Rules */}
-          <div className="space-y-2 text-xs">
-            <label className="flex items-center justify-between cursor-pointer">
-              <span>Require Selfie at Check-In</span>
-              <input
-                type="checkbox"
-                checked={Boolean(form.requireSelfieOnCheckIn)}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, requireSelfieOnCheckIn: e.target.checked }))
-                }
-              />
-            </label>
-            <label className="flex items-center justify-between cursor-pointer">
-              <span>Require Selfie at Check-Out</span>
-              <input
-                type="checkbox"
-                checked={Boolean(form.requireSelfieOnCheckOut)}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, requireSelfieOnCheckOut: e.target.checked }))
-                }
-              />
-            </label>
-            <label className="flex items-center justify-between cursor-pointer">
-              <span>Allow Punch on Holidays</span>
-              <input
-                type="checkbox"
-                checked={form.allowHolidayPunch}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, allowHolidayPunch: e.target.checked }))
-                }
-              />
-            </label>
-            <label className="flex items-center justify-between cursor-pointer">
-              <span>Allow Punch on Weekly Offs</span>
-              <input
-                type="checkbox"
-                checked={form.allowWeekOffPunch}
-                onChange={(e) =>
-                  setForm((f) => ({ ...f, allowWeekOffPunch: e.target.checked }))
-                }
-              />
-            </label>
-            <label className="flex items-center justify-between cursor-pointer">
-              <span>Set as Workspace Default Template</span>
-              <input
-                type="checkbox"
-                checked={form.isDefault}
-                onChange={(e) => setForm((f) => ({ ...f, isDefault: e.target.checked }))}
-              />
-            </label>
-          </div>
-
-          <button
-            type="submit"
-            disabled={saving}
-            className="w-full rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground hover:bg-primary-hover disabled:opacity-60 cursor-pointer"
-          >
-            {saving
-              ? "Saving..."
-              : editingIdx !== null
-              ? "Save Template Changes"
-              : "Create Template"}
-          </button>
-        </form>
-
-        {/* Templates List */}
-        <div className="rounded-2xl border border-border bg-card p-6 shadow-sm space-y-4 lg:col-span-3">
+      {/* Templates List */}
+      <div className="rounded-2xl border border-border bg-card p-6 shadow-sm space-y-4">
           <h2 className="text-sm font-bold text-foreground">
             Configured Templates ({templates.length})
           </h2>
@@ -597,10 +319,9 @@ export default function AttendanceTemplatesPage() {
                         )}
                         <button
                           type="button"
-                          onClick={() => {
-                            setEditingIdx(idx);
-                            setForm({ ...INITIAL_TEMPLATE, ...t });
-                          }}
+                          onClick={() =>
+                            setTemplateModal({ open: true, editingIndex: idx })
+                          }
                           className="text-muted hover:text-primary cursor-pointer"
                           title="Edit template"
                         >
@@ -658,7 +379,15 @@ export default function AttendanceTemplatesPage() {
             </div>
           )}
         </div>
-      </div>
+
+      <AttendanceTemplateModal
+        open={templateModal.open}
+        onClose={() => setTemplateModal({ open: false, editingIndex: null })}
+        workspaceId={workspaceId || ""}
+        templates={templates}
+        geofences={geofences}
+        editingIndex={templateModal.editingIndex}
+      />
 
       {workspaceId && shiftingState && (
         <ShiftAttendanceTemplateModal

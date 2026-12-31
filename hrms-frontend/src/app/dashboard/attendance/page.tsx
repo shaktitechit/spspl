@@ -22,6 +22,7 @@ import {
 import { toast } from "sonner";
 import type { AttendanceStatus, BreakSession, PunchSession } from "@/types/hrms";
 import { useActiveWorkspace } from "@/hooks/useActiveWorkspace";
+import { getIstTodayIso } from "@/lib/date";
 import { NoWorkspaceState } from "@/components/hrms/NoWorkspaceState";
 import { BulkAttendanceModal } from "@/components/hrms/BulkAttendanceModal";
 import { BulkUploadAttendanceModal } from "@/components/hrms/BulkUploadAttendanceModal";
@@ -79,7 +80,7 @@ export default function AttendancePage() {
   const { workspace, workspaceId, isLoading: wsLoading } = useActiveWorkspace();
   const [tab, setTab] = useState<"summary" | "monthly">("summary");
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getIstTodayIso();
   const [date, setDate] = useState(today);
   const [deptFilter, setDeptFilter] = useState("all");
   const [search, setSearch] = useState("");

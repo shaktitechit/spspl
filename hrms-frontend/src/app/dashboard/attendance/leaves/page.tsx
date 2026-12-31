@@ -2,39 +2,24 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, CalendarCheck, CalendarDays, Check, Clock, Search, X } from "lucide-react";
+import { ArrowLeft, CalendarCheck, CalendarDays, Check, Clock, Plus, Search, X } from "lucide-react";
 import { toast } from "sonner";
 import { useActiveWorkspace } from "@/hooks/useActiveWorkspace";
 import { NoWorkspaceState } from "@/components/hrms/NoWorkspaceState";
+import { CreateLeaveRequestModal } from "@/components/hrms/CreateLeaveRequestModal";
 import {
-  useCreateLeaveRequestMutation,
   useGetLeaveRequestsQuery,
   useGetLeaveTypesQuery,
   useUpdateLeaveStatusMutation,
 } from "@/store/api/leaveApiSlice";
-import { useGetEmployeesQuery } from "@/store/api/employeeApiSlice";
-
-function getLocalTodayIso() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
-    now.getDate()
-  ).padStart(2, "0")}`;
-}
 
 export default function LeaveRequestsPage() {
   const { workspace, workspaceId, isLoading: wsLoading } = useActiveWorkspace();
-  const today = useMemo(() => getLocalTodayIso(), []);
   const [statusFilter, setStatusFilter] = useState<
     "all" | "pending" | "approved" | "rejected" | "cancelled"
   >("all");
   const [search, setSearch] = useState("");
-  const [leaveForm, setLeaveForm] = useState({
-    employeeId: "",
-    leaveTypeId: "",
-    startDate: today,
-    endDate: today,
-    reason: "",
-  });
+  const [showCreate, setShowCreate] = useState(false);
 
   const { data: leavesRes, isLoading } = useGetLeaveRequestsQuery(
     { workspaceId: workspaceId || "" },
@@ -48,12 +33,7 @@ export default function LeaveRequestsPage() {
   const { data: leaveTypesRes } = useGetLeaveTypesQuery(workspaceId || "", {
     skip: !workspaceId,
   });
-  const { data: employeesRes } = useGetEmployeesQuery(
-    { workspaceId: workspaceId || "", status: "active" },
-    { skip: !workspaceId }
-  );
 
-  const [createLeave, { isLoading: creating }] = useCreateLeaveRequestMutation();
   const [updateLeaveStatus, { isLoading: updating }] = useUpdateLeaveStatusMutation();
 
   const leaveRequests = leavesRes?.data ?? [];
@@ -81,24 +61,6 @@ export default function LeaveRequestsPage() {
     return <NoWorkspaceState />;
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!workspaceId) return;
-    try {
-      await createLeave({ workspaceId, body: leaveForm }).unwrap();
-      toast.success("Leave request submitted");
-      setLeaveForm({
-        employeeId: "",
-        leaveTypeId: "",
-        startDate: today,
-        endDate: today,
-        reason: "",
-      });
-    } catch {
-      toast.error("Failed to submit leave request");
-    }
-  };
-
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -116,13 +78,23 @@ export default function LeaveRequestsPage() {
           </p>
         </div>
 
-        <Link
-          href="/dashboard/attendance/leave-policy"
-          className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-4 py-2 text-xs font-semibold text-primary hover:bg-surface-muted transition"
-        >
-          <CalendarCheck className="h-3.5 w-3.5" />
-          <span>Leave Policy</span>
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link
+            href="/dashboard/attendance/leave-policy"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-card px-4 py-2 text-xs font-semibold text-primary hover:bg-surface-muted transition"
+          >
+            <CalendarCheck className="h-3.5 w-3.5" />
+            <span>Leave Policy</span>
+          </Link>
+          <button
+            type="button"
+            onClick={() => setShowCreate(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:bg-primary-hover transition cursor-pointer"
+          >
+            <Plus className="h-4 w-4" />
+            <span>New Leave Request</span>
+          </button>
+        </div>
       </div>
 
       {/* KPI Strip */}
@@ -155,95 +127,8 @@ export default function LeaveRequestsPage() {
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        {/* New Leave Form */}
-        <form
-          onSubmit={handleSubmit}
-          className="rounded-2xl border border-border bg-card p-5 shadow-sm space-y-3 self-start text-xs"
-        >
-          <h2 className="text-sm font-bold text-foreground border-b border-border pb-2.5">
-            New Leave Request
-          </h2>
-
-          <div>
-            <label className="block text-[11px] font-semibold text-muted mb-1">Employee *</label>
-            <select
-              required
-              value={leaveForm.employeeId}
-              onChange={(e) => setLeaveForm((f) => ({ ...f, employeeId: e.target.value }))}
-              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-foreground"
-            >
-              <option value="">Select Employee *</option>
-              {(employeesRes?.data ?? []).map((emp) => (
-                <option key={emp._id} value={emp._id}>
-                  {emp.employeeCode} — {emp.firstName} {emp.lastName}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-semibold text-muted mb-1">Leave Type *</label>
-            <select
-              required
-              value={leaveForm.leaveTypeId}
-              onChange={(e) => setLeaveForm((f) => ({ ...f, leaveTypeId: e.target.value }))}
-              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-foreground"
-            >
-              <option value="">Select Leave Type *</option>
-              {leaveTypes.map((lt) => (
-                <option key={lt._id} value={lt._id}>
-                  {lt.name} ({lt.code})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-[11px] font-semibold text-muted mb-1">Start Date *</label>
-              <input
-                type="date"
-                required
-                value={leaveForm.startDate}
-                onChange={(e) => setLeaveForm((f) => ({ ...f, startDate: e.target.value }))}
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-foreground"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-muted mb-1">End Date *</label>
-              <input
-                type="date"
-                required
-                value={leaveForm.endDate}
-                onChange={(e) => setLeaveForm((f) => ({ ...f, endDate: e.target.value }))}
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-foreground"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-semibold text-muted mb-1">Reason</label>
-            <textarea
-              rows={2}
-              placeholder="Optional reason..."
-              value={leaveForm.reason}
-              onChange={(e) => setLeaveForm((f) => ({ ...f, reason: e.target.value }))}
-              className="w-full rounded-xl border border-border bg-background p-2.5 text-foreground"
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={creating}
-            className="w-full rounded-xl bg-primary px-4 py-2 font-semibold text-primary-foreground hover:bg-primary-hover disabled:opacity-60 cursor-pointer"
-          >
-            {creating ? "Submitting..." : "Submit Leave Request"}
-          </button>
-        </form>
-
-        {/* Leave Requests List */}
-        <div className="lg:col-span-2 rounded-2xl border border-border bg-card p-5 shadow-sm space-y-4">
+      {/* Leave Requests List */}
+      <div className="rounded-2xl border border-border bg-card p-5 shadow-sm space-y-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-3">
             <div className="relative flex-1 max-w-xs">
               <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
@@ -373,7 +258,13 @@ export default function LeaveRequestsPage() {
             </div>
           )}
         </div>
-      </div>
+
+      <CreateLeaveRequestModal
+        open={showCreate}
+        onClose={() => setShowCreate(false)}
+        workspaceId={workspaceId || ""}
+        leaveTypes={leaveTypes}
+      />
     </div>
   );
 }

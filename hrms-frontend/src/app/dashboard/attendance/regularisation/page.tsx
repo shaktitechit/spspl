@@ -2,49 +2,28 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Check, CheckCircle2, Clock, Search, UserCheck, X } from "lucide-react";
+import { ArrowLeft, Check, CheckCircle2, Clock, Plus, Search, UserCheck, X } from "lucide-react";
 import { toast } from "sonner";
 import { useActiveWorkspace } from "@/hooks/useActiveWorkspace";
 import { NoWorkspaceState } from "@/components/hrms/NoWorkspaceState";
+import { CreateRegularisationModal } from "@/components/hrms/CreateRegularisationModal";
 import {
-  useCreateRegularisationRequestMutation,
   useGetRegularisationRequestsQuery,
   useUpdateRegularisationStatusMutation,
 } from "@/store/api/attendanceApiSlice";
-import { useGetEmployeesQuery } from "@/store/api/employeeApiSlice";
-
-function getLocalTodayIso() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(
-    now.getDate()
-  ).padStart(2, "0")}`;
-}
 
 export default function RegularisationRequestsPage() {
   const { workspace, workspaceId, isLoading: wsLoading } = useActiveWorkspace();
-  const today = useMemo(() => getLocalTodayIso(), []);
   const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "approved" | "rejected">(
     "all"
   );
   const [search, setSearch] = useState("");
-  const [regForm, setRegForm] = useState({
-    employeeId: "",
-    date: today,
-    requestedCheckIn: "",
-    requestedCheckOut: "",
-    requestedStatus: "present" as "present" | "half_day" | "late" | "on_leave",
-    reason: "",
-  });
+  const [showCreate, setShowCreate] = useState(false);
 
   const { data: regRes, isLoading } = useGetRegularisationRequestsQuery(
     { workspaceId: workspaceId || "" },
     { skip: !workspaceId }
   );
-  const { data: employeesRes } = useGetEmployeesQuery(
-    { workspaceId: workspaceId || "", status: "active" },
-    { skip: !workspaceId }
-  );
-  const [createReg, { isLoading: creating }] = useCreateRegularisationRequestMutation();
   const [updateRegStatus, { isLoading: updating }] = useUpdateRegularisationStatusMutation();
 
   const requests = regRes?.data ?? [];
@@ -67,25 +46,6 @@ export default function RegularisationRequestsPage() {
     return <NoWorkspaceState />;
   }
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!workspaceId) return;
-    try {
-      await createReg({ workspaceId, body: regForm }).unwrap();
-      toast.success("Regularisation request submitted");
-      setRegForm({
-        employeeId: "",
-        date: today,
-        requestedCheckIn: "",
-        requestedCheckOut: "",
-        requestedStatus: "present",
-        reason: "",
-      });
-    } catch {
-      toast.error("Failed to submit regularisation request");
-    }
-  };
-
   return (
     <div className="space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -102,6 +62,15 @@ export default function RegularisationRequestsPage() {
             Submit and review attendance time correction and status regularisation requests.
           </p>
         </div>
+
+        <button
+          type="button"
+          onClick={() => setShowCreate(true)}
+          className="inline-flex items-center gap-2 self-start sm:self-auto rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:bg-primary-hover transition cursor-pointer"
+        >
+          <Plus className="h-4 w-4" />
+          <span>New Regularisation Request</span>
+        </button>
       </div>
 
       {/* KPI Strip */}
@@ -134,113 +103,8 @@ export default function RegularisationRequestsPage() {
         </div>
       </div>
 
-      <div className="grid gap-6 lg:grid-cols-3">
-        {/* New Request Form */}
-        <form
-          onSubmit={handleSubmit}
-          className="rounded-2xl border border-border bg-card p-5 shadow-sm space-y-3 self-start text-xs"
-        >
-          <h2 className="text-sm font-bold text-foreground border-b border-border pb-2.5">
-            New Regularisation Request
-          </h2>
-
-          <div>
-            <label className="block text-[11px] font-semibold text-muted mb-1">Employee *</label>
-            <select
-              required
-              value={regForm.employeeId}
-              onChange={(e) => setRegForm((f) => ({ ...f, employeeId: e.target.value }))}
-              className="w-full rounded-xl border border-border bg-background px-3 py-2 text-foreground"
-            >
-              <option value="">Select Employee *</option>
-              {(employeesRes?.data ?? []).map((emp) => (
-                <option key={emp._id} value={emp._id}>
-                  {emp.employeeCode} — {emp.firstName} {emp.lastName}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-[11px] font-semibold text-muted mb-1">Date *</label>
-              <input
-                type="date"
-                required
-                value={regForm.date}
-                onChange={(e) => setRegForm((f) => ({ ...f, date: e.target.value }))}
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-foreground"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-muted mb-1">
-                Requested Status
-              </label>
-              <select
-                value={regForm.requestedStatus}
-                onChange={(e) =>
-                  setRegForm((f) => ({
-                    ...f,
-                    requestedStatus: e.target.value as
-                      | "present"
-                      | "half_day"
-                      | "late"
-                      | "on_leave",
-                  }))
-                }
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-foreground"
-              >
-                <option value="present">Present</option>
-                <option value="half_day">Half Day</option>
-                <option value="late">Late</option>
-                <option value="on_leave">On Leave</option>
-              </select>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 gap-2">
-            <div>
-              <label className="block text-[11px] font-semibold text-muted mb-1">Check-In</label>
-              <input
-                type="time"
-                value={regForm.requestedCheckIn}
-                onChange={(e) => setRegForm((f) => ({ ...f, requestedCheckIn: e.target.value }))}
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-foreground"
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-semibold text-muted mb-1">Check-Out</label>
-              <input
-                type="time"
-                value={regForm.requestedCheckOut}
-                onChange={(e) => setRegForm((f) => ({ ...f, requestedCheckOut: e.target.value }))}
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-foreground"
-              />
-            </div>
-          </div>
-
-          <div>
-            <label className="block text-[11px] font-semibold text-muted mb-1">Reason</label>
-            <textarea
-              rows={2}
-              placeholder="Explain missed punch or correction..."
-              value={regForm.reason}
-              onChange={(e) => setRegForm((f) => ({ ...f, reason: e.target.value }))}
-              className="w-full rounded-xl border border-border bg-background p-2.5 text-foreground"
-            />
-          </div>
-
-          <button
-            type="submit"
-            disabled={creating}
-            className="w-full rounded-xl bg-primary px-4 py-2 font-semibold text-primary-foreground hover:bg-primary-hover disabled:opacity-60 cursor-pointer"
-          >
-            {creating ? "Submitting..." : "Submit Request"}
-          </button>
-        </form>
-
-        {/* Requests List */}
-        <div className="lg:col-span-2 rounded-2xl border border-border bg-card p-5 shadow-sm space-y-4">
+      {/* Requests List */}
+      <div className="rounded-2xl border border-border bg-card p-5 shadow-sm space-y-4">
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-border pb-3">
             <div className="relative flex-1 max-w-xs">
               <Search className="absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
@@ -355,7 +219,12 @@ export default function RegularisationRequestsPage() {
             </div>
           )}
         </div>
-      </div>
+
+      <CreateRegularisationModal
+        open={showCreate}
+        onClose={() => setShowCreate(false)}
+        workspaceId={workspaceId || ""}
+      />
     </div>
   );
 }

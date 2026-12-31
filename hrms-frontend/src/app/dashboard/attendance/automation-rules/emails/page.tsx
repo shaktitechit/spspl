@@ -21,7 +21,7 @@ import { AutomationRulesHeader } from "../AutomationRulesHeader";
 const DEFAULT_RULE_CONFIG = (
   subjectTemplate: string,
   bodyTemplate: string,
-  recipients: EmailRecipientType[] = ["employee", "hr_admin"]
+  recipients: EmailRecipientType[] = ["employee"]
 ): EmailAutomationRuleConfig => ({
   enabled: false,
   recipients,
@@ -48,8 +48,7 @@ const DEFAULT_EMAIL_RULES: EmailAutomationRules = {
   },
   earlyOutAlert: DEFAULT_RULE_CONFIG(
     "Early Check-Out Alert: {{employeeName}} ({{date}})",
-    "Hi {{employeeName}},\n\nYou checked out early at {{punchTime}} on {{date}} ({{earlyOutMinutes}} minutes before shift end).\n\nWorkspace: {{workspaceName}}",
-    ["employee", "manager"]
+    "Hi {{employeeName}},\n\nYou checked out early at {{punchTime}} on {{date}} ({{earlyOutMinutes}} minutes before shift end).\n\nWorkspace: {{workspaceName}}"
   ),
   absentCutoffAlert: DEFAULT_RULE_CONFIG(
     "Marked Absent After Cutoff: {{employeeName}} ({{date}})",
@@ -57,19 +56,32 @@ const DEFAULT_EMAIL_RULES: EmailAutomationRules = {
   ),
   breakExceededAlert: DEFAULT_RULE_CONFIG(
     "Break Limit Exceeded: {{employeeName}} ({{date}})",
-    "Hi {{employeeName}},\n\nYour total break duration on {{date}} reached {{breakMinutes}} minutes, exceeding the workspace limit.\n\nWorkspace: {{workspaceName}}",
-    ["employee", "manager"]
+    "Hi {{employeeName}},\n\nYour total break duration on {{date}} reached {{breakMinutes}} minutes, exceeding the workspace limit.\n\nWorkspace: {{workspaceName}}"
   ),
   overtimeLoggedAlert: DEFAULT_RULE_CONFIG(
     "Overtime Logged: {{employeeName}} ({{overtimeMinutes}} min)",
-    "Hello,\n\n{{employeeName}} ({{employeeCode}}) logged {{overtimeMinutes}} minutes of overtime on {{date}}.\n\nWorkspace: {{workspaceName}}",
-    ["manager", "hr_admin"]
+    "Hi {{employeeName}},\n\nYou ({{employeeCode}}) logged {{overtimeMinutes}} minutes of overtime on {{date}}.\n\nWorkspace: {{workspaceName}}"
   ),
   regularisationRequestAlert: DEFAULT_RULE_CONFIG(
     "Attendance Regularisation Update: {{employeeName}} ({{date}})",
-    "Hello,\n\nAttendance regularisation for {{employeeName}} on {{date}} has been {{status}}.\n\nWorkspace: {{workspaceName}}",
-    ["manager", "hr_admin"]
+    "Hi {{employeeName}},\n\nYour attendance regularisation on {{date}} has been {{status}}.\n\nWorkspace: {{workspaceName}}"
   ),
+  morningSummaryDigest: {
+    ...DEFAULT_RULE_CONFIG(
+      "Morning Attendance Digest — {{workspaceName}} ({{date}})",
+      "Morning Attendance Digest for {{workspaceName}} on {{date}}:\n\nPresent: {{presentCount}}\nLate: {{lateCount}}\nAbsent: {{absentCount}}\nOvertime Employees: {{overtimeCount}}",
+      ["hr_admin"]
+    ),
+    sendTime: "10:30",
+  },
+  eveningSummaryDigest: {
+    ...DEFAULT_RULE_CONFIG(
+      "Evening Attendance Digest — {{workspaceName}} ({{date}})",
+      "Evening Attendance Digest for {{workspaceName}} on {{date}}:\n\nPresent: {{presentCount}}\nLate: {{lateCount}}\nAbsent: {{absentCount}}\nOvertime Employees: {{overtimeCount}}",
+      ["hr_admin"]
+    ),
+    sendTime: "19:30",
+  },
   dailySummaryDigest: {
     ...DEFAULT_RULE_CONFIG(
       "Daily Attendance Summary — {{workspaceName}} ({{date}})",
@@ -126,9 +138,15 @@ const RULE_META: Array<{
     variables: ["{{employeeName}}", "{{status}}", "{{date}}"],
   },
   {
-    key: "dailySummaryDigest",
-    title: "Daily Summary Digest",
-    description: "Scheduled daily summary email with present, late, absent, and OT counts.",
+    key: "morningSummaryDigest",
+    title: "Morning Summary Digest (10:30 AM)",
+    description: "Scheduled morning HR digest with the 6-column employee attendance table.",
+    variables: ["{{workspaceName}}", "{{date}}", "{{presentCount}}", "{{lateCount}}", "{{absentCount}}", "{{overtimeCount}}"],
+  },
+  {
+    key: "eveningSummaryDigest",
+    title: "Evening Summary Digest (7:30 PM)",
+    description: "Scheduled evening HR digest with check-in, check-out, status & remarks table.",
     variables: ["{{workspaceName}}", "{{date}}", "{{presentCount}}", "{{lateCount}}", "{{absentCount}}", "{{overtimeCount}}"],
   },
 ];
@@ -179,6 +197,14 @@ export default function EmailsAutomationRulesPage() {
           ...DEFAULT_EMAIL_RULES.regularisationRequestAlert,
           ...(e.regularisationRequestAlert || {}),
         },
+        morningSummaryDigest: {
+          ...DEFAULT_EMAIL_RULES.morningSummaryDigest!,
+          ...(e.morningSummaryDigest || {}),
+        },
+        eveningSummaryDigest: {
+          ...DEFAULT_EMAIL_RULES.eveningSummaryDigest!,
+          ...(e.eveningSummaryDigest || {}),
+        },
         dailySummaryDigest: { ...DEFAULT_EMAIL_RULES.dailySummaryDigest, ...(e.dailySummaryDigest || {}) },
       });
     }
@@ -191,7 +217,7 @@ export default function EmailsAutomationRulesPage() {
   const updateRule = (key: EmailAutomationRuleKey, patch: Partial<EmailAutomationRuleConfig>) => {
     setEmailRules((prev) => ({
       ...prev,
-      [key]: { ...prev[key], ...patch },
+      [key]: { ...(prev[key] || DEFAULT_EMAIL_RULES.dailySummaryDigest), ...patch },
     }));
   };
 
@@ -426,12 +452,15 @@ export default function EmailsAutomationRulesPage() {
           </div>
         </div>
 
-        {/* CC Recipients */}
+        {/* Digest CC Recipients */}
         <div className="rounded-xl border border-border bg-surface-muted/30 p-4 space-y-2.5">
           <div>
-            <div className="text-xs font-bold text-foreground">CC Recipients</div>
+            <div className="text-xs font-bold text-foreground">
+              Digest CC Recipients (Daily Summary Digest Only)
+            </div>
             <div className="text-[11px] text-muted">
-              Add HR, payroll, or operations emails to receive copies of automated alerts.
+              Employee alerts are sent directly to the employee with no CC. These addresses receive
+              copies of the HR Daily Summary Digest only.
             </div>
           </div>
           <div className="flex gap-2">
@@ -483,7 +512,11 @@ export default function EmailsAutomationRulesPage() {
       {/* Individual Trigger Rule Cards */}
       <div className="grid gap-6 lg:grid-cols-2">
         {RULE_META.map((meta) => {
-          const rule = emailRules[meta.key];
+          const rule = emailRules[meta.key] || DEFAULT_EMAIL_RULES.dailySummaryDigest;
+          const isDigest =
+            meta.key === "morningSummaryDigest" ||
+            meta.key === "eveningSummaryDigest" ||
+            meta.key === "dailySummaryDigest";
           return (
             <div
               key={meta.key}
@@ -529,14 +562,17 @@ export default function EmailsAutomationRulesPage() {
                 </div>
               )}
 
-              {meta.key === "dailySummaryDigest" && (
+              {isDigest && (
                 <div>
                   <label className="block text-[11px] font-semibold text-muted mb-1">
-                    Daily Send Time ({workspace?.timezone || "Workspace Timezone"})
+                    Daily Send Time ({workspace?.timezone || "Asia/Kolkata"})
                   </label>
                   <input
                     type="time"
-                    value={rule.sendTime || "19:00"}
+                    value={
+                      rule.sendTime ||
+                      (meta.key === "morningSummaryDigest" ? "10:30" : "19:30")
+                    }
                     onChange={(e) => updateRule(meta.key, { sendTime: e.target.value })}
                     className="w-full rounded-xl border border-border bg-background px-3 py-1.5 text-xs text-foreground"
                   />
@@ -544,9 +580,9 @@ export default function EmailsAutomationRulesPage() {
               )}
 
               <div className="rounded-lg border border-border/70 bg-surface-muted/40 px-3 py-1.5 text-[11px] text-muted">
-                {meta.key === "dailySummaryDigest"
-                  ? "To: HR (+ CCs) · Reply-To: HR only"
-                  : "To: Concerned Employee & HR (+ CCs) · Reply-To: HR only"}
+                {isDigest
+                  ? "To: HR (+ Digest CCs) · Includes 6-column Employee Table · Reply-To: HR"
+                  : "To: Employee only (No CC) · Reply-To: HR"}
               </div>
 
               <div>
@@ -720,6 +756,64 @@ export default function EmailsAutomationRulesPage() {
                   <div className="whitespace-pre-line text-slate-700">
                     {emailRules[previewRuleKey]?.bodyTemplate}
                   </div>
+                  {(previewRuleKey === "morningSummaryDigest" ||
+                    previewRuleKey === "eveningSummaryDigest" ||
+                    previewRuleKey === "dailySummaryDigest") && (
+                    <div className="overflow-x-auto pt-2">
+                      <table className="w-full border-collapse text-[11px]">
+                        <thead>
+                          <tr className="bg-slate-900 text-white text-left">
+                            <th className="border border-slate-800 px-2.5 py-1.5">S.N.</th>
+                            <th className="border border-slate-800 px-2.5 py-1.5">Name</th>
+                            <th className="border border-slate-800 px-2.5 py-1.5">Check In</th>
+                            <th className="border border-slate-800 px-2.5 py-1.5">Check Out</th>
+                            <th className="border border-slate-800 px-2.5 py-1.5">Status</th>
+                            <th className="border border-slate-800 px-2.5 py-1.5">Remark</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <tr className="bg-white">
+                            <td className="border border-slate-200 px-2.5 py-1.5">1</td>
+                            <td className="border border-slate-200 px-2.5 py-1.5 font-semibold">
+                              Alex Morgan
+                            </td>
+                            <td className="border border-slate-200 px-2.5 py-1.5">09:42</td>
+                            <td className="border border-slate-200 px-2.5 py-1.5">18:35</td>
+                            <td className="border border-slate-200 px-2.5 py-1.5">Late</td>
+                            <td className="border border-slate-200 px-2.5 py-1.5">27 min late</td>
+                          </tr>
+                          <tr className="bg-slate-50">
+                            <td className="border border-slate-200 px-2.5 py-1.5">2</td>
+                            <td className="border border-slate-200 px-2.5 py-1.5 font-semibold">
+                              Priya Sharma
+                            </td>
+                            <td className="border border-slate-200 px-2.5 py-1.5">09:25</td>
+                            <td className="border border-slate-200 px-2.5 py-1.5">—</td>
+                            <td className="border border-slate-200 px-2.5 py-1.5">Present</td>
+                            <td className="border border-slate-200 px-2.5 py-1.5">On time</td>
+                          </tr>
+                          <tr className="bg-white">
+                            <td className="border border-slate-200 px-2.5 py-1.5">3</td>
+                            <td className="border border-slate-200 px-2.5 py-1.5 font-semibold">
+                              Rahul Verma
+                            </td>
+                            <td className="border border-slate-200 px-2.5 py-1.5">—</td>
+                            <td className="border border-slate-200 px-2.5 py-1.5">—</td>
+                            <td className="border border-slate-200 px-2.5 py-1.5">
+                              {previewRuleKey === "morningSummaryDigest"
+                                ? "Not Punched"
+                                : "Absent"}
+                            </td>
+                            <td className="border border-slate-200 px-2.5 py-1.5">
+                              {previewRuleKey === "morningSummaryDigest"
+                                ? "No punch yet"
+                                : "Auto-marked absent"}
+                            </td>
+                          </tr>
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
                 <div className="bg-slate-50 border-t border-slate-200 px-6 py-4 text-center text-[11px] text-slate-500">
                   Company Footer, Address, Contact &amp; Copyright rendered by Message Service

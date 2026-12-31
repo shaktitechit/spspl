@@ -13,6 +13,7 @@ const EmployeeLocationLog = require('../../models/EmployeeLocationLog.model');
 const Workspace = require('../../models/Workspace.model');
 const directoryService = require('../directory/directory.service');
 const { saveBufferToDisk, deleteFileFromDisk } = require('../../utils/fileStorage');
+const { getTodayInTimezone } = require('../../utils/dateTimezone');
 const { ApiError } = require('../../utils/ApiError');
 
 async function recordAudit(workspaceId, employeeId, { action, category, summary, user, metadata }) {
@@ -101,8 +102,67 @@ async function deleteDepartment(workspaceId, departmentId) {
   return deleted;
 }
 
+async function syncDeletedAuthUsers(workspaceId, req) {
+  if (!req) return;
+  let authUsers;
+  try {
+    authUsers = await directoryService.fetchAuthUsers(req);
+  } catch {
+    // Best-effort sync; do not block employee listing if auth-service is unreachable
+    return;
+  }
+  if (!Array.isArray(authUsers)) return;
+
+  const activeAuthIds = new Set(
+    authUsers
+      .filter((u) => u.is_active !== false)
+      .map((u) => String(u._id || u.id))
+      .filter(Boolean)
+  );
+
+  const activeLinkedEmployees = await Employee.find({
+    workspaceId,
+    status: 'active',
+    userId: { $nin: [null, ''] },
+  })
+    .select('_id userId statusChangeReason')
+    .lean();
+
+  const toDeactivate = activeLinkedEmployees.filter(
+    (emp) => !activeAuthIds.has(String(emp.userId))
+  );
+  if (toDeactivate.length === 0) return;
+
+  const todayStr = getTodayInTimezone('Asia/Kolkata');
+  const ids = toDeactivate.map((e) => e._id);
+
+  await Employee.updateMany(
+    { _id: { $in: ids }, workspaceId },
+    {
+      $set: {
+        status: 'deactivated',
+        statusActionDate: todayStr,
+        statusChangeReason: 'User deleted or deactivated in Auth Service',
+      },
+    }
+  );
+
+  await Promise.all(
+    toDeactivate.map((e) =>
+      recordAudit(workspaceId, e._id, {
+        action: 'status_synced_from_auth',
+        category: 'status',
+        summary: 'Automatically deactivated because user was deleted or deactivated in Auth Service',
+        user: req.user,
+      })
+    )
+  );
+}
+
 // --- Employees ---
-async function listEmployees(workspaceId, query = {}) {
+async function listEmployees(workspaceId, query = {}, req = null) {
+  await syncDeletedAuthUsers(workspaceId, req);
+
   const filter = { workspaceId };
   if (query.status && query.status !== 'all') {
     filter.status = query.status;
@@ -342,21 +402,68 @@ async function importFromAuthUsers(workspaceId, payload, req) {
   };
 }
 
-async function updateEmployee(workspaceId, employeeId, payload) {
+async function updateEmployee(workspaceId, employeeId, payload, req = null) {
   const emp = await Employee.findOne({ _id: employeeId, workspaceId });
   if (!emp) throw new ApiError(404, 'Employee not found');
+
+  const todayStr = getTodayInTimezone('Asia/Kolkata');
 
   if (payload.status !== undefined) {
     if (!['active', 'deactivated'].includes(payload.status)) {
       throw new ApiError(400, 'Employee status must be active or deactivated');
     }
     if (payload.status === 'active' && emp.status !== 'active') {
+      if (emp.userId && req) {
+        try {
+          const authUsers = await directoryService.fetchAuthUsers(req);
+          const match = authUsers.find((u) => String(u._id || u.id) === String(emp.userId));
+          if (!match || match.is_active === false) {
+            throw new ApiError(
+              409,
+              'Cannot activate employee because the linked user was deleted or deactivated in Auth Service'
+            );
+          }
+        } catch (err) {
+          if (err instanceof ApiError && err.statusCode === 409) throw err;
+        }
+      }
       await ensureNotActiveInOtherWorkspace(workspaceId, {
-        userId: payload.userId !== undefined ? payload.userId : emp.userId,
-        email: payload.email !== undefined ? payload.email : emp.email,
+        userId: emp.userId || payload.userId,
+        email: emp.userId ? emp.email : (payload.email !== undefined ? payload.email : emp.email),
       });
     }
   }
+
+  if (payload.statusActionDate !== undefined) {
+    const actionDate = String(payload.statusActionDate || '').trim();
+    if (actionDate) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(actionDate)) {
+        throw new ApiError(400, 'Action Date must be in YYYY-MM-DD format');
+      }
+      if (actionDate > todayStr) {
+        throw new ApiError(400, 'Action Date cannot be a future date');
+      }
+    }
+    emp.statusActionDate = actionDate;
+  }
+
+  if (payload.statusChangeReason !== undefined) {
+    const reason = String(payload.statusChangeReason || '').trim();
+    if (reason.length > 200) {
+      throw new ApiError(400, 'Reason for deactivation must be at most 200 characters');
+    }
+    emp.statusChangeReason = reason;
+  }
+
+  const isAuthLinked = Boolean(emp.userId);
+  const authManagedFields = new Set([
+    'firstName',
+    'lastName',
+    'email',
+    'phone',
+    'department',
+    'userId',
+  ]);
 
   const simpleFields = [
     'firstName',
@@ -367,12 +474,20 @@ async function updateEmployee(workspaceId, employeeId, payload) {
     'designation',
     'employmentType',
     'status',
+    'businessUnit',
+    'officialPhone',
     'notes',
     'userId',
   ];
   for (const field of simpleFields) {
+    if (isAuthLinked && authManagedFields.has(field)) continue;
     if (payload[field] !== undefined) {
       emp[field] = payload[field];
+    }
+  }
+  for (const boolField of ['hasOfficialPhone', 'hasLaptop', 'isKitEngineer']) {
+    if (payload[boolField] !== undefined) {
+      emp[boolField] = Boolean(payload[boolField]);
     }
   }
   if (payload.employeeCode !== undefined) {
@@ -416,7 +531,30 @@ async function updateEmployee(workspaceId, employeeId, payload) {
     emp.liveTrackingEnabled = Boolean(payload.liveTrackingEnabled);
   }
   if (payload.personal && typeof payload.personal === 'object') {
-    emp.personal = { ...(emp.personal?.toObject ? emp.personal.toObject() : emp.personal || {}), ...payload.personal };
+    const existingPersonal = emp.personal?.toObject ? emp.personal.toObject() : emp.personal || {};
+    const nextPersonal = {
+      ...existingPersonal,
+      ...payload.personal,
+      presentAddress: {
+        ...(existingPersonal.presentAddress || {}),
+        ...(payload.personal.presentAddress || {}),
+      },
+      permanentAddressDetails: {
+        ...(existingPersonal.permanentAddressDetails || {}),
+        ...(payload.personal.permanentAddressDetails || {}),
+      },
+    };
+    if (payload.personal.presentAddress && !payload.personal.currentAddress) {
+      const p = nextPersonal.presentAddress;
+      const formatted = [p.line1, p.line2, p.city, p.state, p.postalCode].filter(Boolean).join(', ');
+      if (formatted) nextPersonal.currentAddress = formatted;
+    }
+    if (payload.personal.permanentAddressDetails && !payload.personal.permanentAddress) {
+      const p = nextPersonal.permanentAddressDetails;
+      const formatted = [p.line1, p.line2, p.city, p.state, p.postalCode].filter(Boolean).join(', ');
+      if (formatted) nextPersonal.permanentAddress = formatted;
+    }
+    emp.personal = nextPersonal;
   }
   if (payload.emergencyContact && typeof payload.emergencyContact === 'object') {
     emp.emergencyContact = { ...(emp.emergencyContact?.toObject ? emp.emergencyContact.toObject() : emp.emergencyContact || {}), ...payload.emergencyContact };
@@ -444,10 +582,8 @@ async function updateEmployee(workspaceId, employeeId, payload) {
   return getEmployeeById(workspaceId, emp._id);
 }
 
-async function deleteEmployee(workspaceId, employeeId) {
-  const deleted = await Employee.findOneAndDelete({ _id: employeeId, workspaceId });
-  if (!deleted) throw new ApiError(404, 'Employee not found');
-  return deleted;
+async function deleteEmployee() {
+  throw new ApiError(405, 'Employees cannot be deleted; deactivate the employee instead');
 }
 
 async function getEmployeeAttendance(workspaceId, employeeId, { month, year } = {}) {
@@ -738,7 +874,7 @@ async function getEmployeeLiveLocation(workspaceId, employeeId, { date } = {}) {
       const get = (t) => parts.find((p) => p.type === t)?.value || '00';
       targetDate = `${get('year')}-${get('month')}-${get('day')}`;
     } catch {
-      targetDate = new Date().toISOString().slice(0, 10);
+      targetDate = getTodayInTimezone('Asia/Kolkata');
     }
   }
 
@@ -857,7 +993,7 @@ async function shiftEmployeeWorkspace(workspaceId, employeeId, payload, user) {
   }
 
   const reason = String(payload?.reason || '').trim();
-  const dateTag = new Date().toISOString().slice(0, 10);
+  const dateTag = getTodayInTimezone('Asia/Kolkata');
   const transferOutNote = `[Shifted to ${targetWs.name} on ${dateTag}${reason ? `: ${reason}` : ''}]`;
   const transferInNote = `[Shifted from ${sourceWs?.name || workspaceId} on ${dateTag}${reason ? `: ${reason}` : ''}]`;
 

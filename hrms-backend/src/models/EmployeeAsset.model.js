@@ -18,7 +18,7 @@ const employeeAssetSchema = new mongoose.Schema(
     assetCode: { type: String, required: true, uppercase: true, trim: true, maxlength: 40 },
     category: {
       type: String,
-      enum: ['laptop', 'mobile', 'access_card', 'vehicle', 'other'],
+      enum: ['laptop', 'mobile', 'access_card', 'vehicle', 'kit', 'other'],
       default: 'laptop',
     },
     serialNumber: { type: String, trim: true, default: '' },

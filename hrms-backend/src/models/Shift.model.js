@@ -123,6 +123,14 @@ const shiftSchema = new mongoose.Schema(
       type: [Number],
       default: [0], // Sunday
     },
+    ruleOverrides: {
+      lateGraceMinutes: { type: Number, default: null, min: 0 },
+      earlyOutGraceMinutes: { type: Number, default: null, min: 0 },
+      halfDayThresholdMinutes: { type: Number, default: null, min: 0 },
+      cutoffTime: { type: String, trim: true, default: null },
+      maxBreakMinutes: { type: Number, default: null, min: 0 },
+      overtimeThresholdMinutes: { type: Number, default: null, min: 0 },
+    },
     isDefault: {
       type: Boolean,
       default: false,

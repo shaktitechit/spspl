@@ -281,7 +281,11 @@ export default function EmployeeDetailsPage() {
             <EmployeeDocumentsTab workspaceId={workspaceId} employeeId={emp._id} />
           )}
           {activeTab === "assets" && (
-            <EmployeeAssetsTab workspaceId={workspaceId} employeeId={emp._id} />
+            <EmployeeAssetsTab
+              workspaceId={workspaceId}
+              employeeId={emp._id}
+              employee={emp}
+            />
           )}
           {activeTab === "live_location" && (
             <EmployeeLiveLocationTab workspaceId={workspaceId} employeeId={emp._id} />
