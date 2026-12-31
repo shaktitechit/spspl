@@ -15,7 +15,10 @@ import {
   Loader2,
   Package,
   Calendar,
+  Share2,
+  Link2,
 } from "lucide-react";
+import Link from "next/link";
 import { toast } from "sonner";
 import {
   useGetAppReleasesQuery,
@@ -23,7 +26,7 @@ import {
   useUpdateAppReleaseMutation,
 } from "@/store/api/appReleaseApiSlice";
 import { readSessionFromStorage, isWpAdmin } from "@/utils/authStorage";
-import { WORK_PLANNER_SERVICE_URL } from "@/lib/env";
+import { WORK_PLANNER_SERVICE_URL, publicWorkPlannerApiOrigin } from "@/lib/env";
 import type { MobileAppRelease, AppPlatform, AppReleaseChannel } from "@/types/appRelease";
 import { ReleaseFormModal } from "./ReleaseFormModal";
 import { DeleteReleaseModal } from "./DeleteReleaseModal";
@@ -95,6 +98,27 @@ export function MobileReleasesPage() {
     toast.error("No download artifact or URL available for this release");
   };
 
+  const handleCopyText = async (text: string, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast.success(`${label} copied to clipboard`);
+    } catch {
+      toast.error("Failed to copy link");
+    }
+  };
+
+  const getPublicSharePageUrl = (release?: MobileAppRelease) => {
+    const origin = typeof window !== "undefined" ? window.location.origin : "";
+    return release ? `${origin}/apps/${release._id}` : `${origin}/apps`;
+  };
+
+  const getPublicDirectDownloadUrl = (release: MobileAppRelease) => {
+    if (release.release_type === "file") {
+      return `${publicWorkPlannerApiOrigin()}/api/app-releases/public/${release._id}/download`;
+    }
+    return release.download_url || "";
+  };
+
   const handleToggleActive = async (release: MobileAppRelease) => {
     try {
       await updateRelease({
@@ -129,19 +153,40 @@ export function MobileReleasesPage() {
           </p>
         </div>
 
-        {adminRole && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Link
+            href="/apps"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-surface-muted transition"
+          >
+            <ExternalLink className="h-3.5 w-3.5" />
+            Public Page
+          </Link>
+
           <button
             type="button"
-            onClick={() => {
-              setEditingRelease(null);
-              setFormOpen(true);
-            }}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-bold text-primary-foreground shadow-sm hover:opacity-95 transition"
+            onClick={() => void handleCopyText(getPublicSharePageUrl(), "Public page link")}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-border bg-card px-3.5 py-2.5 text-xs font-semibold text-foreground hover:bg-surface-muted transition"
           >
-            <Plus className="h-4 w-4" />
-            Add App Release
+            <Share2 className="h-3.5 w-3.5" />
+            Copy Public Link
           </button>
-        )}
+
+          {adminRole && (
+            <button
+              type="button"
+              onClick={() => {
+                setEditingRelease(null);
+                setFormOpen(true);
+              }}
+              className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-bold text-primary-foreground shadow-sm hover:opacity-95 transition"
+            >
+              <Plus className="h-4 w-4" />
+              Add App Release
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Latest Production Highlights */}
@@ -368,6 +413,39 @@ export function MobileReleasesPage() {
                         </>
                       )}
                     </button>
+
+                    {rel.is_active && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleCopyText(getPublicSharePageUrl(rel), "Share page link")
+                          }
+                          title="Copy public shareable page link"
+                          className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-2 text-xs font-semibold text-foreground hover:bg-surface-muted transition"
+                        >
+                          <Share2 className="h-3.5 w-3.5" />
+                          Share
+                        </button>
+
+                        {getPublicDirectDownloadUrl(rel) && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              void handleCopyText(
+                                getPublicDirectDownloadUrl(rel),
+                                "Direct download link"
+                              )
+                            }
+                            title="Copy public direct download link"
+                            className="inline-flex items-center gap-1 rounded-xl border border-border px-3 py-2 text-xs font-semibold text-foreground hover:bg-surface-muted transition"
+                          >
+                            <Link2 className="h-3.5 w-3.5" />
+                            Copy Link
+                          </button>
+                        )}
+                      </>
+                    )}
 
                     {adminRole && (
                       <>

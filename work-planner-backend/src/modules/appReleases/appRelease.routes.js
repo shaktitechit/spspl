@@ -17,8 +17,11 @@ const upload = multer({
   limits: { fileSize: 200 * 1024 * 1024 }, // 200MB for APK/AAB/IPA builds
 });
 
-// Public / mobile-client update check endpoint
+// Public / mobile-client endpoints (active releases only)
 router.get('/latest', controller.getLatestRelease);
+router.get('/public', controller.listPublicReleases);
+router.get('/public/:id', controller.getPublicReleaseById);
+router.get('/public/:id/download', controller.downloadPublicRelease);
 
 // Authenticated endpoints for all portal & mobile users
 router.use(requireAuth);

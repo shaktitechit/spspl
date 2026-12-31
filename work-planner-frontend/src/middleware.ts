@@ -57,6 +57,10 @@ async function refreshSession(request: NextRequest): Promise<IssuedSession | nul
 export async function middleware(request: NextRequest) {
   const { pathname, searchParams } = request.nextUrl;
 
+  if (pathname === "/apps" || pathname.startsWith("/apps/")) {
+    return NextResponse.next();
+  }
+
   if (isRefreshCookieExpired(request)) {
     const response = NextResponse.redirect(new URL("/", request.url));
     clearAuthCookies(response);

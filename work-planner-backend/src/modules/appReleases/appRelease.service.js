@@ -345,6 +345,90 @@ async function deleteRelease(user, id) {
   return { _id: id, deleted: true };
 }
 
+function sanitizePublicRelease(doc) {
+  if (!doc) return null;
+  return {
+    _id: doc._id,
+    app_name: doc.app_name,
+    package_name: doc.package_name,
+    platform: doc.platform,
+    channel: doc.channel,
+    version_name: doc.version_name,
+    build_number: doc.build_number,
+    min_supported_version: doc.min_supported_version,
+    is_mandatory: doc.is_mandatory,
+    release_type: doc.release_type,
+    download_url: doc.download_url,
+    file_attachment: doc.file_attachment
+      ? {
+          original_name: doc.file_attachment.original_name,
+          mime_type: doc.file_attachment.mime_type,
+          size: doc.file_attachment.size,
+        }
+      : null,
+    title: doc.title,
+    release_notes: doc.release_notes,
+    is_active: doc.is_active,
+    published_at: doc.published_at,
+    createdAt: doc.createdAt,
+  };
+}
+
+async function listPublicReleases(query = {}) {
+  const { platform, channel, package_name, search, page = 1, limit = 20 } = query;
+  const filter = { is_active: true };
+  if (platform && ['android', 'ios'].includes(String(platform).toLowerCase())) {
+    filter.platform = String(platform).toLowerCase();
+  }
+  if (channel && ['production', 'beta', 'internal'].includes(String(channel).toLowerCase())) {
+    filter.channel = String(channel).toLowerCase();
+  }
+  if (package_name && String(package_name).trim()) {
+    filter.package_name = String(package_name).trim();
+  }
+  if (search && String(search).trim()) {
+    const rx = new RegExp(String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    filter.$or = [
+      { title: rx },
+      { app_name: rx },
+      { version_name: rx },
+      { release_notes: rx },
+    ];
+  }
+
+  const pageNum = Math.max(1, parseInt(page, 10) || 1);
+  const limitNum = Math.min(100, Math.max(1, parseInt(limit, 10) || 20));
+  const skip = (pageNum - 1) * limitNum;
+
+  const [items, total] = await Promise.all([
+    MobileAppRelease.find(filter)
+      .sort({ published_at: -1, build_number: -1, createdAt: -1 })
+      .skip(skip)
+      .limit(limitNum)
+      .lean(),
+    MobileAppRelease.countDocuments(filter),
+  ]);
+
+  return {
+    data: items.map(sanitizePublicRelease),
+    total,
+    page: pageNum,
+    limit: limitNum,
+    pages: Math.ceil(total / limitNum) || 1,
+  };
+}
+
+async function getPublicReleaseById(id) {
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    throw new ApiError(400, 'Invalid release ID');
+  }
+  const release = await MobileAppRelease.findOne({ _id: id, is_active: true }).lean();
+  if (!release) {
+    throw new ApiError(404, 'Mobile app release not found');
+  }
+  return release;
+}
+
 function getReleaseFileId(release) {
   if (!release?.file_attachment) return null;
   return (
@@ -355,8 +439,11 @@ function getReleaseFileId(release) {
 
 module.exports = {
   listReleases,
+  listPublicReleases,
   getLatestRelease,
   getReleaseById,
+  getPublicReleaseById,
+  sanitizePublicRelease,
   createRelease,
   updateRelease,
   deleteRelease,

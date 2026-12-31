@@ -77,12 +77,49 @@ const downloadRelease = asyncHandler(async (req, res) => {
   throw new ApiError(404, 'No download artifact or URL configured for this release');
 });
 
+const listPublicReleases = asyncHandler(async (req, res) => {
+  const result = await appReleaseService.listPublicReleases(req.query);
+  res.json({
+    success: true,
+    ...result,
+  });
+});
+
+const getPublicReleaseById = asyncHandler(async (req, res) => {
+  const release = await appReleaseService.getPublicReleaseById(req.params.id);
+  res.json({
+    success: true,
+    data: appReleaseService.sanitizePublicRelease(release),
+  });
+});
+
+const downloadPublicRelease = asyncHandler(async (req, res) => {
+  const release = await appReleaseService.getPublicReleaseById(req.params.id);
+
+  if (release.release_type === 'file' && release.file_attachment) {
+    const fileId = appReleaseService.getReleaseFileId(release);
+    if (!fileId) {
+      throw new ApiError(404, 'Release build file not found');
+    }
+    return streamFileToResponse(fileId, res, { disposition: 'attachment' });
+  }
+
+  if (release.download_url) {
+    return res.redirect(release.download_url);
+  }
+
+  throw new ApiError(404, 'No download artifact or URL configured for this release');
+});
+
 module.exports = {
   listReleases,
+  listPublicReleases,
   getLatestRelease,
   getReleaseById,
+  getPublicReleaseById,
   createRelease,
   updateRelease,
   deleteRelease,
   downloadRelease,
+  downloadPublicRelease,
 };

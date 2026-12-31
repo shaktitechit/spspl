@@ -20,13 +20,35 @@ interface ReleaseFormModalProps {
   onClose: () => void;
 }
 
+const APP_PRESETS = [
+  { appName: "SPSPL Employee", packageName: "com.spspl.workplannerapp" },
+  { appName: "Medica Employees", packageName: "in.medicaent.workplannerapp" },
+] as const;
+
+function getDefaultAppPreset() {
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname.toLowerCase();
+    if (host.includes("medica")) {
+      return APP_PRESETS[1];
+    }
+    if (host.includes("spspl") || host.includes("shakti")) {
+      return APP_PRESETS[0];
+    }
+  }
+  const companyEnv = (process.env.NEXT_PUBLIC_COMPANY_NAME || "").toLowerCase();
+  if (companyEnv.includes("medica")) {
+    return APP_PRESETS[1];
+  }
+  return APP_PRESETS[0];
+}
+
 export function ReleaseFormModal({ open, editingRelease, onClose }: ReleaseFormModalProps) {
   const [createRelease, { isLoading: isCreating }] = useCreateAppReleaseMutation();
   const [updateRelease, { isLoading: isUpdating }] = useUpdateAppReleaseMutation();
   const isSubmitting = isCreating || isUpdating;
 
-  const [appName, setAppName] = useState("Medica Employees");
-  const [packageName, setPackageName] = useState("in.medicaent.workplannerapp");
+  const [appName, setAppName] = useState("SPSPL Employee");
+  const [packageName, setPackageName] = useState("com.spspl.workplannerapp");
   const [platform, setPlatform] = useState<AppPlatform>("android");
   const [channel, setChannel] = useState<AppReleaseChannel>("production");
   const [versionName, setVersionName] = useState("");
@@ -43,8 +65,9 @@ export function ReleaseFormModal({ open, editingRelease, onClose }: ReleaseFormM
   useEffect(() => {
     if (!open) return;
     if (editingRelease) {
-      setAppName(editingRelease.app_name || "Medica Employees");
-      setPackageName(editingRelease.package_name || "in.medicaent.workplannerapp");
+      const fallback = getDefaultAppPreset();
+      setAppName(editingRelease.app_name || fallback.appName);
+      setPackageName(editingRelease.package_name || fallback.packageName);
       setPlatform(editingRelease.platform || "android");
       setChannel(editingRelease.channel || "production");
       setVersionName(editingRelease.version_name || "");
@@ -58,8 +81,9 @@ export function ReleaseFormModal({ open, editingRelease, onClose }: ReleaseFormM
       setDownloadUrl(editingRelease.download_url || "");
       setSelectedFile(null);
     } else {
-      setAppName("Medica Employees");
-      setPackageName("in.medicaent.workplannerapp");
+      const preset = getDefaultAppPreset();
+      setAppName(preset.appName);
+      setPackageName(preset.packageName);
       setPlatform("android");
       setChannel("production");
       setVersionName("");
@@ -106,8 +130,9 @@ export function ReleaseFormModal({ open, editingRelease, onClose }: ReleaseFormM
     }
 
     const formData = new FormData();
-    formData.append("app_name", appName.trim() || "Medica Employees");
-    formData.append("package_name", packageName.trim() || "in.medicaent.workplannerapp");
+    const fallback = getDefaultAppPreset();
+    formData.append("app_name", appName.trim() || fallback.appName);
+    formData.append("package_name", packageName.trim() || fallback.packageName);
     formData.append("platform", platform);
     formData.append("channel", channel);
     formData.append("version_name", versionName.trim());
@@ -166,6 +191,31 @@ export function ReleaseFormModal({ open, editingRelease, onClose }: ReleaseFormM
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-5 p-6">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-semibold text-muted">Quick Preset:</span>
+            {APP_PRESETS.map((preset) => {
+              const selected =
+                appName === preset.appName && packageName === preset.packageName;
+              return (
+                <button
+                  key={preset.packageName}
+                  type="button"
+                  onClick={() => {
+                    setAppName(preset.appName);
+                    setPackageName(preset.packageName);
+                  }}
+                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                    selected
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "border-border bg-surface-muted text-muted hover:text-foreground"
+                  }`}
+                >
+                  {preset.appName} ({preset.packageName})
+                </button>
+              );
+            })}
+          </div>
+
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-foreground">
@@ -175,7 +225,7 @@ export function ReleaseFormModal({ open, editingRelease, onClose }: ReleaseFormM
                 type="text"
                 value={appName}
                 onChange={(e) => setAppName(e.target.value)}
-                placeholder="Medica Employees"
+                placeholder="SPSPL Employee"
                 className="w-full rounded-xl border border-border bg-surface-muted px-3 py-2 text-sm text-foreground outline-none focus:border-primary"
               />
             </div>
@@ -187,7 +237,7 @@ export function ReleaseFormModal({ open, editingRelease, onClose }: ReleaseFormM
                 type="text"
                 value={packageName}
                 onChange={(e) => setPackageName(e.target.value)}
-                placeholder="in.medicaent.workplannerapp"
+                placeholder="com.spspl.workplannerapp"
                 className="w-full rounded-xl border border-border bg-surface-muted px-3 py-2 text-sm text-foreground outline-none focus:border-primary"
               />
             </div>
