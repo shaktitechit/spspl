@@ -13,7 +13,7 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
   }
 }
 
-function probeEndpointDirect(parsed, timeoutMs = 6000) {
+function probeEndpointDirect(parsed, timeoutMs = 8000) {
   return new Promise((resolve) => {
     const start = Date.now();
     const isHttps = parsed.protocol === 'https:';
@@ -26,9 +26,9 @@ function probeEndpointDirect(parsed, timeoutMs = 6000) {
         host: connectHost,
         port,
         path: `${parsed.pathname || '/'}${parsed.search || ''}`,
-        method: 'HEAD',
+        method: 'GET',
         timeout: timeoutMs,
-        headers: { Host: parsed.host, 'User-Agent': 'spit-ops-probe/2.0' },
+        headers: { Host: parsed.host, 'User-Agent': 'spit-ops-probe/2.0', Connection: 'close' },
         ...(isHttps ? { servername: parsed.hostname, rejectUnauthorized: false } : {}),
       },
       (res) => {
@@ -43,10 +43,11 @@ function probeEndpointDirect(parsed, timeoutMs = 6000) {
             // ignore
           }
         }
-        res.resume();
+        const status = res.statusCode;
+        res.destroy();
         resolve({
-          up: res.statusCode < 500,
-          httpStatus: res.statusCode,
+          up: status < 500,
+          httpStatus: status,
           latencyMs: Date.now() - start,
           sslDaysLeft,
         });
@@ -140,35 +141,41 @@ export async function collectAvailability() {
     // Fallback to direct probes
   }
 
-  // 2. Direct HTTP + TLS expiry probes
-  const monitors = await Promise.all(
-    config.probeUrls.map(async (url) => {
-      let parsed;
-      try {
-        parsed = new URL(url);
-      } catch {
-        return { name: url, url, up: false, httpStatus: 0, latencyMs: 0, sslDaysLeft: null };
-      }
+  // 2. Direct HTTP + TLS expiry probes (batched concurrency = 8)
+  const monitors = [];
+  const batchSize = 8;
+  for (let i = 0; i < config.probeUrls.length; i += batchSize) {
+    const batch = config.probeUrls.slice(i, i + batchSize);
+    const results = await Promise.all(
+      batch.map(async (url) => {
+        let parsed;
+        try {
+          parsed = new URL(url);
+        } catch {
+          return { name: url, url, up: false, httpStatus: 0, latencyMs: 0, sslDaysLeft: null };
+        }
 
-      const probe = await probeEndpointDirect(parsed, 6000);
-      const sslDaysLeft =
-        probe.sslDaysLeft != null
-          ? probe.sslDaysLeft
-          : parsed.protocol === 'https:'
-          ? await checkSslExpiryDays(parsed.hostname, Number(parsed.port || 443))
-          : null;
+        const probe = await probeEndpointDirect(parsed, 8000);
+        const sslDaysLeft =
+          probe.sslDaysLeft != null
+            ? probe.sslDaysLeft
+            : parsed.protocol === 'https:'
+            ? await checkSslExpiryDays(parsed.hostname, Number(parsed.port || 443))
+            : null;
 
-      return {
-        name: parsed.hostname,
-        url,
-        up: probe.up,
-        httpStatus: probe.httpStatus,
-        latencyMs: probe.latencyMs,
-        sslDaysLeft,
-        ...(probe.error ? { error: probe.error } : {}),
-      };
-    })
-  );
+        return {
+          name: parsed.hostname,
+          url,
+          up: probe.up,
+          httpStatus: probe.httpStatus,
+          latencyMs: probe.latencyMs,
+          sslDaysLeft,
+          ...(probe.error ? { error: probe.error } : {}),
+        };
+      })
+    );
+    monitors.push(...results);
+  }
 
   const up = monitors.filter((m) => m.up).length;
   return {
