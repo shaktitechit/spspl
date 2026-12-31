@@ -47,7 +47,7 @@ server {
         api-hrms.medicaent.in
         api-email.medicaent.in;
 
-    client_max_body_size 100m;
+    client_max_body_size 250m;
 
     # Forward Let's Encrypt ACME challenges directly to the Office Server if needed
     location ^~ /.well-known/acme-challenge/ {
@@ -118,7 +118,7 @@ server {
     include /etc/letsencrypt/options-ssl-nginx.conf;
     ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
 
-    client_max_body_size 100m;
+    client_max_body_size 250m;
 
     location /chat-socket/socket.io/ {
         proxy_pass https://office_backend_https;
@@ -211,7 +211,7 @@ server {
     include /etc/letsencrypt/options-ssl-nginx.conf;
     ssl_dhparam /etc/letsencrypt/ssl-dhparams.pem;
 
-    client_max_body_size 100m;
+    client_max_body_size 250m;
 
     location /chat-socket/socket.io/ {
         proxy_pass https://office_backend_https;
