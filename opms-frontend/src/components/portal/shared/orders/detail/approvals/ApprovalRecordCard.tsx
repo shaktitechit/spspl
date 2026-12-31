@@ -1109,9 +1109,9 @@ export function ApprovalRecordCard({
                       )}
                       <td
                         className="max-w-[150px] truncate px-3 py-2 italic text-slate-500"
-                        title={String(row.remarks ?? row.rejection_reason ?? "")}
+                        title={String(row.remarks || row.rejection_reason || "")}
                       >
-                        {String(row.remarks ?? row.rejection_reason ?? "—")}
+                        {String(row.remarks || row.rejection_reason || "—")}
                       </td>
                     </tr>
                   );

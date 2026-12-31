@@ -580,7 +580,7 @@ function financeApprovalItemsFromOrder(order, bodyItems = [], { remainingOnly = 
       approved_total_amount: Number(override.approved_total_amount ?? approvedQuantity * approvedUnitPrice),
       rejection_reason: override.rejection_reason || '',
       hold_reason: override.hold_reason || '',
-      remarks: override.remarks || '',
+      remarks: override.remarks || line.remarks || '',
     };
   }).filter(Boolean);
 }

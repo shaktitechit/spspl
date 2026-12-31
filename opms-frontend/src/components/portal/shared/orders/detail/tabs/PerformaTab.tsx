@@ -293,11 +293,14 @@ export default function PerformaTab({
           calcGst += gstAmount;
           calcGrandTotal += lineTotal;
 
+          const itemRemarks = typeof it.remarks === "string" ? it.remarks.trim() : "";
+
           return {
             productName,
             sku: sku || undefined,
             hsnCode: hsnCode || undefined,
             brand: brand || undefined,
+            description: itemRemarks || undefined,
             quantity,
             freeQty,
             unit,

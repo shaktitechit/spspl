@@ -598,7 +598,7 @@ export function ApprovalModal({
             approval_status: String(
               it.approval_status ?? "fully_approved",
             ) as ApprovalLineStatus,
-            remarks: String(it.remarks ?? ""),
+            remarks: String(it.remarks || orderLine.remarks || ""),
           };
         }),
       );
@@ -629,7 +629,7 @@ export function ApprovalModal({
             gst_percent: Number(line.gst_percent ?? 18),
             applied_rate_type: !line.applied_rate_type || line.applied_rate_type === "MANUAL" ? "SR" : String(line.applied_rate_type),
             approval_status: "fully_approved" as ApprovalLineStatus,
-            remarks: "",
+            remarks: String(line.remarks ?? ""),
           };
         }),
       );
@@ -839,7 +839,7 @@ export function ApprovalModal({
           gst_percent: Number(line.gst_percent ?? 0),
           applied_rate_type: !line.applied_rate_type || line.applied_rate_type === "MANUAL" ? "SR" : String(line.applied_rate_type),
           approval_status: "fully_approved" as ApprovalLineStatus,
-          remarks: "",
+          remarks: String(line.remarks ?? ""),
           isNew: true,
         },
       ];
