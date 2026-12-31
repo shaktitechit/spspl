@@ -109,12 +109,14 @@ export function MobileReleasesPage() {
 
   const getPublicSharePageUrl = (release?: MobileAppRelease) => {
     const origin = typeof window !== "undefined" ? window.location.origin : "";
-    return release ? `${origin}/apps/${release._id}` : `${origin}/apps`;
+    const key = release ? release.slug || release._id : "";
+    return release ? `${origin}/apps/${key}` : `${origin}/apps`;
   };
 
   const getPublicDirectDownloadUrl = (release: MobileAppRelease) => {
     if (release.release_type === "file") {
-      return `${publicWorkPlannerApiOrigin()}/api/app-releases/public/${release._id}/download`;
+      const key = release.slug || release._id;
+      return `${publicWorkPlannerApiOrigin()}/api/app-releases/public/${key}/download`;
     }
     return release.download_url || "";
   };

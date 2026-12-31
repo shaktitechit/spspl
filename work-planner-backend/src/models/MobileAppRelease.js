@@ -82,6 +82,14 @@ const mobileAppReleaseSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+    slug: {
+      type: String,
+      trim: true,
+      lowercase: true,
+      unique: true,
+      sparse: true,
+      index: true,
+    },
     release_notes: {
       type: String,
       default: '',

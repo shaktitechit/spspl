@@ -15,7 +15,7 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import { toast } from "sonner";
-import { publicWorkPlannerApiOrigin } from "@/lib/env";
+import { publicWorkPlannerApiOrigin, resolvePublicAssetUrl } from "@/lib/env";
 import type { MobileAppRelease, AppPlatform } from "@/types/appRelease";
 
 function formatBytes(bytes?: number): string {
@@ -40,7 +40,14 @@ export function PublicAppsPage({ releaseId }: { releaseId?: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [platformFilter, setPlatformFilter] = useState<AppPlatform | "all">("all");
-  const [companyTitle, setCompanyTitle] = useState("Mobile Apps");
+  const [companyTitle, setCompanyTitle] = useState(
+    process.env.NEXT_PUBLIC_COMPANY_NAME || "Mobile Apps"
+  );
+  const [companyLogoUrl, setCompanyLogoUrl] = useState(
+    process.env.NEXT_PUBLIC_COMPANY_LOGO_URL
+      ? resolvePublicAssetUrl(process.env.NEXT_PUBLIC_COMPANY_LOGO_URL)
+      : ""
+  );
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
   const apiOrigin = publicWorkPlannerApiOrigin();
@@ -52,8 +59,26 @@ export function PublicAppsPage({ releaseId }: { releaseId?: string }) {
         const res = await fetch("/api/company-info");
         if (res.ok) {
           const json = await res.json();
-          const name = json?.data?.trade_name || json?.data?.legal_name;
+          const info = json?.data;
+          const name = info?.trade_name || info?.legal_name;
+          const logo = info?.logo_url ? resolvePublicAssetUrl(info.logo_url) : "";
+          const rawFavicon = info?.favicon_url || info?.logo_url;
           if (active && name) setCompanyTitle(name);
+          if (active && logo) setCompanyLogoUrl(logo);
+          if (active && typeof document !== "undefined") {
+            if (name) {
+              document.title = `${name} — Mobile Apps`;
+            }
+            if (rawFavicon) {
+              let link: HTMLLinkElement | null = document.querySelector("link[rel*='icon']");
+              if (!link) {
+                link = document.createElement("link");
+                link.rel = "shortcut icon";
+                document.getElementsByTagName("head")[0]?.appendChild(link);
+              }
+              link.href = resolvePublicAssetUrl(rawFavicon);
+            }
+          }
         }
       } catch {
         // ignore
@@ -72,7 +97,9 @@ export function PublicAppsPage({ releaseId }: { releaseId?: string }) {
     (async () => {
       try {
         if (releaseId) {
-          const res = await fetch(`${apiOrigin}/api/app-releases/public/${releaseId}`);
+          const res = await fetch(
+            `${apiOrigin}/api/app-releases/public/${encodeURIComponent(releaseId)}`
+          );
           const json = await res.json();
           if (!res.ok || !json?.success || !json?.data) {
             throw new Error(json?.message || "App release not found");
@@ -103,7 +130,8 @@ export function PublicAppsPage({ releaseId }: { releaseId?: string }) {
 
   const getPublicDownloadUrl = (rel: MobileAppRelease) => {
     if (rel.release_type === "file") {
-      return `${apiOrigin}/api/app-releases/public/${rel._id}/download`;
+      const key = rel.slug || rel._id;
+      return `${apiOrigin}/api/app-releases/public/${key}/download`;
     }
     return rel.download_url || "";
   };
@@ -120,7 +148,7 @@ export function PublicAppsPage({ releaseId }: { releaseId?: string }) {
   const handleCopyShareLink = async (rel?: MobileAppRelease) => {
     if (typeof window === "undefined") return;
     const url = rel
-      ? `${window.location.origin}/apps/${rel._id}`
+      ? `${window.location.origin}/apps/${rel.slug || rel._id}`
       : `${window.location.origin}/apps`;
     try {
       await navigator.clipboard.writeText(url);
@@ -242,9 +270,19 @@ export function PublicAppsPage({ releaseId }: { releaseId?: string }) {
       <header className="border-b border-border bg-card">
         <div className="mx-auto flex max-w-4xl items-center justify-between gap-4 px-4 py-4 sm:px-6">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
-              <Smartphone className="h-5 w-5" />
-            </div>
+            {companyLogoUrl ? (
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-surface-muted shadow-xs">
+                <img
+                  src={companyLogoUrl}
+                  alt={companyTitle}
+                  className="h-full w-full object-contain p-1"
+                />
+              </div>
+            ) : (
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                <Smartphone className="h-5 w-5" />
+              </div>
+            )}
             <div className="min-w-0">
               <h1 className="truncate text-base font-extrabold text-foreground sm:text-lg">
                 {companyTitle} — Mobile Apps

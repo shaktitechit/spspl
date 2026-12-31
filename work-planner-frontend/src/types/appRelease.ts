@@ -26,6 +26,7 @@ export interface MobileAppRelease {
   download_url?: string;
   file_attachment?: AppReleaseAttachment | null;
   title: string;
+  slug?: string;
   release_notes?: string;
   is_active: boolean;
   published_at: string;
@@ -80,6 +81,7 @@ export interface CreateAppReleasePayload {
   release_type: AppReleaseType;
   download_url?: string;
   title: string;
+  slug?: string;
   release_notes?: string;
   is_active?: boolean;
   published_at?: string;

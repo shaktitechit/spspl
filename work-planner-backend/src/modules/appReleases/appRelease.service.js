@@ -35,6 +35,30 @@ function parseBool(val, fallback = false) {
   return fallback;
 }
 
+function slugify(input) {
+  return String(input || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+async function generateUniqueSlug(baseInput, excludeId = null) {
+  const base = slugify(baseInput) || `release-${Date.now()}`;
+  let candidate = base;
+  let counter = 1;
+  while (true) {
+    const query = { slug: candidate };
+    if (excludeId && mongoose.Types.ObjectId.isValid(excludeId)) {
+      query._id = { $ne: excludeId };
+    }
+    const existing = await MobileAppRelease.findOne(query).select('_id').lean();
+    if (!existing) return candidate;
+    counter += 1;
+    candidate = `${base}-${counter}`;
+  }
+}
+
 function buildAttachmentPayload(attachmentDoc) {
   if (!attachmentDoc) return null;
   const obj = attachmentDoc.toObject ? attachmentDoc.toObject() : attachmentDoc;
@@ -230,9 +254,17 @@ async function createRelease(user, body, file) {
     throw new ApiError(400, 'Please upload a build file (APK/IPA) or provide a download URL');
   }
 
+  const app_name = String(body.app_name || 'Medica Employees').trim();
+  const package_name = String(body.package_name || 'in.medicaent.workplannerapp').trim();
+  const rawSlug = body.slug
+    ? String(body.slug).trim()
+    : `${app_name}-${platform}-v${version_name}-b${Math.floor(build_number)}`;
+  const slug = await generateUniqueSlug(rawSlug);
+
   const doc = await MobileAppRelease.create({
-    app_name: String(body.app_name || 'Medica Employees').trim(),
-    package_name: String(body.package_name || 'in.medicaent.workplannerapp').trim(),
+    app_name,
+    package_name,
+    slug,
     platform,
     channel,
     version_name,
@@ -316,6 +348,14 @@ async function updateRelease(user, id, body, file) {
   if (body.release_type !== undefined && ['file', 'store_url', 'direct_url'].includes(body.release_type)) {
     release.release_type = body.release_type;
   }
+  if (body.slug !== undefined && String(body.slug).trim()) {
+    release.slug = await generateUniqueSlug(String(body.slug).trim(), release._id);
+  } else if (!release.slug) {
+    release.slug = await generateUniqueSlug(
+      `${release.app_name}-${release.platform}-v${release.version_name}-b${release.build_number}`,
+      release._id
+    );
+  }
 
   if (file) {
     const uploaded = await uploadMulterFile(file, 'mobile_app_release', release._id.toString());
@@ -367,6 +407,7 @@ function sanitizePublicRelease(doc) {
         }
       : null,
     title: doc.title,
+    slug: doc.slug || '',
     release_notes: doc.release_notes,
     is_active: doc.is_active,
     published_at: doc.published_at,
@@ -418,11 +459,22 @@ async function listPublicReleases(query = {}) {
   };
 }
 
-async function getPublicReleaseById(id) {
-  if (!mongoose.Types.ObjectId.isValid(id)) {
-    throw new ApiError(400, 'Invalid release ID');
+async function getPublicReleaseById(slugOrId) {
+  const key = String(slugOrId || '').trim();
+  if (!key) {
+    throw new ApiError(400, 'Invalid release identifier');
   }
-  const release = await MobileAppRelease.findOne({ _id: id, is_active: true }).lean();
+
+  const orConditions = [{ slug: key.toLowerCase() }];
+  if (mongoose.Types.ObjectId.isValid(key)) {
+    orConditions.push({ _id: key });
+  }
+
+  const release = await MobileAppRelease.findOne({
+    is_active: true,
+    $or: orConditions,
+  }).lean();
+
   if (!release) {
     throw new ApiError(404, 'Mobile app release not found');
   }

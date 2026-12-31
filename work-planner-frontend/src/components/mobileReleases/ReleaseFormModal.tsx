@@ -57,6 +57,7 @@ export function ReleaseFormModal({ open, editingRelease, onClose }: ReleaseFormM
   const [isMandatory, setIsMandatory] = useState(false);
   const [isActive, setIsActive] = useState(true);
   const [title, setTitle] = useState("");
+  const [slug, setSlug] = useState("");
   const [releaseNotes, setReleaseNotes] = useState("");
   const [releaseType, setReleaseType] = useState<AppReleaseType>("file");
   const [downloadUrl, setDownloadUrl] = useState("");
@@ -76,6 +77,7 @@ export function ReleaseFormModal({ open, editingRelease, onClose }: ReleaseFormM
       setIsMandatory(Boolean(editingRelease.is_mandatory));
       setIsActive(editingRelease.is_active !== false);
       setTitle(editingRelease.title || "");
+      setSlug(editingRelease.slug || "");
       setReleaseNotes(editingRelease.release_notes || "");
       setReleaseType(editingRelease.release_type || "file");
       setDownloadUrl(editingRelease.download_url || "");
@@ -92,6 +94,7 @@ export function ReleaseFormModal({ open, editingRelease, onClose }: ReleaseFormM
       setIsMandatory(false);
       setIsActive(true);
       setTitle("");
+      setSlug("");
       setReleaseNotes("");
       setReleaseType("file");
       setDownloadUrl("");
@@ -141,6 +144,9 @@ export function ReleaseFormModal({ open, editingRelease, onClose }: ReleaseFormM
     formData.append("is_mandatory", String(isMandatory));
     formData.append("is_active", String(isActive));
     formData.append("title", title.trim());
+    if (slug.trim()) {
+      formData.append("slug", slug.trim());
+    }
     formData.append("release_notes", releaseNotes);
     formData.append("release_type", releaseType);
     if (releaseType !== "file") {
@@ -396,6 +402,30 @@ export function ReleaseFormModal({ open, editingRelease, onClose }: ReleaseFormM
                 className="w-full rounded-xl border border-border bg-surface-muted px-3 py-2 text-sm text-foreground outline-none focus:border-primary"
               />
             )}
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-xs font-semibold text-foreground">
+              Public Share Slug (Optional)
+            </label>
+            <input
+              type="text"
+              value={slug}
+              onChange={(e) => setSlug(e.target.value)}
+              placeholder={`${appName}-${platform}-v${versionName || "3.0.1"}-b${buildNumber || "1"}`
+                .toLowerCase()
+                .replace(/[^a-z0-9]+/g, "-")
+                .replace(/^-+|-+$/g, "")}
+              className="w-full rounded-xl border border-border bg-surface-muted px-3 py-2 text-sm text-foreground outline-none focus:border-primary"
+            />
+            <p className="mt-1 text-[11px] text-muted">
+              Used for public share link: /apps/
+              {slug.trim() ||
+                `${appName}-${platform}-v${versionName || "3.0.1"}-b${buildNumber || "1"}`
+                  .toLowerCase()
+                  .replace(/[^a-z0-9]+/g, "-")
+                  .replace(/^-+|-+$/g, "")}
+            </p>
           </div>
 
           <div>
