@@ -146,7 +146,7 @@ function isExpenseReceiptRequired(amount, threshold = EXPENSE_RECEIPT_REQUIRED_A
   return Number(amount) > limit;
 }
 
-const WORK_PLANNER_ROLES = Object.freeze(['executive', 'coordinator', 'manager', 'admin']);
+const WORK_PLANNER_ROLES = Object.freeze(['executive', 'coordinator', 'manager', 'admin', 'super_admin']);
 
 function normalizeRole(r) {
   return String(r || '')
@@ -166,10 +166,11 @@ function getWorkPlannerAccessRoles(user) {
     .filter((r) => WORK_PLANNER_ROLES.includes(r));
 }
 
-/** Work Planner admin: portal role `admin` only. */
+/** Work Planner admin: portal role `admin` or `super_admin`. */
 function isWpAdmin(user) {
   if (!user) return false;
-  return getWorkPlannerAccessRoles(user).includes('admin');
+  const roles = getWorkPlannerAccessRoles(user);
+  return roles.includes('admin') || roles.includes('super_admin');
 }
 
 /** Work Planner manager: portal role `manager` only. */

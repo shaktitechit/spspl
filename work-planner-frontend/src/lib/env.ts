@@ -24,9 +24,13 @@ export function publicWorkPlannerApiOrigin(): string {
   return "http://localhost:7007";
 }
 
+function isLocalhostUrl(url: string): boolean {
+  return /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(url.trim());
+}
+
 function resolveProxiedServiceUrl(envUrl: string | undefined): string {
-  const trimmed = (envUrl || "").trim();
-  if (trimmed) return trimmed.replace(/\/+$/, "");
+  const trimmed = (envUrl || "").trim().replace(/\/+$/, "");
+  if (trimmed && !isLocalhostUrl(trimmed)) return trimmed;
   return publicWorkPlannerApiOrigin();
 }
 
@@ -42,11 +46,12 @@ export const SOCKET_SERVICE_URL = resolveProxiedServiceUrl(
   process.env.NEXT_PUBLIC_SOCKET_SERVICE_URL
 );
 
+const explicitSocketUrl = (process.env.NEXT_PUBLIC_SOCKET_SERVICE_URL || "").trim();
+const hasNonLocalSocketUrl = Boolean(explicitSocketUrl && !isLocalhostUrl(explicitSocketUrl));
+
 export const SOCKET_SERVICE_PATH = (
   process.env.NEXT_PUBLIC_SOCKET_SERVICE_PATH ||
-  ((process.env.NEXT_PUBLIC_SOCKET_SERVICE_URL || "").trim()
-    ? "/socket.io/"
-    : "/chat-socket/socket.io")
+  (hasNonLocalSocketUrl ? "/socket.io/" : "/chat-socket/socket.io")
 ).replace(/\/+$/, "") + "/";
 
 export const AUDIO_SERVICE_URL = resolveProxiedServiceUrl(

@@ -37,7 +37,9 @@ function requireWorkPlannerRole(...allowedRoles) {
     }
 
     const portalRoles = getWorkPlannerAccessRoles(req.user);
-    const hasRole = allowed.some((role) => portalRoles.includes(role));
+    const hasRole =
+      allowed.some((role) => portalRoles.includes(role)) ||
+      (allowed.includes('admin') && portalRoles.includes('super_admin'));
     if (hasRole) {
       return next();
     }

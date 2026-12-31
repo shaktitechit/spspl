@@ -99,7 +99,7 @@ export function isPowerAuditUser(user: any): boolean {
   );
 }
 
-export const WORK_PLANNER_ROLES = ["executive", "coordinator", "manager", "admin"] as const;
+export const WORK_PLANNER_ROLES = ["executive", "coordinator", "manager", "admin", "super_admin"] as const;
 export type WorkPlannerRole = (typeof WORK_PLANNER_ROLES)[number];
 
 export function hasWorkPlannerPortalAccess(user: AuthUser | any | null | undefined): boolean {
@@ -203,10 +203,11 @@ export function getWpAccessRoles(user: AuthUser | any | null | undefined): strin
     .filter((r) => WORK_PLANNER_ROLES.includes(r as WorkPlannerRole));
 }
 
-/** Portal admin role on work_planner portal only. */
+/** Portal admin role on work_planner portal (admin or super_admin). */
 export function isWpAdmin(user: AuthUser | null | undefined): boolean {
   if (!user) return false;
-  return getWpAccessRoles(user).includes("admin");
+  const roles = getWpAccessRoles(user);
+  return roles.includes("admin") || roles.includes("super_admin");
 }
 
 /** Portal manager role on work_planner portal only. */
