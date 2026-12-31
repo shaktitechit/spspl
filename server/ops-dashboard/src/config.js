@@ -92,4 +92,5 @@ export const config = {
   // V2.1 Host Agent (allowlisted localhost helper)
   hostAgentUrl: (process.env.HOST_AGENT_URL || 'http://127.0.0.1:9110').replace(/\/$/, ''),
   hostAgentToken: process.env.HOST_AGENT_TOKEN || '',
+  probeTargetHost: process.env.PROBE_TARGET_HOST || '',
 };

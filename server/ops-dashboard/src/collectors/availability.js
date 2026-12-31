@@ -1,3 +1,5 @@
+import http from 'node:http';
+import https from 'node:https';
 import tls from 'node:tls';
 import { config } from '../config.js';
 
@@ -11,10 +13,67 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 8000) {
   }
 }
 
+function probeEndpointDirect(parsed, timeoutMs = 6000) {
+  return new Promise((resolve) => {
+    const start = Date.now();
+    const isHttps = parsed.protocol === 'https:';
+    const port = Number(parsed.port || (isHttps ? 443 : 80));
+    const connectHost = config.probeTargetHost || parsed.hostname;
+    const mod = isHttps ? https : http;
+
+    const req = mod.request(
+      {
+        host: connectHost,
+        port,
+        path: `${parsed.pathname || '/'}${parsed.search || ''}`,
+        method: 'HEAD',
+        timeout: timeoutMs,
+        headers: { Host: parsed.host, 'User-Agent': 'spit-ops-probe/2.0' },
+        ...(isHttps ? { servername: parsed.hostname, rejectUnauthorized: false } : {}),
+      },
+      (res) => {
+        let sslDaysLeft = null;
+        if (isHttps && res.socket && typeof res.socket.getPeerCertificate === 'function') {
+          try {
+            const cert = res.socket.getPeerCertificate();
+            if (cert && cert.valid_to) {
+              sslDaysLeft = Math.floor((new Date(cert.valid_to).getTime() - Date.now()) / 86400000);
+            }
+          } catch {
+            // ignore
+          }
+        }
+        res.resume();
+        resolve({
+          up: res.statusCode < 500,
+          httpStatus: res.statusCode,
+          latencyMs: Date.now() - start,
+          sslDaysLeft,
+        });
+      }
+    );
+
+    req.on('timeout', () => {
+      req.destroy(new Error('timeout'));
+    });
+    req.on('error', (err) => {
+      resolve({
+        up: false,
+        httpStatus: 0,
+        latencyMs: Date.now() - start,
+        sslDaysLeft: null,
+        error: err.message,
+      });
+    });
+    req.end();
+  });
+}
+
 function checkSslExpiryDays(hostname, port = 443) {
+  const connectHost = config.probeTargetHost || hostname;
   return new Promise((resolve) => {
     const socket = tls.connect(
-      { host: hostname, port, servername: hostname, rejectUnauthorized: false, timeout: 4000 },
+      { host: connectHost, port, servername: hostname, rejectUnauthorized: false, timeout: 4000 },
       () => {
         try {
           const cert = socket.getPeerCertificate();
@@ -68,7 +127,13 @@ export async function collectAvailability() {
       const text = await res.text();
       const monitors = parseUptimeKumaMetrics(text);
       if (monitors.length > 0) {
-        return { source: 'uptime-kuma', status: 'ok', monitors };
+        const up = monitors.filter((m) => m.up).length;
+        return {
+          source: 'uptime-kuma',
+          status: 'ok',
+          summary: { total: monitors.length, up, down: monitors.length - up },
+          monitors,
+        };
       }
     }
   } catch {
@@ -78,7 +143,6 @@ export async function collectAvailability() {
   // 2. Direct HTTP + TLS expiry probes
   const monitors = await Promise.all(
     config.probeUrls.map(async (url) => {
-      const start = Date.now();
       let parsed;
       try {
         parsed = new URL(url);
@@ -86,37 +150,31 @@ export async function collectAvailability() {
         return { name: url, url, up: false, httpStatus: 0, latencyMs: 0, sslDaysLeft: null };
       }
 
-      const [httpRes, sslDaysLeft] = await Promise.all([
-        fetchWithTimeout(url, { method: 'HEAD' }, 8000).catch((err) => ({ error: err })),
-        parsed.protocol === 'https:' ? checkSslExpiryDays(parsed.hostname, Number(parsed.port || 443)) : Promise.resolve(null),
-      ]);
-
-      if (httpRes && !httpRes.error) {
-        return {
-          name: parsed.hostname,
-          url,
-          up: httpRes.status < 500,
-          httpStatus: httpRes.status,
-          latencyMs: Date.now() - start,
-          sslDaysLeft,
-        };
-      }
+      const probe = await probeEndpointDirect(parsed, 6000);
+      const sslDaysLeft =
+        probe.sslDaysLeft != null
+          ? probe.sslDaysLeft
+          : parsed.protocol === 'https:'
+          ? await checkSslExpiryDays(parsed.hostname, Number(parsed.port || 443))
+          : null;
 
       return {
         name: parsed.hostname,
         url,
-        up: false,
-        httpStatus: 0,
-        latencyMs: Date.now() - start,
+        up: probe.up,
+        httpStatus: probe.httpStatus,
+        latencyMs: probe.latencyMs,
         sslDaysLeft,
-        error: httpRes?.error?.name === 'AbortError' ? 'timeout' : httpRes?.error?.message || 'unreachable',
+        ...(probe.error ? { error: probe.error } : {}),
       };
     })
   );
 
+  const up = monitors.filter((m) => m.up).length;
   return {
     source: 'direct-probe',
     status: monitors.length > 0 ? 'ok' : 'unavailable',
+    summary: { total: monitors.length, up, down: monitors.length - up },
     monitors,
   };
 }
