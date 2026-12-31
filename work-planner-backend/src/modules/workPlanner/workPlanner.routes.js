@@ -53,6 +53,10 @@ router.get('/files/:fileId/view', controller.viewAttachment);
 router.get('/files/:fileId/download', controller.downloadAttachment);
 
 router.post('/expenses/upload', upload.single('file'), controller.uploadExpenseReceipt);
+router.post('/expenses/claims', controller.createDirectExpense);
+router.patch('/expenses/claims/:expenseId', controller.updateDirectExpense);
+router.delete('/expenses/claims/:expenseId', controller.removeDirectExpense);
+router.post('/expenses/claims/:expenseId/submit', controller.submitDirectExpense);
 router.post('/attachments/upload', upload.single('file'), controller.uploadAttachment);
 router.get('/user-settings/:userId', controller.getUserSettings);
 router.put('/user-settings/:userId', elevatedRoles, controller.updateUserSettings);

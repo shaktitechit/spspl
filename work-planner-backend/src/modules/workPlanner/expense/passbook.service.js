@@ -624,6 +624,8 @@ async function getExecutivePassbook(targetUserId, query = {}, actor) {
       rawLedger.push({
         id: `EXP-DRAFT-${exp._id}`,
         expense_id: String(exp._id),
+        claim_source: exp.work_plan ? 'work_plan' : 'direct',
+        work_plan: exp.work_plan || null,
         entry_type: 'expense_draft',
         claim_status: 'draft',
         date: expDate,
@@ -650,6 +652,8 @@ async function getExecutivePassbook(targetUserId, query = {}, actor) {
       rawLedger.push({
         id: `EXP-SUB-${exp._id}`,
         expense_id: String(exp._id),
+        claim_source: exp.work_plan ? 'work_plan' : 'direct',
+        work_plan: exp.work_plan || null,
         entry_type: 'expense_submitted',
         claim_status: 'submitted',
         date: expDate,
@@ -679,6 +683,8 @@ async function getExecutivePassbook(targetUserId, query = {}, actor) {
       rawLedger.push({
         id: `EXP-AUTH-${exp._id}`,
         expense_id: String(exp._id),
+        claim_source: exp.work_plan ? 'work_plan' : 'direct',
+        work_plan: exp.work_plan || null,
         entry_type: 'expense_authorized',
         claim_status: 'authorized',
         date: expDate,
@@ -711,6 +717,8 @@ async function getExecutivePassbook(targetUserId, query = {}, actor) {
       rawLedger.push({
         id: `EXP-APP-${exp._id}`,
         expense_id: String(exp._id),
+        claim_source: exp.work_plan ? 'work_plan' : 'direct',
+        work_plan: exp.work_plan || null,
         entry_type: 'expense_approved',
         claim_status: 'approved',
         date: expDate,
@@ -742,6 +750,8 @@ async function getExecutivePassbook(targetUserId, query = {}, actor) {
       rawLedger.push({
         id: `EXP-REJ-${exp._id}`,
         expense_id: String(exp._id),
+        claim_source: exp.work_plan ? 'work_plan' : 'direct',
+        work_plan: exp.work_plan || null,
         entry_type: 'expense_rejected',
         claim_status: 'rejected',
         date: expDate,

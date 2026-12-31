@@ -124,6 +124,14 @@ async function listExpenses(query = {}, actor) {
     filter.$and.push({ $or: dateOr });
   }
 
+  // Filter by claim source (work_plan vs direct)
+  const claimSource = String(query.claim_source || query.source || '').toLowerCase();
+  if (claimSource === 'direct') {
+    filter.work_plan = null;
+  } else if (claimSource === 'work_plan') {
+    filter.work_plan = { $ne: null };
+  }
+
   // Search keyword (vendor, bill #, description)
   const search = String(query.q || query.search || '').trim();
   if (search) {
@@ -935,11 +943,16 @@ async function createExpense(data = {}, actor) {
   }
 
   const newDoc = await WorkPlanExpense.create({
+    work_plan: data.work_plan ? asObjectId(data.work_plan) : null,
     sales_user: asObjectId(targetSalesUser),
     expense_date: expenseDate,
+    expense_type: data.expense_type ? String(data.expense_type).trim() : undefined,
     category,
     sub_category: data.sub_category || '',
+    custom_field_values: Array.isArray(data.custom_field_values) ? data.custom_field_values : [],
     amount,
+    quantity: data.quantity != null && data.quantity !== '' ? Number(data.quantity) : undefined,
+    unit_rate: data.unit_rate != null && data.unit_rate !== '' ? Number(data.unit_rate) : undefined,
     payment_mode: data.payment_mode || 'Cash',
     vendor_name: data.vendor_name || '',
     bill_number: data.bill_number || '',
@@ -954,6 +967,7 @@ async function createExpense(data = {}, actor) {
     start_reading_image: asObjectId(data.start_reading_image),
     end_reading_image: asObjectId(data.end_reading_image),
     status: data.status === 'draft' ? 'draft' : 'submitted',
+    submitted_at: data.status === 'draft' ? undefined : new Date(),
     created_by: asObjectId(userId(actor)),
   });
 

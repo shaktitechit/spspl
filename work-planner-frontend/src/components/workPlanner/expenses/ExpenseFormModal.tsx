@@ -44,6 +44,7 @@ export type ExpenseFormPayload = {
   unit_rate?: number | null;
   receipt_attachment?: string | null;
   attachments?: string[] | null;
+  status?: "draft" | "submitted";
   custom_field_values?: Array<{
     field_id?: string;
     label: string;
@@ -63,6 +64,7 @@ export type ExpenseFormModalProps = {
   salesUserId?: string;
   isReviewScope?: boolean;
   windowDays?: number;
+  directMode?: boolean;
   onClose: () => void;
   onConfirm: (payload: ExpenseFormPayload) => void | Promise<void>;
 };
@@ -85,6 +87,7 @@ export function ExpenseFormModal({
   salesUserId,
   isReviewScope,
   windowDays,
+  directMode = false,
   onClose,
   onConfirm,
 }: ExpenseFormModalProps) {
@@ -351,7 +354,7 @@ export function ExpenseFormModal({
       })()
     : undefined;
 
-  async function handleSave() {
+  async function handleSave(desiredStatus?: "draft" | "submitted") {
     const errs: Record<string, string> = {};
     if (!expenseDate) {
       errs.expenseDate = "Expense date is required";
@@ -485,6 +488,7 @@ export function ExpenseFormModal({
           unit_rate: isUnitCalcRule && effectiveUnitRate > 0 ? effectiveUnitRate : undefined,
           receipt_attachment: primaryReceiptId,
           attachments: allAttachmentIds,
+          ...(directMode && desiredStatus ? { status: desiredStatus } : {}),
           ...(customFieldPayload ? { custom_field_values: customFieldPayload } : {}),
         });
       } catch (submitErr: any) {
@@ -1222,14 +1226,35 @@ export function ExpenseFormModal({
           >
             Cancel
           </button>
-          <button
-            type="button"
-            disabled={isSaving || isUploading || exceedsDailyLimit}
-            onClick={handleSave}
-            className="w-full sm:w-auto inline-flex items-center justify-center rounded-xl bg-primary px-5 py-2.5 text-xs sm:text-sm font-bold text-primary-foreground hover:bg-primary-hover active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer shadow-md"
-          >
-            {isUploading ? "Uploading Documents…" : isSaving ? "Saving…" : editing ? "Save Changes" : "Save Claim"}
-          </button>
+          {directMode && !editing ? (
+            <>
+              <button
+                type="button"
+                disabled={isSaving || isUploading || exceedsDailyLimit}
+                onClick={() => handleSave("draft")}
+                className="w-full sm:w-auto inline-flex items-center justify-center rounded-xl border border-primary/40 bg-primary/10 px-4 py-2.5 text-xs sm:text-sm font-bold text-primary hover:bg-primary/20 active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer"
+              >
+                {isUploading ? "Uploading…" : isSaving ? "Saving…" : "Save as Draft"}
+              </button>
+              <button
+                type="button"
+                disabled={isSaving || isUploading || exceedsDailyLimit}
+                onClick={() => handleSave("submitted")}
+                className="w-full sm:w-auto inline-flex items-center justify-center rounded-xl bg-primary px-5 py-2.5 text-xs sm:text-sm font-bold text-primary-foreground hover:bg-primary-hover active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer shadow-md"
+              >
+                {isUploading ? "Uploading Documents…" : isSaving ? "Submitting…" : "Submit Claim"}
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              disabled={isSaving || isUploading || exceedsDailyLimit}
+              onClick={() => handleSave()}
+              className="w-full sm:w-auto inline-flex items-center justify-center rounded-xl bg-primary px-5 py-2.5 text-xs sm:text-sm font-bold text-primary-foreground hover:bg-primary-hover active:scale-[0.98] disabled:opacity-50 disabled:cursor-not-allowed transition cursor-pointer shadow-md"
+            >
+              {isUploading ? "Uploading Documents…" : isSaving ? "Saving…" : editing ? "Save Changes" : "Save Claim"}
+            </button>
+          )}
         </div>
       </div>
     </div>

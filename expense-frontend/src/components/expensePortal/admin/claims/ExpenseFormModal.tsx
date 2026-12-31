@@ -34,6 +34,8 @@ export type ExpenseFormPayload = {
   closing_reading?: number | null;
   receipt_attachment?: string | null;
   attachments?: string[] | null;
+  sales_user?: string;
+  status?: "draft" | "submitted";
 };
 
 export type ExpenseFormModalProps = {
@@ -43,6 +45,9 @@ export type ExpenseFormModalProps = {
   initial?: WorkPlanExpenseRecord | null;
   defaultVisitId?: string | null;
   defaultDate?: string | null;
+  salesUserId?: string;
+  userOptions?: Array<{ id: string; name: string; email?: string }>;
+  directMode?: boolean;
   onClose: () => void;
   onConfirm: (payload: ExpenseFormPayload) => void | Promise<void>;
 };
@@ -61,11 +66,16 @@ export function ExpenseFormModal({
   initial,
   defaultVisitId,
   defaultDate,
+  salesUserId,
+  userOptions = [],
+  directMode = false,
   onClose,
   onConfirm,
 }: ExpenseFormModalProps) {
   const editing = Boolean(initial?._id || initial?.id);
   const [uploadExpenseReceipt] = useUploadExpenseReceiptMutation();
+
+  const [selectedUserId, setSelectedUserId] = useState(salesUserId || "");
 
   const [expenseDate, setExpenseDate] = useState("");
   const [category, setCategory] = useState<WorkPlanExpenseCategory>("Travel");
@@ -86,6 +96,7 @@ export function ExpenseFormModal({
 
   useEffect(() => {
     if (open) {
+      setSelectedUserId(salesUserId || "");
       if (initial) {
         setExpenseDate(ymd(initial.expense_date));
         setCategory((initial.category as any) || "Travel");
@@ -184,8 +195,11 @@ export function ExpenseFormModal({
       })()
     : undefined;
 
-  async function handleSave() {
+  async function handleSave(desiredStatus?: "draft" | "submitted") {
     const errs: Record<string, string> = {};
+    if (directMode && !salesUserId && userOptions.length > 0 && !selectedUserId) {
+      errs.selectedUserId = "Employee is required";
+    }
     if (!expenseDate) {
       errs.expenseDate = "Expense date is required";
     } else if (minExpenseDate && maxExpenseDate) {
@@ -265,6 +279,8 @@ export function ExpenseFormModal({
         closing_reading: isPrivateBike ? Number(closingReading) : null,
         receipt_attachment: primaryReceiptId,
         attachments: allAttachmentIds,
+        ...(selectedUserId ? { sales_user: selectedUserId } : {}),
+        ...(directMode && desiredStatus ? { status: desiredStatus } : {}),
       });
     } catch (err: any) {
       const msg = err?.data?.message || err?.message || "Failed to upload document";
@@ -311,6 +327,38 @@ export function ExpenseFormModal({
         </div>
 
         <div className="flex-1 overflow-y-auto space-y-4 px-4 sm:px-5 py-3.5 sm:py-4">
+          {directMode && !salesUserId && userOptions.length > 0 && (
+            <div>
+              <label className={labelClass}>
+                Employee / Representative <span className="text-rose-500">*</span>
+              </label>
+              <select
+                value={selectedUserId}
+                onChange={(e) => {
+                  setSelectedUserId(e.target.value);
+                  if (errors.selectedUserId) {
+                    setErrors((prev) => {
+                      const next = { ...prev };
+                      delete next.selectedUserId;
+                      return next;
+                    });
+                  }
+                }}
+                disabled={isSaving || isUploading}
+                className={inputClass}
+              >
+                <option value="">Select employee…</option>
+                {userOptions.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name} {u.email ? `(${u.email})` : ""}
+                  </option>
+                ))}
+              </select>
+              {errors.selectedUserId ? (
+                <p className="mt-1 text-xs text-rose-500">{errors.selectedUserId}</p>
+              ) : null}
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label className={labelClass}>
@@ -674,14 +722,35 @@ export function ExpenseFormModal({
           >
             Cancel
           </button>
-          <button
-            type="button"
-            disabled={isSaving || isUploading}
-            onClick={handleSave}
-            className="w-full sm:w-auto inline-flex items-center justify-center rounded-xl bg-primary px-5 py-2.5 text-xs sm:text-sm font-bold text-primary-foreground hover:bg-primary-hover active:scale-[0.98] disabled:opacity-50 transition cursor-pointer shadow-md"
-          >
-            {isUploading ? "Uploading Documents…" : isSaving ? "Saving…" : editing ? "Save Changes" : "Submit Claim"}
-          </button>
+          {directMode && !editing ? (
+            <>
+              <button
+                type="button"
+                disabled={isSaving || isUploading}
+                onClick={() => handleSave("draft")}
+                className="w-full sm:w-auto inline-flex items-center justify-center rounded-xl border border-primary/40 bg-primary/10 px-4 py-2.5 text-xs sm:text-sm font-bold text-primary hover:bg-primary/20 active:scale-[0.98] disabled:opacity-50 transition cursor-pointer"
+              >
+                {isUploading ? "Uploading…" : isSaving ? "Saving…" : "Save as Draft"}
+              </button>
+              <button
+                type="button"
+                disabled={isSaving || isUploading}
+                onClick={() => handleSave("submitted")}
+                className="w-full sm:w-auto inline-flex items-center justify-center rounded-xl bg-primary px-5 py-2.5 text-xs sm:text-sm font-bold text-primary-foreground hover:bg-primary-hover active:scale-[0.98] disabled:opacity-50 transition cursor-pointer shadow-md"
+              >
+                {isUploading ? "Uploading Documents…" : isSaving ? "Submitting…" : "Submit Claim"}
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              disabled={isSaving || isUploading}
+              onClick={() => handleSave()}
+              className="w-full sm:w-auto inline-flex items-center justify-center rounded-xl bg-primary px-5 py-2.5 text-xs sm:text-sm font-bold text-primary-foreground hover:bg-primary-hover active:scale-[0.98] disabled:opacity-50 transition cursor-pointer shadow-md"
+            >
+              {isUploading ? "Uploading Documents…" : isSaving ? "Saving…" : editing ? "Save Changes" : "Submit Claim"}
+            </button>
+          )}
         </div>
       </div>
     </div>

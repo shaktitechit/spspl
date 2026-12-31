@@ -134,7 +134,8 @@ export interface ExpenseAmendmentRecord {
 export type WorkPlanExpenseRecord = {
   _id?: string;
   id?: string;
-  work_plan?: string | WorkPlanDaySummary;
+  work_plan?: string | WorkPlanDaySummary | null;
+  claim_source?: "work_plan" | "direct";
   work_plan_visit?:
   | string
   | {
@@ -324,6 +325,8 @@ export type PassbookLedgerEntry = {
   id: string;
   settlement_id?: string;
   expense_id?: string;
+  claim_source?: "work_plan" | "direct";
+  work_plan?: string | WorkPlanDaySummary | null;
   advance_id?: string;
   entry_type:
   | "advance_requested"

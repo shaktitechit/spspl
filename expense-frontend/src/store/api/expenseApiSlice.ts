@@ -201,13 +201,13 @@ export const expenseApiSlice = baseApi.injectEndpoints({
       providesTags: (_res, _err, id) => [{ type: "WorkPlanExpense", id }],
     }),
 
-    createExpense: builder.mutation<ExpenseRecord, Partial<ExpenseRecord>>({
+    createExpense: builder.mutation<ExpenseRecord, Partial<ExpenseRecord> & { sales_user?: string; status?: string }>({
       query: (body) => ({
         url: `${API_BASE}/api/expenses/claims`,
         method: "POST",
         body,
       }),
-      invalidatesTags: ["WorkPlanExpense"],
+      invalidatesTags: ["WorkPlanExpense", "ExecutivePassbook", "ExecutiveBalance"],
     }),
 
     authorizeExpense: builder.mutation<

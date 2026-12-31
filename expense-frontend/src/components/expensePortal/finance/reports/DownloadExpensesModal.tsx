@@ -299,11 +299,12 @@ export function DownloadExpensesModal({
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [subCategoryFilter, setSubCategoryFilter] = useState("all");
   const [paymentModeFilter, setPaymentModeFilter] = useState("all");
+  const [claimSourceFilter, setClaimSourceFilter] = useState<"all" | "work_plan" | "direct">("all");
   const [vendorLocationFilter, setVendorLocationFilter] = useState("");
   const [teamFilter, setTeamFilter] = useState("all");
   const [executiveFilter, setExecutiveFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
-  const [claimsViewMode, setClaimsViewMode] = useState<"grouped" | "flat">("grouped");
+  const [claimsViewMode, setClaimsViewMode] = useState<"grouped" | "user_date" | "flat">("user_date");
 
   // User directory for Team and Executive dropdowns
   const { data: allUsersData } = useGetUsersQuery(undefined, { skip: !elevatedRole });
@@ -452,6 +453,8 @@ export function DownloadExpensesModal({
       if (categoryFilter !== "all" && (e.category || "").toLowerCase() !== categoryFilter.toLowerCase()) return false;
       if (subCategoryFilter !== "all" && (e.sub_category || "").toLowerCase() !== subCategoryFilter.toLowerCase()) return false;
       if (paymentModeFilter !== "all" && (e.payment_mode || "").toLowerCase() !== paymentModeFilter.toLowerCase()) return false;
+      if (claimSourceFilter === "direct" && e.work_plan) return false;
+      if (claimSourceFilter === "work_plan" && !e.work_plan) return false;
       if (
         vendorLocationFilter.trim() &&
         !(e.vendor_name || "").toLowerCase().includes(vendorLocationFilter.trim().toLowerCase())
@@ -516,6 +519,7 @@ export function DownloadExpensesModal({
     paymentModeFilter,
     vendorLocationFilter,
     searchQuery,
+    claimSourceFilter,
   ]);
 
   // Group claims by date (latest to oldest), and per user under each date
@@ -657,6 +661,109 @@ export function DownloadExpensesModal({
     return result;
   }, [filteredClaims]);
 
+  const groupedUserDateClaims = useMemo(() => {
+    const userMap = new Map<
+      string,
+      {
+        userId: string;
+        userName: string;
+        totalClaimedAmount: number;
+        totalAuthorizedAmount: number;
+        totalApprovedAmount: number;
+        totalExpensesCount: number;
+        dateMap: Map<
+          string,
+          {
+            dateKey: string;
+            mainDate: string;
+            weekday: string;
+            isToday: boolean;
+            isYesterday: boolean;
+            workPlan?: any;
+            expenses: WorkPlanExpenseRecord[];
+            totalClaimedAmount: number;
+            totalAuthorizedAmount: number;
+            totalApprovedAmount: number;
+          }
+        >;
+      }
+    >();
+
+    for (const e of filteredClaims) {
+      const wp = e.work_plan && typeof e.work_plan === "object" ? e.work_plan : null;
+      const rawDate = wp?.plan_date || e.expense_date || e.bill_date || (e as any).createdAt;
+      const ymd = extractRecordYmd(rawDate) || "unknown";
+      const headerInfo = formatModalDateHeader(rawDate);
+      const uName = resolveExpenseSalesUser(e) || "Executive";
+      const uid = extractOwnerId(e) || uName;
+
+      const claimedAmt = Number(e.amount) || 0;
+      const isAuth = e.status === "authorized" || e.status === "approved";
+      const authorizedAmt = isAuth
+        ? e.authorized_amount != null
+          ? Number(e.authorized_amount)
+          : e.status === "approved" && e.approved_amount != null
+            ? Number(e.approved_amount)
+            : claimedAmt
+        : 0;
+      const approvedAmt =
+        e.status === "approved"
+          ? e.approved_amount != null
+            ? Number(e.approved_amount)
+            : claimedAmt
+          : 0;
+
+      if (!userMap.has(uid)) {
+        userMap.set(uid, {
+          userId: uid,
+          userName: uName,
+          totalClaimedAmount: 0,
+          totalAuthorizedAmount: 0,
+          totalApprovedAmount: 0,
+          totalExpensesCount: 0,
+          dateMap: new Map(),
+        });
+      }
+      const ug = userMap.get(uid)!;
+      ug.totalClaimedAmount += claimedAmt;
+      ug.totalAuthorizedAmount += authorizedAmt;
+      ug.totalApprovedAmount += approvedAmt;
+      ug.totalExpensesCount += 1;
+
+      if (!ug.dateMap.has(ymd)) {
+        ug.dateMap.set(ymd, {
+          dateKey: ymd,
+          mainDate: headerInfo.mainDate,
+          weekday: headerInfo.weekday,
+          isToday: headerInfo.isToday,
+          isYesterday: headerInfo.isYesterday,
+          workPlan: wp,
+          expenses: [],
+          totalClaimedAmount: 0,
+          totalAuthorizedAmount: 0,
+          totalApprovedAmount: 0,
+        });
+      }
+      const dg = ug.dateMap.get(ymd)!;
+      dg.expenses.push(e);
+      dg.totalClaimedAmount += claimedAmt;
+      dg.totalAuthorizedAmount += authorizedAmt;
+      dg.totalApprovedAmount += approvedAmt;
+      if (!dg.workPlan && wp) dg.workPlan = wp;
+    }
+
+    return Array.from(userMap.values())
+      .sort((a, b) => a.userName.localeCompare(b.userName))
+      .map((ug) => ({
+        ...ug,
+        dateGroups: Array.from(ug.dateMap.values()).sort((a, b) => {
+          if (a.dateKey === "unknown") return 1;
+          if (b.dateKey === "unknown") return -1;
+          return b.dateKey.localeCompare(a.dateKey);
+        }),
+      }));
+  }, [filteredClaims]);
+
   // Filtered Advances
   const filteredAdvances = useMemo(() => {
     const range = datePreset !== "all" ? calculateDateRange(datePreset as DateFilterPreset, customFrom, customTo) : null;
@@ -698,6 +805,7 @@ export function DownloadExpensesModal({
     executiveFilter,
     paymentModeFilter,
     searchQuery,
+    claimSourceFilter,
   ]);
 
   // Filtered Settlements
@@ -743,6 +851,7 @@ export function DownloadExpensesModal({
     executiveFilter,
     paymentModeFilter,
     searchQuery,
+    claimSourceFilter,
   ]);
 
   // Active filters count badge
@@ -768,6 +877,7 @@ export function DownloadExpensesModal({
     teamFilter,
     executiveFilter,
     searchQuery,
+    claimSourceFilter,
   ]);
 
   // Summary Metrics for current tab
@@ -964,7 +1074,7 @@ export function DownloadExpensesModal({
             const user = resolveExpenseSalesUser(e);
             const attCount = extractExpenseAttachments(e).length;
             const wp = e.work_plan && typeof e.work_plan === "object" ? e.work_plan : null;
-            const planType = wp?.plan_type || "—";
+            const planType = wp?.plan_type || "Direct Claim";
             const tasksVisits = formatWorkPlanTasksVisits(wp) || "—";
             const planLocation = formatWorkPlanLocation(wp);
             const isAuth = e.status === "authorized" || e.status === "approved";
@@ -1287,7 +1397,7 @@ export function DownloadExpensesModal({
               rowNum: i + 1,
               expense_date: formatPlanDate(r.expense_date),
               sales_user: resolveExpenseSalesUser(r),
-              plan_type: wp?.plan_type || "—",
+              plan_type: wp?.plan_type || "Direct Claim",
               plan_tasks_visits: formatWorkPlanTasksVisits(wp) || "—",
               plan_location: formatWorkPlanLocation(wp),
               category: r.category || "Other",
@@ -1471,28 +1581,68 @@ export function DownloadExpensesModal({
         const rows: any[] = [];
         let globalIndex = 0;
 
-        if (claimsViewMode === "grouped") {
-          for (const dateGroup of groupedDateClaims) {
-            // Day Header row
-            const weekdayStr = dateGroup.weekday ? ` (${dateGroup.weekday.toUpperCase()})` : "";
-            const dateTitle = `DATE: ${dateGroup.mainDate.toUpperCase()}${weekdayStr}`;
-            const dateSummary = `${dateGroup.totalUsersCount} Executive${dateGroup.totalUsersCount !== 1 ? "s" : ""}  |  ${dateGroup.totalExpensesCount} Claim${dateGroup.totalExpensesCount !== 1 ? "s" : ""}`;
-            const dateTotal = `Daily Claimed: Rs. ${formatMoney(dateGroup.totalClaimedAmount)} | Daily Authorized: Rs. ${formatMoney(dateGroup.totalAuthorizedAmount)} | Daily Approved: Rs. ${formatMoney(dateGroup.totalApprovedAmount)}`;
+        if (claimsViewMode === "grouped" || claimsViewMode === "user_date") {
+          const pushClaimPdfRow = (e: WorkPlanExpenseRecord, rowNum: number) => {
+            const attCount = extractExpenseAttachments(e).length;
+            const startKm = e.start_reading ?? null;
+            const closeKm = e.closing_reading ?? null;
+            const odoText =
+              startKm != null && closeKm != null
+                ? `${startKm} → ${closeKm} (${(closeKm - startKm)} KM)`
+                : e.total_km != null
+                  ? `${e.total_km} KM`
+                  : "—";
+
+            const billDateStr = e.bill_date ? formatPlanDate(e.bill_date) : "";
+            const billInfo = e.bill_number
+              ? billDateStr
+                ? `${e.bill_number} (${billDateStr})`
+                : e.bill_number
+              : billDateStr || "—";
+
+            const isAuth = e.status === "authorized" || e.status === "approved";
+            const authAmt = isAuth
+              ? e.authorized_amount != null
+                ? Number(e.authorized_amount)
+                : e.status === "approved" && e.approved_amount != null
+                  ? Number(e.approved_amount)
+                  : Number(e.amount) || 0
+              : null;
+            const authBy = (e as any).authorized_by
+              ? typeof (e as any).authorized_by === "object"
+                ? (e as any).authorized_by.name || (e as any).authorized_by.email || "—"
+                : String((e as any).authorized_by)
+              : "—";
+            const approvedBy = e.approved_by
+              ? typeof e.approved_by === "object"
+                ? (e.approved_by as any).name || (e.approved_by as any).email || "—"
+                : String(e.approved_by)
+              : "—";
 
             rows.push({
-              _rowType: "DATE_HEADER",
-              title: `${dateTitle}  —  ${dateSummary}`,
-              summaryRight: dateTotal,
+              rowNum,
+              category: (e.category || "").toUpperCase(),
+              subCategory: e.sub_category || "—",
+              claimed: `Rs. ${formatMoney(e.amount)}`,
+              authorized: authAmt != null ? `Rs. ${formatMoney(authAmt)}` : "—",
+              approved: e.status === "approved" ? `Rs. ${formatMoney(e.approved_amount != null ? e.approved_amount : e.amount)}` : "—",
+              paymentMode: (e.payment_mode || "cash").toUpperCase(),
+              vendor: e.vendor_name || "—",
+              billInfo,
+              distance: odoText,
+              attachments: attCount > 0 ? `${attCount} doc(s)` : "—",
+              status: (e.status || "").toUpperCase(),
+              authorizedBy: authBy,
+              approvedBy: approvedBy,
+              description: e.description || "—",
             });
+          };
 
-            for (const userGroup of dateGroup.userGroups) {
-              // Executive Header row with Day Work Plan details
-              const wp = userGroup.workPlan;
-              const wpSummary = wp ? formatWorkPlanSummaryText(wp) : "";
-              const planSnippet = wpSummary && wpSummary !== "—" ? `  |  Plan: ${wpSummary}` : "  |  Direct Claims (No Work Plan)";
-              const userTitle = `Executive: ${userGroup.userName}${planSnippet}`;
-              const userSummary = `${userGroup.expenses.length} Claim${userGroup.expenses.length !== 1 ? "s" : ""}`;
-              const userTotal = `Claimed: Rs. ${formatMoney(userGroup.totalClaimedAmount)} | Authorized: Rs. ${formatMoney(userGroup.totalAuthorizedAmount)} | Approved: Rs. ${formatMoney(userGroup.totalApprovedAmount)}`;
+          if (claimsViewMode === "user_date") {
+            for (const userGroup of groupedUserDateClaims) {
+              const userTitle = `EXECUTIVE: ${userGroup.userName.toUpperCase()}`;
+              const userSummary = `${userGroup.dateGroups.length} Date${userGroup.dateGroups.length !== 1 ? "s" : ""}  |  ${userGroup.totalExpensesCount} Claim${userGroup.totalExpensesCount !== 1 ? "s" : ""}`;
+              const userTotal = `Total Claimed: Rs. ${formatMoney(userGroup.totalClaimedAmount)} | Authorized: Rs. ${formatMoney(userGroup.totalAuthorizedAmount)} | Approved: Rs. ${formatMoney(userGroup.totalApprovedAmount)}`;
 
               rows.push({
                 _rowType: "USER_HEADER",
@@ -1500,85 +1650,79 @@ export function DownloadExpensesModal({
                 summaryRight: userTotal,
               });
 
-              // Expense rows — Omits Date, Executive, Plan Type, Location columns (already in headers)
-              for (const e of userGroup.expenses) {
-                globalIndex++;
-                const attCount = extractExpenseAttachments(e).length;
-                const startKm = e.start_reading ?? null;
-                const closeKm = e.closing_reading ?? null;
-                const odoText =
-                  startKm != null && closeKm != null
-                    ? `${startKm} → ${closeKm} (${(closeKm - startKm)} KM)`
-                    : e.total_km != null
-                      ? `${e.total_km} KM`
-                      : "—";
-
-                const billDateStr = e.bill_date ? formatPlanDate(e.bill_date) : "";
-                const billInfo = e.bill_number
-                  ? billDateStr
-                    ? `${e.bill_number} (${billDateStr})`
-                    : e.bill_number
-                  : billDateStr || "—";
-
-                const isAuth = e.status === "authorized" || e.status === "approved";
-                const authAmt = isAuth
-                  ? e.authorized_amount != null
-                    ? Number(e.authorized_amount)
-                    : e.status === "approved" && e.approved_amount != null
-                      ? Number(e.approved_amount)
-                      : Number(e.amount) || 0
-                  : null;
-                const authBy = (e as any).authorized_by
-                  ? typeof (e as any).authorized_by === "object"
-                    ? (e as any).authorized_by.name || (e as any).authorized_by.email || "—"
-                    : String((e as any).authorized_by)
-                  : "—";
-                const approvedBy = e.approved_by
-                  ? typeof e.approved_by === "object"
-                    ? (e.approved_by as any).name || (e.approved_by as any).email || "—"
-                    : String(e.approved_by)
-                  : "—";
+              for (const dateGroup of userGroup.dateGroups) {
+                const weekdayStr = dateGroup.weekday ? ` (${dateGroup.weekday.toUpperCase()})` : "";
+                const wp = dateGroup.workPlan;
+                const wpSummary = wp ? formatWorkPlanSummaryText(wp) : "";
+                const planSnippet = wpSummary && wpSummary !== "—" ? `  |  Plan: ${wpSummary}` : "  |  Direct Claims (No Work Plan)";
+                const dateTitle = `Date: ${dateGroup.mainDate}${weekdayStr}${planSnippet}`;
+                const dateSummary = `${dateGroup.expenses.length} Claim${dateGroup.expenses.length !== 1 ? "s" : ""}`;
+                const dateTotal = `Claimed: Rs. ${formatMoney(dateGroup.totalClaimedAmount)} | Authorized: Rs. ${formatMoney(dateGroup.totalAuthorizedAmount)} | Approved: Rs. ${formatMoney(dateGroup.totalApprovedAmount)}`;
 
                 rows.push({
-                  rowNum: globalIndex,
-                  category: (e.category || "").toUpperCase(),
-                  subCategory: e.sub_category || "—",
-                  claimed: `Rs. ${formatMoney(e.amount)}`,
-                  authorized: authAmt != null ? `Rs. ${formatMoney(authAmt)}` : "—",
-                  approved: e.status === "approved" ? `Rs. ${formatMoney(e.approved_amount != null ? e.approved_amount : e.amount)}` : "—",
-                  paymentMode: (e.payment_mode || "cash").toUpperCase(),
-                  vendor: e.vendor_name || "—",
-                  billInfo,
-                  distance: odoText,
-                  attachments: attCount > 0 ? `${attCount} doc(s)` : "—",
-                  status: (e.status || "").toUpperCase(),
-                  authorizedBy: authBy,
-                  approvedBy: approvedBy,
-                  description: e.description || "—",
+                  _rowType: "DATE_HEADER",
+                  title: `${dateTitle}  —  ${dateSummary}`,
+                  summaryRight: dateTotal,
                 });
-              }
 
-              // User Subtotal row if user has > 1 claim
-              if (userGroup.expenses.length > 1) {
-                rows.push({
-                  _rowType: "USER_SUBTOTAL",
-                  title: `Subtotal — ${userGroup.userName} (${userGroup.expenses.length} claims)`,
-                  claimed: `Rs. ${formatMoney(userGroup.totalClaimedAmount)}`,
-                  authorized: `Rs. ${formatMoney(userGroup.totalAuthorizedAmount)}`,
-                  approved: `Rs. ${formatMoney(userGroup.totalApprovedAmount)}`,
-                });
+                for (const e of dateGroup.expenses) {
+                  globalIndex++;
+                  pushClaimPdfRow(e, globalIndex);
+                }
               }
             }
+          } else {
+            for (const dateGroup of groupedDateClaims) {
+              const weekdayStr = dateGroup.weekday ? ` (${dateGroup.weekday.toUpperCase()})` : "";
+              const dateTitle = `DATE: ${dateGroup.mainDate.toUpperCase()}${weekdayStr}`;
+              const dateSummary = `${dateGroup.totalUsersCount} Executive${dateGroup.totalUsersCount !== 1 ? "s" : ""}  |  ${dateGroup.totalExpensesCount} Claim${dateGroup.totalExpensesCount !== 1 ? "s" : ""}`;
+              const dateTotal = `Daily Claimed: Rs. ${formatMoney(dateGroup.totalClaimedAmount)} | Daily Authorized: Rs. ${formatMoney(dateGroup.totalAuthorizedAmount)} | Daily Approved: Rs. ${formatMoney(dateGroup.totalApprovedAmount)}`;
 
-            // Daily Total footer if date has > 1 user
-            if (dateGroup.totalUsersCount > 1) {
               rows.push({
-                _rowType: "DATE_TOTAL",
-                title: `Daily Total — ${dateGroup.mainDate} (${dateGroup.totalExpensesCount} claims across ${dateGroup.totalUsersCount} executives)`,
-                claimed: `Rs. ${formatMoney(dateGroup.totalClaimedAmount)}`,
-                authorized: `Rs. ${formatMoney(dateGroup.totalAuthorizedAmount)}`,
-                approved: `Rs. ${formatMoney(dateGroup.totalApprovedAmount)}`,
+                _rowType: "DATE_HEADER",
+                title: `${dateTitle}  —  ${dateSummary}`,
+                summaryRight: dateTotal,
               });
+
+              for (const userGroup of dateGroup.userGroups) {
+                const wp = userGroup.workPlan;
+                const wpSummary = wp ? formatWorkPlanSummaryText(wp) : "";
+                const planSnippet = wpSummary && wpSummary !== "—" ? `  |  Plan: ${wpSummary}` : "  |  Direct Claims (No Work Plan)";
+                const userTitle = `Executive: ${userGroup.userName}${planSnippet}`;
+                const userSummary = `${userGroup.expenses.length} Claim${userGroup.expenses.length !== 1 ? "s" : ""}`;
+                const userTotal = `Claimed: Rs. ${formatMoney(userGroup.totalClaimedAmount)} | Authorized: Rs. ${formatMoney(userGroup.totalAuthorizedAmount)} | Approved: Rs. ${formatMoney(userGroup.totalApprovedAmount)}`;
+
+                rows.push({
+                  _rowType: "USER_HEADER",
+                  title: `${userTitle}  —  ${userSummary}`,
+                  summaryRight: userTotal,
+                });
+
+                for (const e of userGroup.expenses) {
+                  globalIndex++;
+                  pushClaimPdfRow(e, globalIndex);
+                }
+
+                if (userGroup.expenses.length > 1) {
+                  rows.push({
+                    _rowType: "USER_SUBTOTAL",
+                    title: `Subtotal — ${userGroup.userName} (${userGroup.expenses.length} claims)`,
+                    claimed: `Rs. ${formatMoney(userGroup.totalClaimedAmount)}`,
+                    authorized: `Rs. ${formatMoney(userGroup.totalAuthorizedAmount)}`,
+                    approved: `Rs. ${formatMoney(userGroup.totalApprovedAmount)}`,
+                  });
+                }
+              }
+
+              if (dateGroup.totalUsersCount > 1) {
+                rows.push({
+                  _rowType: "DATE_TOTAL",
+                  title: `Daily Total — ${dateGroup.mainDate} (${dateGroup.totalExpensesCount} claims across ${dateGroup.totalUsersCount} executives)`,
+                  claimed: `Rs. ${formatMoney(dateGroup.totalClaimedAmount)}`,
+                  authorized: `Rs. ${formatMoney(dateGroup.totalAuthorizedAmount)}`,
+                  approved: `Rs. ${formatMoney(dateGroup.totalApprovedAmount)}`,
+                });
+              }
             }
           }
 
@@ -1933,15 +2077,27 @@ export function DownloadExpensesModal({
                 <div className="flex items-center gap-0.5 rounded-lg border border-border bg-surface-muted p-0.5">
                   <button
                     type="button"
+                    onClick={() => setClaimsViewMode("user_date")}
+                    className={`rounded px-2 py-1 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer ${claimsViewMode === "user_date"
+                        ? "bg-card text-foreground shadow-xs font-bold"
+                        : "text-muted hover:text-foreground"
+                      }`}
+                    title="Group by User → Date → Expense"
+                  >
+                    <Layers className="h-3 w-3" />
+                    <span className="hidden sm:inline">User → Date</span>
+                  </button>
+                  <button
+                    type="button"
                     onClick={() => setClaimsViewMode("grouped")}
                     className={`rounded px-2 py-1 text-[11px] font-semibold flex items-center gap-1 transition cursor-pointer ${claimsViewMode === "grouped"
                         ? "bg-card text-foreground shadow-xs font-bold"
                         : "text-muted hover:text-foreground"
                       }`}
-                    title="Group by Date & Executive"
+                    title="Group by Date → Executive"
                   >
-                    <Layers className="h-3 w-3" />
-                    <span className="hidden sm:inline">Grouped</span>
+                    <Calendar className="h-3 w-3" />
+                    <span className="hidden sm:inline">Date → User</span>
                   </button>
                   <button
                     type="button"
@@ -2098,6 +2254,20 @@ export function DownloadExpensesModal({
                 )}
 
                 {/* 2. Hierarchy Team Filter */}
+                {activeTab === "claims" && (
+                  <div className="space-y-1">
+                    <label className="text-[11px] font-semibold text-muted">Claim Source</label>
+                    <select
+                      value={claimSourceFilter}
+                      onChange={(e) => setClaimSourceFilter(e.target.value as "all" | "work_plan" | "direct")}
+                      className="w-full rounded-lg border border-border bg-surface-muted px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-teal-500"
+                    >
+                      <option value="all">All Claims</option>
+                      <option value="work_plan">Work Plan Claims</option>
+                      <option value="direct">Direct Claims (No Work Plan)</option>
+                    </select>
+                  </div>
+                )}
                 {elevatedRole && teamOptions.length > 0 && (
                   <div className="space-y-1">
                     <label className="text-[11px] font-semibold text-muted">Reporting Team</label>
@@ -2287,7 +2457,192 @@ export function DownloadExpensesModal({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
-                  {claimsViewMode === "grouped" ? (
+                  {claimsViewMode === "user_date" ? (
+                    groupedUserDateClaims.map((userGroup) => (
+                      <Fragment key={userGroup.userId}>
+                        <tr className="border-y-2 border-border/80 bg-surface-muted/90 text-foreground sticky top-8 z-[5]">
+                          <td colSpan={15} className="px-4 py-2">
+                            <div className="flex items-center justify-between gap-3 flex-wrap">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <div className="h-6 w-6 rounded-full bg-teal-500/15 text-teal-600 dark:text-teal-400 text-xs font-bold flex items-center justify-center shrink-0">
+                                  {userGroup.userName.charAt(0).toUpperCase()}
+                                </div>
+                                <span className="text-xs sm:text-sm font-bold">{userGroup.userName}</span>
+                                <span className="text-muted text-[11px] font-normal ml-1">
+                                  ({userGroup.dateGroups.length} {userGroup.dateGroups.length === 1 ? "date" : "dates"} · {userGroup.totalExpensesCount} {userGroup.totalExpensesCount === 1 ? "claim" : "claims"})
+                                </span>
+                              </div>
+                              <div className="text-right text-xs sm:text-sm font-extrabold text-foreground whitespace-nowrap flex items-center gap-3">
+                                <div>
+                                  <span className="text-[11px] text-muted font-normal mr-1.5">Total Claimed:</span>
+                                  ₹{formatMoney(userGroup.totalClaimedAmount)}
+                                </div>
+                                <div className="text-teal-600 dark:text-teal-400">
+                                  <span className="text-[11px] text-muted font-normal mr-1.5">Authorized:</span>
+                                  ₹{formatMoney(userGroup.totalAuthorizedAmount)}
+                                </div>
+                                <div className="text-emerald-600 dark:text-emerald-400">
+                                  <span className="text-[11px] text-muted font-normal mr-1.5">Approved:</span>
+                                  ₹{formatMoney(userGroup.totalApprovedAmount)}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                        {userGroup.dateGroups.map((dateGroup) => (
+                          <Fragment key={`${userGroup.userId}__${dateGroup.dateKey}`}>
+                            <tr className="border-b border-border/70 bg-card hover:bg-surface-muted/20">
+                              <td colSpan={15} className="px-5 py-2">
+                                <div className="flex items-center justify-between gap-3 flex-wrap">
+                                  <div className="flex items-center gap-2 flex-wrap">
+                                    <Calendar className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400 shrink-0" />
+                                    <span className="font-bold text-xs text-foreground">{dateGroup.mainDate}</span>
+                                    {dateGroup.weekday && (
+                                      <span className="text-[11px] text-muted font-medium">({dateGroup.weekday})</span>
+                                    )}
+                                    {dateGroup.isToday && (
+                                      <span className="text-[10px] uppercase font-extrabold px-1.5 py-0.5 rounded-full bg-teal-500/10 text-teal-600 dark:text-teal-400 border border-teal-500/20">
+                                        Today
+                                      </span>
+                                    )}
+                                    <span className="text-[11px] text-muted font-normal">
+                                      ({dateGroup.expenses.length} {dateGroup.expenses.length === 1 ? "claim" : "claims"})
+                                    </span>
+                                    <div className="ml-2">
+                                      {dateGroup.workPlan ? (
+                                        renderWorkPlanBadge(dateGroup.workPlan)
+                                      ) : (
+                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] text-muted italic bg-surface-muted/50 border border-border/50">
+                                          Direct Claims (No Work Plan)
+                                        </span>
+                                      )}
+                                    </div>
+                                  </div>
+                                  <div className="text-xs font-bold text-foreground whitespace-nowrap flex items-center gap-3">
+                                    <div>
+                                      <span className="text-[10px] text-muted font-normal mr-1.5">Claimed:</span>
+                                      ₹{formatMoney(dateGroup.totalClaimedAmount)}
+                                    </div>
+                                    <div className="text-teal-600 dark:text-teal-400">
+                                      <span className="text-[10px] text-muted font-normal mr-1.5">Authorized:</span>
+                                      ₹{formatMoney(dateGroup.totalAuthorizedAmount)}
+                                    </div>
+                                    <div className="text-emerald-600 dark:text-emerald-400">
+                                      <span className="text-[10px] text-muted font-normal mr-1.5">Approved:</span>
+                                      ₹{formatMoney(dateGroup.totalApprovedAmount)}
+                                    </div>
+                                  </div>
+                                </div>
+                              </td>
+                            </tr>
+                            {dateGroup.expenses.map((e, idx) => {
+                              const isBike = e.category === "Travel" && e.sub_category === "Private Bike";
+                              const startKm = e.start_reading ?? null;
+                              const closeKm = e.closing_reading ?? null;
+                              const odoText =
+                                startKm != null && closeKm != null
+                                  ? `${startKm.toLocaleString()} → ${closeKm.toLocaleString()} (${(closeKm - startKm).toLocaleString()} KM${isBike ? " @ ₹3.5" : ""})`
+                                  : "—";
+                              const isAuth = e.status === "authorized" || e.status === "approved";
+                              const authAmt = isAuth
+                                ? e.authorized_amount != null
+                                  ? Number(e.authorized_amount)
+                                  : e.status === "approved" && e.approved_amount != null
+                                    ? Number(e.approved_amount)
+                                    : Number(e.amount) || 0
+                                : null;
+                              const authBy = (e as any).authorized_by
+                                ? typeof (e as any).authorized_by === "object"
+                                  ? (e as any).authorized_by.name || (e as any).authorized_by.email || "—"
+                                  : String((e as any).authorized_by)
+                                : "—";
+                              const approvedBy = e.approved_by
+                                ? typeof e.approved_by === "object"
+                                  ? (e.approved_by as any).name || (e.approved_by as any).email || "—"
+                                  : String(e.approved_by)
+                                : "—";
+                              const attachmentsList = extractExpenseAttachments(e);
+                              return (
+                                <tr key={e._id || e.id || idx} className="hover:bg-surface-muted/60 transition group">
+                                  <td className="border-r border-border/60 px-3 py-2 text-center text-muted font-mono font-medium bg-surface-muted/30 group-hover:bg-surface-muted">
+                                    {idx + 1}
+                                  </td>
+                                  <td className="border-r border-border/60 px-3 py-2 whitespace-nowrap">
+                                    <span className="rounded bg-teal-500/10 text-teal-600 dark:text-teal-400 px-2 py-0.5 text-[11px] font-bold">
+                                      {e.category || "Other"}
+                                    </span>
+                                  </td>
+                                  <td className="border-r border-border/60 px-3 py-2 text-muted whitespace-nowrap">
+                                    {e.sub_category || "—"}
+                                  </td>
+                                  <td className="border-r border-border/60 px-3 py-2 text-right font-semibold text-foreground tabular-nums">
+                                    ₹{formatMoney(e.amount)}
+                                  </td>
+                                  <td className="border-r border-border/60 px-3 py-2 text-right font-bold tabular-nums">
+                                    {authAmt != null ? (
+                                      <span className="text-teal-600 dark:text-teal-400">₹{formatMoney(authAmt)}</span>
+                                    ) : (
+                                      <span className="text-muted">—</span>
+                                    )}
+                                  </td>
+                                  <td className="border-r border-border/60 px-3 py-2 text-right font-bold tabular-nums">
+                                    {e.status === "approved" ? (
+                                      <span className="text-emerald-600 dark:text-emerald-400">
+                                        ₹{formatMoney(e.approved_amount != null ? e.approved_amount : e.amount)}
+                                      </span>
+                                    ) : (
+                                      <span className="text-muted">—</span>
+                                    )}
+                                  </td>
+                                  <td className="border-r border-border/60 px-3 py-2 text-muted whitespace-nowrap">
+                                    {e.payment_mode || "Cash"}
+                                  </td>
+                                  <td className="border-r border-border/60 px-3 py-2 text-foreground truncate max-w-[160px]">
+                                    {e.vendor_name || "—"}
+                                  </td>
+                                  <td className="border-r border-border/60 px-3 py-2 font-mono text-muted whitespace-nowrap">
+                                    {e.bill_number || "—"}
+                                  </td>
+                                  <td className="border-r border-border/60 px-3 py-2 text-muted font-mono text-[11px] whitespace-nowrap">
+                                    {odoText}
+                                  </td>
+                                  <td className="border-r border-border/60 px-3 py-2 text-center whitespace-nowrap">
+                                    {attachmentsList.length > 0 ? (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          const a0 = attachmentsList[0];
+                                          openPreview({ name: a0.name, url: a0.url, mime: a0.mime });
+                                        }}
+                                        className="inline-flex items-center gap-1 rounded bg-teal-500/10 hover:bg-teal-500/20 px-2 py-0.5 text-[11px] font-bold text-teal-600 dark:text-teal-400 transition cursor-pointer"
+                                      >
+                                        <Eye className="h-3 w-3" />
+                                        {attachmentsList.length} file{attachmentsList.length > 1 ? "s" : ""}
+                                      </button>
+                                    ) : (
+                                      <span className="text-muted">—</span>
+                                    )}
+                                  </td>
+                                  <td className="border-r border-border/60 px-3 py-2 whitespace-nowrap">
+                                    {renderExpenseStatusBadge(e.status)}
+                                  </td>
+                                  <td className="border-r border-border/60 px-3 py-2 text-muted whitespace-nowrap">
+                                    {authBy}
+                                  </td>
+                                  <td className="border-r border-border/60 px-3 py-2 text-muted whitespace-nowrap">
+                                    {approvedBy}
+                                  </td>
+                                  <td className="px-3 py-2 text-muted truncate max-w-[250px]">
+                                    {e.description || "—"}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </Fragment>
+                        ))}
+                      </Fragment>
+                    ))
+                  ) : claimsViewMode === "grouped" ? (
                     groupedDateClaims.map((dateGroup) => (
                       <Fragment key={dateGroup.dateKey}>
                         {/* Date Header Row */}

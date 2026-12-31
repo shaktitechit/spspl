@@ -21,6 +21,7 @@ const { proxyToHrmsService } = require('./utils/proxyToHrmsService');
 const { mountServiceProxies } = require('./utils/serviceProxies');
 
 const powerAppRoutes = require('./modules/powerApp/powerApp.routes');
+const appReleaseRoutes = require('./modules/appReleases/appRelease.routes');
 
 const app = express();
 
@@ -103,6 +104,7 @@ app.get(
 
 app.use(['/api/work-planner', '/api/work-plans'], workPlannerRoutes);
 app.use(['/api/help-desk', '/api/v1/help-desk'], helpDeskRoutes);
+app.use('/api/app-releases', appReleaseRoutes);
 app.use('/api/projects', projectRoutes);
 app.use('/api/power-app', powerAppRoutes);
 app.use('/api/facilities', powerAppRoutes);

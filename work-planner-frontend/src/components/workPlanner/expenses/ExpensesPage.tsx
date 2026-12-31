@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import {
   BookOpen,
   Wallet,
@@ -41,6 +41,9 @@ import { downloadExcelReport } from "../shared/exportExcelReport";
 import {
   useGetExecutivePassbookQuery,
   useGetExpenseKpisQuery,
+  useCreateDirectExpenseMutation,
+  useSubmitDirectExpenseMutation,
+  useDeleteDirectExpenseMutation,
 } from "@/store/api/workPlannerApiSlice";
 import { readSessionFromStorage } from "@/utils/authStorage";
 import {
@@ -54,6 +57,7 @@ import { FilePreviewModal, useFilePreview } from "../shared/FilePreviewModal";
 import { SettlementVoucherModal } from "./SettlementVoucherModal";
 import { RequestAdvanceModal } from "./RequestAdvanceModal";
 import { DownloadExpensesModal } from "./DownloadExpensesModal";
+import { ExpenseFormModal, type ExpenseFormPayload } from "./ExpenseFormModal";
 import type { PassbookLedgerEntry } from "@/types/workPlanner";
 import { calculateDateRange } from "../dashboard/DashboardDateFilter";
 
@@ -227,6 +231,8 @@ export function ExpensesPage() {
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [expandedEntryId, setExpandedEntryId] = useState<string | null>(null);
   const [tableViewMode, setTableViewMode] = useState<"grouped" | "flat">("grouped");
+  const LEDGER_PAGE_SIZE = 10;
+  const [currentPage, setCurrentPage] = useState<number>(1);
 
   const isCurrentMonthActive = Boolean(
     hasFiltered &&
@@ -273,8 +279,13 @@ export function ExpensesPage() {
 
   // Modals State
   const [requestAdvanceOpen, setRequestAdvanceOpen] = useState<boolean>(false);
+  const [addClaimOpen, setAddClaimOpen] = useState<boolean>(false);
   const [selectedVoucherId, setSelectedVoucherId] = useState<string | null>(null);
   const [exportClaimsModalOpen, setExportClaimsModalOpen] = useState<boolean>(false);
+
+  const [createDirectExpense, { isLoading: creatingDirectClaim }] = useCreateDirectExpenseMutation();
+  const [submitDirectExpense] = useSubmitDirectExpenseMutation();
+  const [deleteDirectExpense] = useDeleteDirectExpenseMutation();
 
   // PDF & Export Download State
   const letterhead = usePdfCompanyLetterhead();
@@ -332,7 +343,7 @@ export function ExpensesPage() {
   );
 
   const passbookData = hasFiltered ? filteredPassbookData : allTimePassbookData;
-  const isLoading = hasFiltered ? isFilteredLoading : false;
+  const isLoading = hasFiltered ? isFilteredLoading : isAllTimeLoading;
   const isFetching = isAllTimeFetching || isFilteredFetching || isKpiFetching;
   const refetch = () => {
     refetchAllTimePassbook();
@@ -517,11 +528,22 @@ export function ExpensesPage() {
   }, [rawEntries, typeFilter, advanceSubFilter, claimSubFilter, searchQuery]);
 
   // Group filtered entries by date for section headers
+  const totalPages = Math.max(1, Math.ceil(filteredEntries.length / LEDGER_PAGE_SIZE));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
+  const paginatedEntries = useMemo(() => {
+    const start = (safeCurrentPage - 1) * LEDGER_PAGE_SIZE;
+    return filteredEntries.slice(start, start + LEDGER_PAGE_SIZE);
+  }, [filteredEntries, safeCurrentPage]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [typeFilter, claimSubFilter, advanceSubFilter, searchQuery, appliedFromDate, appliedToDate, hasFiltered]);
+
   const groupedByDate = useMemo(() => {
     const groups: { dateKey: string; dateLabel: string; entries: typeof filteredEntries }[] = [];
     const map = new Map<string, typeof filteredEntries>();
 
-    for (const entry of filteredEntries) {
+    for (const entry of paginatedEntries) {
       const dateKey = entry.date ? entry.date.slice(0, 10) : "unknown";
       if (!map.has(dateKey)) {
         map.set(dateKey, []);
@@ -538,7 +560,7 @@ export function ExpensesPage() {
     }
 
     return groups;
-  }, [filteredEntries]);
+  }, [paginatedEntries]);
 
   const currentUserName = currentUser?.name || allTimePassbookData?.sales_user?.name || passbookData?.sales_user?.name || "Executive";
   const currentUserEmail = currentUser?.email || allTimePassbookData?.sales_user?.email || passbookData?.sales_user?.email || "";
@@ -894,10 +916,6 @@ export function ExpensesPage() {
 
   async function handleDownloadPdf() {
     if (downloadingPdf) return;
-    if (!hasFiltered) {
-      toast.info("Please apply a date filter to query transactions before exporting.");
-      return;
-    }
     setDownloadingPdf(true);
     try {
       const activeFilterPanel: Array<{ label: string; value: string }> = [
@@ -1094,10 +1112,6 @@ export function ExpensesPage() {
   }
 
   function handleDownloadExcel() {
-    if (!hasFiltered) {
-      toast.info("Please apply a date filter to query transactions before exporting.");
-      return;
-    }
     try {
       setDownloadingExcel(true);
       const safeName = (currentUserName || "Executive").toLowerCase().replace(/[^a-z0-9]+/g, "_");
@@ -1178,10 +1192,6 @@ export function ExpensesPage() {
   }
 
   function handleDownloadCsv() {
-    if (!hasFiltered) {
-      toast.info("Please apply a date filter to query transactions before exporting.");
-      return;
-    }
     try {
       setDownloadingCsv(true);
       const safeName = (currentUserName || "Executive").toLowerCase().replace(/[^a-z0-9]+/g, "_");
@@ -1272,7 +1282,7 @@ export function ExpensesPage() {
   return (
     <div className="space-y-4 font-sans w-full max-w-full pb-8">
       {/* Top Header Card */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-card p-4 rounded-2xl border border-border shadow-2xs">
+      <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 bg-card p-3 sm:p-4 rounded-2xl border border-border shadow-2xs">
         <div className="flex items-center gap-3">
           <div className="rounded-2xl bg-purple-500/10 p-3 text-purple-600 dark:text-purple-400 shrink-0">
             <BookOpen className="h-6 w-6" />
@@ -1296,7 +1306,7 @@ export function ExpensesPage() {
         </div>
 
         {/* Action Toolbar */}
-        <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
+        <div className="flex items-center gap-2 flex-wrap">
           <button
             type="button"
             onClick={() => refetch()}
@@ -1359,6 +1369,16 @@ export function ExpensesPage() {
           >
             <FileSpreadsheet className="h-4 w-4 text-teal-600 dark:text-teal-400" />
             <span>Export Claims</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setAddClaimOpen(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground hover:bg-primary-hover active:scale-95 transition shadow-2xs shrink-0 cursor-pointer"
+            title="Add Direct Expense Claim"
+          >
+            <Plus className="h-4 w-4" />
+            <span>Add Expense Claim</span>
           </button>
 
           <button
@@ -1910,29 +1930,7 @@ export function ExpensesPage() {
 
       {/* Chronological Ledger Timeline */}
       <div className="space-y-3">
-        {!hasFiltered ? (
-          <div className="p-12 text-center space-y-3 bg-card rounded-2xl border border-dashed border-border shadow-2xs">
-            <div className="mx-auto w-14 h-14 rounded-2xl bg-primary/10 flex items-center justify-center text-primary">
-              <Calendar className="h-7 w-7" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-foreground">Select Date Filter to View Passbook & Ledger</h3>
-              <p className="text-xs text-muted mt-1 max-w-md mx-auto">
-                No data is queried yet. Choose a date range above (e.g. click <span className="font-semibold text-foreground">"This Month"</span> or pick custom from &amp; to dates) and click <span className="font-semibold text-foreground">"Filter"</span> to query and view your transactions.
-              </p>
-            </div>
-            <div className="pt-2 flex items-center justify-center gap-2">
-              <button
-                type="button"
-                onClick={handleApplyThisMonth}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground hover:bg-primary-hover active:scale-95 transition shadow-2xs cursor-pointer"
-              >
-                <Calendar className="h-4 w-4" />
-                <span>View This Month</span>
-              </button>
-            </div>
-          </div>
-        ) : isLoading ? (
+        {isLoading ? (
           <div className="rounded-2xl border border-border bg-card p-12 text-center text-xs text-muted">
             <RefreshCw className="h-6 w-6 animate-spin mx-auto mb-2 text-primary" />
             <span>Loading passbook transactions & running balances…</span>
@@ -2082,8 +2080,105 @@ export function ExpensesPage() {
                 </div>
               </div>
 
-              {/* Table Element */}
-              <div className="overflow-x-auto">
+              {/* Mobile Card View (< md) */}
+              <div className="md:hidden divide-y divide-border/70">
+                {paginatedEntries.map((entry: any) => {
+                  const rowKey = entry.id || `${entry.entry_type}-${entry.date}`;
+                  const isExpanded = expandedEntryId === rowKey;
+                  const isCredit = (entry.impact_claim_receivable || 0) > 0 || (entry.impact_advance_balance || 0) < 0;
+                  const amt = Number(entry.amount || 0);
+                  const runNet = Number(entry.running_net_position || 0);
+                  return (
+                    <div key={rowKey} className="p-3.5 space-y-2 bg-card">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-[11px] font-semibold text-muted">
+                              {formatPlanDate(entry.date)}
+                            </span>
+                            {entry.claim_source === "direct" && (
+                              <span className="inline-flex items-center rounded border border-indigo-500/30 bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-bold text-indigo-600 dark:text-indigo-400">
+                                Direct Claim
+                              </span>
+                            )}
+                            {renderPassbookStatusBadge(entry.claim_status || entry.advance_status, entry.entry_type)}
+                          </div>
+                          <p className="text-xs font-bold text-foreground break-words">
+                            {entry.title || entry.category || "Transaction"}
+                          </p>
+                          {entry.reference && (
+                            <p className="text-[11px] font-mono text-muted">{entry.reference}</p>
+                          )}
+                        </div>
+                        <div className="text-right shrink-0">
+                          <p className={`text-sm font-black tabular-nums ${isCredit ? "text-emerald-600 dark:text-emerald-400" : "text-foreground"}`}>
+                            {isCredit ? "+" : ""}{formatCurrency(amt)}
+                          </p>
+                          <p className="text-[10px] font-semibold text-muted tabular-nums">
+                            Net: {formatCurrency(Math.abs(runNet))} {runNet > 0 ? "Due Empl" : runNet < 0 ? "Due Co." : ""}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <button
+                          type="button"
+                          onClick={() => setExpandedEntryId(isExpanded ? null : rowKey)}
+                          className="text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                        >
+                          {isExpanded ? "Hide Details" : "View Details"}
+                        </button>
+                        {entry.claim_source === "direct" && entry.entry_type === "expense_draft" && entry.expense_id && (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await submitDirectExpense({ expenseId: entry.expense_id! }).unwrap();
+                                refetch();
+                              }}
+                              className="rounded-lg bg-primary/10 px-2 py-1 text-[11px] font-semibold text-primary"
+                            >
+                              Submit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                await deleteDirectExpense({ expenseId: entry.expense_id! }).unwrap();
+                                refetch();
+                              }}
+                              className="rounded-lg bg-rose-500/10 px-2 py-1 text-[11px] font-semibold text-rose-600"
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {isExpanded && (
+                        <div className="rounded-xl border border-border/70 bg-surface-muted/40 p-2.5 text-[11px] space-y-1.5">
+                          {entry.details && <p className="text-foreground">{entry.details}</p>}
+                          <div className="grid grid-cols-2 gap-1 text-muted">
+                            <span>Claimed: <strong className="text-foreground">{formatCurrency(entry.claimed_amount ?? entry.requested_amount ?? amt)}</strong></span>
+                            <span>Sanctioned: <strong className="text-foreground">{formatCurrency(entry.approved_amount ?? amt)}</strong></span>
+                            <span>Adv Bal: <strong className="text-purple-600 dark:text-purple-400">{formatCurrency(entry.running_advance_balance || 0)}</strong></span>
+                            <span>Claims Rec: <strong className="text-sky-600 dark:text-sky-400">{formatCurrency(entry.running_claim_receivable || 0)}</strong></span>
+                          </div>
+                          {((entry.attachment_details && entry.attachment_details.length > 0) || (entry.attachments && entry.attachments.length > 0)) && (
+                            <ExpenseAttachmentList
+                              attachments={entry.attachment_details || entry.attachments || []}
+                              onPreview={(att) => openPreview(att)}
+                              onDownload={downloadFile}
+                            />
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Table Element (Desktop >= md) */}
+              <div className="hidden md:block overflow-x-auto">
                 <table className="w-full border-collapse text-left text-xs font-sans">
                   <thead className="border-b border-border bg-surface-muted/90 text-[11px] font-bold text-muted uppercase tracking-wider select-none sticky top-0 z-10 shadow-xs">
                     <tr>
@@ -2123,7 +2218,7 @@ export function ExpensesPage() {
                   </thead>
                   <tbody className="divide-y divide-border/60">
                     {(() => {
-                      let globalIdx = 0;
+                      let globalIdx = (safeCurrentPage - 1) * LEDGER_PAGE_SIZE;
 
                       const renderRow = (entry: PassbookLedgerEntry) => {
                         globalIdx++;
@@ -2593,6 +2688,11 @@ export function ExpensesPage() {
                                         <span className="font-mono text-muted">
                                           {entry.reference}
                                         </span>
+                                        {entry.claim_source === "direct" && (
+                                          <span className="inline-flex items-center rounded-md border border-indigo-500/30 bg-indigo-500/10 px-1.5 py-0.5 text-[10px] font-bold text-indigo-600 dark:text-indigo-400">
+                                            Direct Claim
+                                          </span>
+                                        )}
                                         {entry.actor_name && (
                                           <span className="text-muted text-[11px]">
                                             • Recorded by:{" "}
@@ -2628,6 +2728,32 @@ export function ExpensesPage() {
                                           <span>Open Complete Settlement Voucher</span>
                                         </button>
                                       )}
+                                      {entry.claim_source === "direct" &&
+                                        entry.entry_type === "expense_draft" &&
+                                        entry.expense_id && (
+                                          <div className="flex items-center gap-2">
+                                            <button
+                                              type="button"
+                                              onClick={async () => {
+                                                await submitDirectExpense({ expenseId: entry.expense_id! }).unwrap();
+                                                refetch();
+                                              }}
+                                              className="inline-flex items-center gap-1 rounded-lg bg-primary/10 px-2.5 py-1 text-[11px] font-semibold text-primary hover:bg-primary/20 cursor-pointer"
+                                            >
+                                              Submit Claim
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={async () => {
+                                                await deleteDirectExpense({ expenseId: entry.expense_id! }).unwrap();
+                                                refetch();
+                                              }}
+                                              className="inline-flex items-center gap-1 rounded-lg bg-rose-500/10 px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-500/20 cursor-pointer"
+                                            >
+                                              Delete Draft
+                                            </button>
+                                          </div>
+                                        )}
                                     </div>
 
                                     {entry.details && (
@@ -2707,7 +2833,7 @@ export function ExpensesPage() {
                         ));
                       }
 
-                      return filteredEntries.map((e) => renderRow(e));
+                      return paginatedEntries.map((e) => renderRow(e));
                     })()}
                   </tbody>
 
@@ -2771,6 +2897,42 @@ export function ExpensesPage() {
                   </tfoot>
                 </table>
               </div>
+
+              {filteredEntries.length > LEDGER_PAGE_SIZE && (
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-2 border-t border-border bg-surface-muted/30 px-4 py-3 text-xs">
+                  <div className="text-muted">
+                    Showing{" "}
+                    <span className="font-semibold text-foreground">
+                      {(safeCurrentPage - 1) * LEDGER_PAGE_SIZE + 1}
+                    </span>
+                    –
+                    <span className="font-semibold text-foreground">
+                      {Math.min(safeCurrentPage * LEDGER_PAGE_SIZE, filteredEntries.length)}
+                    </span>{" "}
+                    of <span className="font-semibold text-foreground">{filteredEntries.length}</span> entries
+                    {" · "}Page <span className="font-semibold text-foreground">{safeCurrentPage}</span> of{" "}
+                    <span className="font-semibold text-foreground">{totalPages}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={safeCurrentPage <= 1}
+                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                      className="rounded-lg border border-border bg-card px-3 py-1.5 font-semibold text-foreground hover:bg-surface-muted disabled:opacity-50 cursor-pointer transition"
+                    >
+                      Previous
+                    </button>
+                    <button
+                      type="button"
+                      disabled={safeCurrentPage >= totalPages}
+                      onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                      className="rounded-lg border border-border bg-card px-3 py-1.5 font-semibold text-foreground hover:bg-surface-muted disabled:opacity-50 cursor-pointer transition"
+                    >
+                      Next
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
@@ -2808,6 +2970,22 @@ export function ExpensesPage() {
         currentUserId={userId}
         currentUserName={currentUserName}
         currentDepartment={currentDepartment}
+      />
+
+      <ExpenseFormModal
+        open={addClaimOpen}
+        isSaving={creatingDirectClaim}
+        directMode={true}
+        salesUserId={userId}
+        onClose={() => setAddClaimOpen(false)}
+        onConfirm={async (payload: ExpenseFormPayload) => {
+          await createDirectExpense({
+            ...payload,
+            sales_user: userId,
+          }).unwrap();
+          setAddClaimOpen(false);
+          refetch();
+        }}
       />
     </div>
   );

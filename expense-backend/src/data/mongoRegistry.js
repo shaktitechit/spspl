@@ -223,13 +223,22 @@ function registerModels() {
           index: true,
         },
         expense_date: { type: Date, required: true, index: true },
+        expense_type: { type: String, trim: true },
         category: {
           type: String,
-          enum: EXPENSE_CATEGORIES,
+          trim: true,
           required: true,
           index: true,
         },
         sub_category: { type: String, trim: true },
+        custom_field_values: [
+          {
+            field_id: { type: String, trim: true },
+            label: { type: String, trim: true },
+            input_type: { type: String, trim: true },
+            value: { type: mongoose.Schema.Types.Mixed },
+          },
+        ],
         amount: { type: Number, required: true, min: 0 },
         payment_mode: {
           type: String,
@@ -256,6 +265,8 @@ function registerModels() {
         closing_reading: { type: Number, min: 0 },
         total_km: { type: Number, min: 0 },
         rate_per_km: { type: Number, default: 3.5 },
+        quantity: { type: Number, min: 0 },
+        unit_rate: { type: Number, min: 0 },
         start_reading_image: {
           type: mongoose.Schema.Types.ObjectId,
           ref: 'Attachment',

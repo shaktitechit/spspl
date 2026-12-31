@@ -3121,6 +3121,13 @@ async function listAllExpenses(query = {}, user) {
     filter.$and.push({ $or: dateOr });
   }
 
+  const claimSource = String(query.claim_source || query.source || '').toLowerCase();
+  if (claimSource === 'direct') {
+    filter.work_plan = null;
+  } else if (claimSource === 'work_plan') {
+    filter.work_plan = { $ne: null };
+  }
+
   const searchParam = query.q || query.search;
   if (searchParam && String(searchParam).trim()) {
     const rgx = new RegExp(String(searchParam).trim(), 'i');
@@ -3519,6 +3526,216 @@ async function removeExpense(planId, expenseId, user) {
 
   await logActivity(user, planId, 'deleted', `Expense deleted (${expense.category}, ${expense.amount})`);
   return getWithVisits(planId);
+}
+
+async function finalizeAndValidateExpense(expense, targetSalesUser, user, settings) {
+  const dailyLimit = Number(settings.dailyOutstationAllowanceLimit ?? 600);
+  if (!isWpElevated(user) && dailyLimit > 0 && Number(expense.amount) > dailyLimit) {
+    throw new ApiError(
+      400,
+      `Expense amount (₹${expense.amount}) exceeds your daily spending limit of ₹${dailyLimit}.`,
+    );
+  }
+  const matchedRule = await assertExpenseTemplatePolicy(expense, targetSalesUser, user);
+  if (
+    matchedRule &&
+    matchedRule.input_type === 'mileage' &&
+    !(expense.category === 'Travel' && (expense.sub_category === 'Private Bike' || expense.sub_category === 'Private Car'))
+  ) {
+    const rate = Number(matchedRule.rate_per_km || settings.fuelRateTwoWheelerPerKm || 3.5);
+    const start = Number(expense.start_reading);
+    const closing = Number(expense.closing_reading);
+    if (
+      expense.start_reading != null &&
+      expense.closing_reading != null &&
+      Number.isFinite(start) &&
+      Number.isFinite(closing) &&
+      closing >= start
+    ) {
+      expense.total_km = Math.round((closing - start) * 100) / 100;
+      expense.rate_per_km = rate;
+      expense.amount = Math.round(expense.total_km * rate * 100) / 100;
+    } else if (expense.total_km != null && Number.isFinite(Number(expense.total_km)) && Number(expense.total_km) >= 0) {
+      expense.rate_per_km = rate;
+      expense.amount = Math.round(Number(expense.total_km) * rate * 100) / 100;
+    }
+  }
+  if (
+    matchedRule &&
+    ['per_day', 'quantity'].includes(String(matchedRule.input_type || '')) &&
+    matchedRule.auto_calculate !== false
+  ) {
+    const qty = Number(expense.quantity);
+    const rate =
+      !isWpElevated(user) && Number(matchedRule.unit_rate) > 0
+        ? Number(matchedRule.unit_rate)
+        : Number(expense.unit_rate ?? matchedRule.unit_rate ?? 0);
+    if (Number.isFinite(qty) && qty >= 0 && Number.isFinite(rate) && rate > 0) {
+      expense.unit_rate = rate;
+      expense.amount = Math.round(qty * rate * 100) / 100;
+    }
+  }
+  assertPrivateBikeExpense(expense, matchedRule);
+  assertSalesExpenseReceipt(expense, user, settings.receiptRequiredThresholdAmount);
+}
+
+async function createDirectExpense(body, user) {
+  const { WorkPlanExpense } = getModels();
+  const actorId = userId(user);
+  const requestedTarget = body.sales_user || body.user_id;
+  const targetSalesUser = requestedTarget && isWpElevated(user) ? requestedTarget : actorId;
+  if (!targetSalesUser) throw new ApiError(400, 'User identity is required');
+  if (requestedTarget && String(requestedTarget) !== String(actorId)) {
+    const allowed = await canAccessSalesUser(user, requestedTarget);
+    if (!allowed) throw new ApiError(403, 'You do not have permission to add expense claims for this user');
+  }
+
+  const baseSettings = await portalSettingsService.getEffectiveSettingsForUser(targetSalesUser);
+  const { template: expTpl } = await getEffectiveExpenseTemplateForUser(targetSalesUser);
+  const settings = mergeExpenseTemplateLimitsIntoPolicies(baseSettings, expTpl);
+
+  const windowDays = Math.max(1, Number(settings.expenseSubmissionWindowDays ?? 3));
+  const expDay = startOfDay(body.expense_date || new Date());
+  if (!isWpElevated(user)) {
+    const todayStart = startOfDay(new Date());
+    const minDay = new Date(todayStart);
+    minDay.setUTCDate(minDay.getUTCDate() - (windowDays - 1));
+    if (expDay < minDay || expDay > endOfDay(todayStart)) {
+      throw new ApiError(
+        400,
+        `Direct expense date must be within the last ${windowDays} ${windowDays === 1 ? 'day' : 'days'} (up to today).`,
+      );
+    }
+  }
+
+  const desiredStatus = body.status === 'draft' || body.submit_immediately === false ? 'draft' : 'submitted';
+  const expense = new WorkPlanExpense({
+    work_plan: null,
+    work_plan_visit: null,
+    sales_user: asObjectId(targetSalesUser),
+    status: desiredStatus,
+    submitted_at: desiredStatus === 'submitted' ? new Date() : undefined,
+    created_by: actorId,
+  });
+  applyExpenseFields(expense, body, {
+    isCreate: true,
+    fuelRateTwoWheelerPerKm: settings.fuelRateTwoWheelerPerKm,
+    fuelRateFourWheelerPerKm: settings.fuelRateFourWheelerPerKm,
+  });
+
+  await finalizeAndValidateExpense(expense, targetSalesUser, user, settings);
+  await expense.save();
+
+  const populated = await WorkPlanExpense.findById(expense._id)
+    .populate('sales_user', 'name email department')
+    .populate('receipt_attachment')
+    .populate('attachments')
+    .lean();
+  return populated;
+}
+
+async function updateDirectExpense(expenseId, body, user) {
+  const { WorkPlanExpense } = getModels();
+  const expense = await WorkPlanExpense.findOne({ _id: expenseId, deletedAt: null });
+  if (!expense) throw new ApiError(404, 'Expense not found');
+  if (expense.work_plan) {
+    return updateExpense(String(expense.work_plan), expenseId, body, user);
+  }
+  const ownerId = String(expense.sales_user || '');
+  const actorId = String(userId(user) || '');
+  if (ownerId !== actorId) {
+    const allowed = await canAccessSalesUser(user, ownerId);
+    if (!allowed) throw new ApiError(403, 'Forbidden');
+  }
+  if (isWpElevated(user)) {
+    if (expense.status === 'approved') throw new ApiError(400, 'Cannot edit an approved expense');
+  } else if (!EDITABLE_EXPENSE_STATUSES.includes(expense.status)) {
+    throw new ApiError(400, `Cannot edit an expense in status "${expense.status}"`);
+  }
+
+  const baseSettings = await portalSettingsService.getEffectiveSettingsForUser(ownerId || actorId);
+  const { template: expTpl } = await getEffectiveExpenseTemplateForUser(ownerId || actorId);
+  const settings = mergeExpenseTemplateLimitsIntoPolicies(baseSettings, expTpl);
+
+  applyExpenseFields(expense, body, {
+    isCreate: false,
+    fuelRateTwoWheelerPerKm: settings.fuelRateTwoWheelerPerKm,
+    fuelRateFourWheelerPerKm: settings.fuelRateFourWheelerPerKm,
+  });
+  if (expense.status === 'rejected') {
+    expense.status = 'draft';
+    expense.rejection_reason = undefined;
+    expense.approved_by = undefined;
+    expense.approved_at = undefined;
+  }
+
+  await finalizeAndValidateExpense(expense, ownerId || actorId, user, settings);
+  expense.updated_by = actorId;
+  await expense.save();
+
+  return WorkPlanExpense.findById(expense._id)
+    .populate('sales_user', 'name email department')
+    .populate('receipt_attachment')
+    .populate('attachments')
+    .lean();
+}
+
+async function removeDirectExpense(expenseId, user) {
+  const { WorkPlanExpense } = getModels();
+  const expense = await WorkPlanExpense.findOne({ _id: expenseId, deletedAt: null });
+  if (!expense) throw new ApiError(404, 'Expense not found');
+  if (expense.work_plan) {
+    return removeExpense(String(expense.work_plan), expenseId, user);
+  }
+  const ownerId = String(expense.sales_user || '');
+  const actorId = String(userId(user) || '');
+  if (ownerId !== actorId) {
+    const allowed = await canAccessSalesUser(user, ownerId);
+    if (!allowed) throw new ApiError(403, 'Forbidden');
+  }
+  if (!isWpElevated(user) && !EDITABLE_EXPENSE_STATUSES.includes(expense.status)) {
+    throw new ApiError(400, 'Only draft or rejected expenses can be deleted');
+  }
+  if (isWpElevated(user) && expense.status === 'approved') {
+    throw new ApiError(400, 'Cannot delete an approved expense');
+  }
+  expense.deletedAt = new Date();
+  expense.updated_by = actorId;
+  await expense.save();
+  return { deleted: true, _id: String(expense._id) };
+}
+
+async function submitDirectExpense(expenseId, user) {
+  const { WorkPlanExpense } = getModels();
+  const expense = await WorkPlanExpense.findOne({ _id: expenseId, deletedAt: null });
+  if (!expense) throw new ApiError(404, 'Expense not found');
+  if (expense.work_plan) {
+    return submitExpense(String(expense.work_plan), expenseId, user);
+  }
+  const ownerId = String(expense.sales_user || '');
+  const actorId = String(userId(user) || '');
+  if (ownerId !== actorId) {
+    const allowed = await canAccessSalesUser(user, ownerId);
+    if (!allowed) throw new ApiError(403, 'Forbidden');
+  }
+  if (!EDITABLE_EXPENSE_STATUSES.includes(expense.status)) {
+    throw new ApiError(400, `Cannot submit an expense in status "${expense.status}"`);
+  }
+  const baseSettings = await portalSettingsService.getEffectiveSettingsForUser(ownerId || actorId);
+  const { template: expTpl } = await getEffectiveExpenseTemplateForUser(ownerId || actorId);
+  const settings = mergeExpenseTemplateLimitsIntoPolicies(baseSettings, expTpl);
+  assertSalesExpenseReceipt(expense, user, settings.receiptRequiredThresholdAmount);
+
+  expense.status = 'submitted';
+  expense.submitted_at = new Date();
+  expense.rejection_reason = undefined;
+  expense.updated_by = actorId;
+  await expense.save();
+  return WorkPlanExpense.findById(expense._id)
+    .populate('sales_user', 'name email department')
+    .populate('receipt_attachment')
+    .populate('attachments')
+    .lean();
 }
 
 async function submitExpense(planId, expenseId, user) {
@@ -6163,6 +6380,10 @@ module.exports = {
   updateExpense,
   removeExpense,
   submitExpense,
+  createDirectExpense,
+  updateDirectExpense,
+  removeDirectExpense,
+  submitDirectExpense,
   approveExpense,
   rejectExpense,
   submitAllExpenses,

@@ -650,7 +650,8 @@ function registerModels() {
         work_plan: {
           type: mongoose.Schema.Types.ObjectId,
           ref: 'WorkPlan',
-          required: true,
+          required: false,
+          default: null,
           index: true,
         },
         sales_user: {

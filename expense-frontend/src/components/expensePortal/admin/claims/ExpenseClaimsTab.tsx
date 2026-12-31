@@ -20,6 +20,7 @@ import {
   Table as TableIcon,
   ChevronsUpDown,
   Filter,
+  Plus,
 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -27,6 +28,8 @@ import {
   useApproveExpenseMutation,
   useRejectExpenseMutation,
 } from "@/store/api/workPlannerApiSlice";
+import { useCreateExpenseMutation } from "@/store/api/expenseApiSlice";
+import { ExpenseFormModal, type ExpenseFormPayload } from "./ExpenseFormModal";
 import { resolvePublicAssetUrl, withFileAccessToken } from "@/lib/env";
 import {
   EXPENSE_CATEGORY_LABELS,
@@ -115,6 +118,9 @@ export function ExpenseClaimsTab({
 
   const [statusFilter, setStatusFilter] = useState<string>(isFinance ? "approved" : "all");
   const [searchQuery, setSearchQuery] = useState<string>("");
+  const [claimSourceFilter, setClaimSourceFilter] = useState<"all" | "work_plan" | "direct">("all");
+  const [addDirectClaimOpen, setAddDirectClaimOpen] = useState(false);
+  const [createDirectClaim, { isLoading: creatingDirectClaim }] = useCreateExpenseMutation();
   const [draftSearch, setDraftSearch] = useState<string>("");
   const [draftExecutive, setDraftExecutive] = useState<string>(selectedExecutive);
   const [draftDateFrom, setDraftDateFrom] = useState<string>(dateFrom);
@@ -229,10 +235,11 @@ export function ExpenseClaimsTab({
       p.status = statusFilter;
     }
     if (selectedExecutive && selectedExecutive !== "all") p.user_id = selectedExecutive;
+    if (claimSourceFilter !== "all") p.claim_source = claimSourceFilter;
     if (dateFrom) p.from_date = dateFrom;
     if (dateTo) p.to_date = dateTo;
     return p;
-  }, [currentPage, isFinance, statusFilter, selectedExecutive, dateFrom, dateTo]);
+  }, [currentPage, isFinance, statusFilter, selectedExecutive, claimSourceFilter, dateFrom, dateTo]);
 
   const { data: expensesRes, isLoading, refetch } = useGetExpensesQuery(queryParams);
 
@@ -1367,6 +1374,18 @@ export function ExpenseClaimsTab({
           >
             This Month
           </button>
+          <select
+            value={claimSourceFilter}
+            onChange={(e) => {
+              setClaimSourceFilter(e.target.value as "all" | "work_plan" | "direct");
+              setCurrentPage(1);
+            }}
+            className="rounded-lg border border-border bg-surface-muted px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-primary"
+          >
+            <option value="all">All Sources</option>
+            <option value="work_plan">Work Plan Claims</option>
+            <option value="direct">Direct Claims</option>
+          </select>
           <button
             type="button"
             onClick={() => applyFilters()}
@@ -1386,6 +1405,16 @@ export function ExpenseClaimsTab({
             className="rounded-lg px-2.5 py-1.5 text-xs font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 active:scale-95 transition cursor-pointer whitespace-nowrap"
           >
             Clear Filters
+          </button>
+        )}
+        {!isFinance && (
+          <button
+            type="button"
+            onClick={() => setAddDirectClaimOpen(true)}
+            className="inline-flex items-center gap-1 rounded-lg bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground hover:bg-primary-hover active:scale-95 transition cursor-pointer whitespace-nowrap shadow-2xs"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>Add Direct Claim</span>
           </button>
         )}
 
@@ -2143,6 +2172,28 @@ export function ExpenseClaimsTab({
           )}
         </div>
       )}
+
+      <ExpenseFormModal
+        open={addDirectClaimOpen}
+        isSaving={creatingDirectClaim}
+        directMode={true}
+        userOptions={executiveOptions.map((u) => ({
+          id: u.id,
+          name: u.name,
+          email: u.email,
+        }))}
+        onClose={() => setAddDirectClaimOpen(false)}
+        onConfirm={async (payload: ExpenseFormPayload) => {
+          try {
+            await createDirectClaim(payload as any).unwrap();
+            toast.success(payload.status === "draft" ? "Saved claim as draft" : "Direct expense claim submitted");
+            setAddDirectClaimOpen(false);
+            refetch();
+          } catch (err: any) {
+            toast.error(err?.data?.message || "Failed to create direct claim");
+          }
+        }}
+      />
     </div>
   );
 }

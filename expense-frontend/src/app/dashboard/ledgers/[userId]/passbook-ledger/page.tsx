@@ -41,6 +41,7 @@ import {
   useBulkRevertRejectedExpensesMutation,
   useAmendExpenseApprovalMutation,
   useDisburseTourAdvanceMutation,
+  useCreateExpenseMutation,
 } from "@/store/api/expenseApiSlice";
 import { useExpenseRole } from "@/context/ExpenseRoleContext";
 import {
@@ -63,6 +64,7 @@ import { readSessionFromStorage } from "@/utils/authStorage";
 import { PaymentEntryModal } from "@/components/expensePortal/finance/settlements/PaymentEntryModal";
 import { AdvanceFormModal } from "@/components/expensePortal/admin/advances/AdvanceFormModal";
 import { AdvanceDisburseModal } from "@/components/expensePortal/finance/disbursements/AdvanceDisburseModal";
+import { ExpenseFormModal, type ExpenseFormPayload } from "@/components/expensePortal/admin/claims/ExpenseFormModal";
 import { AdvanceRefundModal } from "@/components/expensePortal/finance/disbursements/AdvanceRefundModal";
 import { SettlementVoucherModal } from "@/components/expensePortal/finance/settlements/SettlementVoucherModal";
 import { AuthorizeExpenseModal } from "@/components/expensePortal/admin/claims/AuthorizeExpenseModal";
@@ -215,6 +217,8 @@ export default function UserPassbookLedgerPage({
   const [bulkRevertExpenses, { isLoading: isBulkReverting }] = useBulkRevertRejectedExpensesMutation();
   const isBulkActionLoading = isBulkAuthorizing || isBulkApproving || isBulkRejecting || isBulkReverting;
   const [amendExpenseApproval, { isLoading: isAmendingExpense }] = useAmendExpenseApprovalMutation();
+  const [createExpense, { isLoading: isCreatingExpense }] = useCreateExpenseMutation();
+  const [addClaimModalOpen, setAddClaimModalOpen] = useState(false);
 
   // Approval, Authorization & Amend Modals Target States
   const [authorizeExpenseTarget, setAuthorizeExpenseTarget] = useState<{ planId: string; expense: any } | null>(null);
@@ -1223,14 +1227,24 @@ export default function UserPassbookLedgerPage({
           {/* Action Buttons (Admin vs Finance) */}
           <div className="flex items-center gap-2 flex-wrap">
             {isCurrentAdminMode && (
-              <button
-                type="button"
-                onClick={() => setAdvanceModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground hover:bg-primary-hover active:scale-95 transition shadow-xs cursor-pointer"
-              >
-                <Plus className="h-4 w-4" />
-                <span>Sanction Advance</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => setAddClaimModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-primary/40 bg-primary/10 px-3.5 py-2 text-xs font-bold text-primary hover:bg-primary/20 active:scale-95 transition shadow-xs cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Add Expense Claim</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAdvanceModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground hover:bg-primary-hover active:scale-95 transition shadow-xs cursor-pointer"
+                >
+                  <Plus className="h-4 w-4" />
+                  <span>Sanction Advance</span>
+                </button>
+              </>
             )}
 
             {isCurrentFinanceMode && (
@@ -2807,6 +2821,28 @@ export default function UserPassbookLedgerPage({
           onConfirm={handleBulkExpenseConfirm}
         />
       )}
+
+      {/* 12. Direct Add Expense Claim Modal */}
+      <ExpenseFormModal
+        open={addClaimModalOpen}
+        isSaving={isCreatingExpense}
+        directMode={true}
+        salesUserId={userId}
+        onClose={() => setAddClaimModalOpen(false)}
+        onConfirm={async (payload: ExpenseFormPayload) => {
+          try {
+            await createExpense({
+              ...(payload as any),
+              sales_user: userId,
+            }).unwrap();
+            toast.success(payload.status === "draft" ? "Saved claim as draft" : "Direct expense claim submitted");
+            setAddClaimModalOpen(false);
+            refetch();
+          } catch (err: any) {
+            toast.error(err?.data?.message || "Failed to create expense claim");
+          }
+        }}
+      />
     </div>
   );
 }

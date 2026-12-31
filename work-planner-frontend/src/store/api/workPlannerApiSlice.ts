@@ -428,7 +428,37 @@ export const workPlannerApiSlice = baseApi.injectEndpoints({
         url: `${WORK_PLANNER_SERVICE_URL}/api/work-planner/${planId}/expenses/${expenseId}/submit`,
         method: "POST",
       }),
-      invalidatesTags: (_result, _error, { planId }) => [{ type: "WorkPlan", id: planId }, "Expense", "WorkPlannerStats"],
+      invalidatesTags: (_result, _error, { planId }) => [{ type: "WorkPlan", id: planId }, "Expense", "ExecutivePassbook", "WorkPlannerStats"],
+    }),
+    createDirectExpense: builder.mutation<WorkPlanExpenseRecord, Record<string, unknown>>({
+      query: (body) => ({
+        url: `${WORK_PLANNER_SERVICE_URL}/api/work-planner/expenses/claims`,
+        method: "POST",
+        body,
+      }),
+      invalidatesTags: ["Expense", "ExecutivePassbook", "ExecutiveBalance", "WorkPlannerStats"],
+    }),
+    updateDirectExpense: builder.mutation<WorkPlanExpenseRecord, { expenseId: string; body: Record<string, unknown> }>({
+      query: ({ expenseId, body }) => ({
+        url: `${WORK_PLANNER_SERVICE_URL}/api/work-planner/expenses/claims/${expenseId}`,
+        method: "PATCH",
+        body,
+      }),
+      invalidatesTags: ["Expense", "ExecutivePassbook", "ExecutiveBalance", "WorkPlannerStats"],
+    }),
+    deleteDirectExpense: builder.mutation<{ deleted: boolean; _id: string }, { expenseId: string }>({
+      query: ({ expenseId }) => ({
+        url: `${WORK_PLANNER_SERVICE_URL}/api/work-planner/expenses/claims/${expenseId}`,
+        method: "DELETE",
+      }),
+      invalidatesTags: ["Expense", "ExecutivePassbook", "ExecutiveBalance", "WorkPlannerStats"],
+    }),
+    submitDirectExpense: builder.mutation<WorkPlanExpenseRecord, { expenseId: string }>({
+      query: ({ expenseId }) => ({
+        url: `${WORK_PLANNER_SERVICE_URL}/api/work-planner/expenses/claims/${expenseId}/submit`,
+        method: "POST",
+      }),
+      invalidatesTags: ["Expense", "ExecutivePassbook", "ExecutiveBalance", "WorkPlannerStats"],
     }),
     approveExpense: builder.mutation<
       WorkPlanRecord,
@@ -1257,6 +1287,10 @@ export const {
   useUpdateExpenseMutation,
   useRemoveExpenseMutation,
   useSubmitExpenseMutation,
+  useCreateDirectExpenseMutation,
+  useUpdateDirectExpenseMutation,
+  useDeleteDirectExpenseMutation,
+  useSubmitDirectExpenseMutation,
   useApproveExpenseMutation,
   useRejectExpenseMutation,
   useSubmitAllExpensesMutation,

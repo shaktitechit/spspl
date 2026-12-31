@@ -23,6 +23,7 @@ import {
   Settings,
   ClipboardList,
   MessageSquare,
+  Smartphone,
 } from "lucide-react";
 import type { UserSession } from "@/types/workPlanner";
 import { isWpAdmin, isWpManager, isWpCoordinator, isWpElevated, readSessionFromStorage } from "@/utils/authStorage";
@@ -103,6 +104,7 @@ export function Sidebar({
   const isAttendanceActive = pathname.startsWith("/dashboard/attendance");
   const isSeniorRemarksActive = pathname.startsWith("/dashboard/senior-remarks");
   const isExpensesActive = pathname.startsWith("/dashboard/expenses");
+  const isMobileReleasesActive = pathname.startsWith("/dashboard/mobile-releases");
   const isAssignedUsersActive = pathname.startsWith("/dashboard/assigned-users");
   const isMyTeamActive = pathname.startsWith("/dashboard/my-team");
   const isOrganisationActive =
@@ -378,6 +380,21 @@ export function Sidebar({
           >
             <BookOpen className={`h-4 w-4 shrink-0 ${isExpensesActive ? "text-primary" : ""}`} />
             {!desktopCollapsed && <span>My Passbook</span>}
+          </Link>
+
+          {/* Mobile Apps */}
+          <Link
+            href="/dashboard/mobile-releases"
+            onClick={() => setMobileNavOpen(false)}
+            className={`w-full flex items-center gap-3 rounded-xl px-3 py-2.5 text-xs font-semibold transition ${
+              isMobileReleasesActive
+                ? "bg-primary/15 border border-primary/30 text-primary font-bold shadow-xs"
+                : "text-muted hover:bg-surface-muted hover:text-foreground border border-transparent"
+            }`}
+            title="Mobile Apps"
+          >
+            <Smartphone className={`h-4 w-4 shrink-0 ${isMobileReleasesActive ? "text-primary" : ""}`} />
+            {!desktopCollapsed && <span>Mobile Apps</span>}
           </Link>
 
           {/* Team (Manager / Coordinator) */}

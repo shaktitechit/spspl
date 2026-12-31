@@ -193,6 +193,7 @@ export function DownloadExpensesModal({
   const [categoryFilter, setCategoryFilter] = useState("all");
   const [subCategoryFilter, setSubCategoryFilter] = useState("all");
   const [paymentModeFilter, setPaymentModeFilter] = useState("all");
+  const [claimSourceFilter, setClaimSourceFilter] = useState<"all" | "work_plan" | "direct">("all");
   const [vendorLocationFilter, setVendorLocationFilter] = useState("");
   const [teamFilter, setTeamFilter] = useState("all");
   const [executiveFilter, setExecutiveFilter] = useState("all");
@@ -319,6 +320,7 @@ export function DownloadExpensesModal({
     setCategoryFilter("all");
     setSubCategoryFilter("all");
     setPaymentModeFilter("all");
+    setClaimSourceFilter("all");
     setVendorLocationFilter("");
     setTeamFilter("all");
     setExecutiveFilter("all");
@@ -348,6 +350,8 @@ export function DownloadExpensesModal({
       if (executiveFilter !== "all" && uid !== executiveFilter) return false;
       if (subCategoryFilter !== "all" && e.sub_category !== subCategoryFilter) return false;
       if (paymentModeFilter !== "all" && e.payment_mode !== paymentModeFilter) return false;
+      if (claimSourceFilter === "direct" && e.work_plan) return false;
+      if (claimSourceFilter === "work_plan" && !e.work_plan) return false;
       if (
         vendorLocationFilter.trim() &&
         !(e.vendor_name || "").toLowerCase().includes(vendorLocationFilter.trim().toLowerCase())
@@ -388,6 +392,7 @@ export function DownloadExpensesModal({
     paymentModeFilter,
     vendorLocationFilter,
     searchQuery,
+    claimSourceFilter,
   ]);
 
   // Group claims by date (latest to oldest), and per user under each date
@@ -702,6 +707,7 @@ export function DownloadExpensesModal({
     teamFilter,
     executiveFilter,
     searchQuery,
+    claimSourceFilter,
   ]);
 
   // Summary Metrics for current tab
@@ -928,7 +934,7 @@ export function DownloadExpensesModal({
               idx + 1,
               formatPlanDate(e.expense_date),
               `"${user.replace(/"/g, '""')}"`,
-              `"${(wp?.plan_type || "—").replace(/"/g, '""')}"`,
+              `"${(wp?.plan_type || "Direct Claim").replace(/"/g, '""')}"`,
               `"${(formatWorkPlanTasksVisits(wp) || "—").replace(/"/g, '""')}"`,
               `"${(formatWorkPlanLocation(wp) || "—").replace(/"/g, '""')}"`,
               e.category || "Other",
@@ -2029,6 +2035,19 @@ export function DownloadExpensesModal({
                             {sub}
                           </option>
                         ))}
+                      </select>
+                    </div>
+
+                    <div className="space-y-1">
+                      <label className="text-[11px] font-semibold text-muted">Claim Source</label>
+                      <select
+                        value={claimSourceFilter}
+                        onChange={(e) => setClaimSourceFilter(e.target.value as "all" | "work_plan" | "direct")}
+                        className="w-full rounded-lg border border-border bg-surface-muted px-2.5 py-1.5 text-xs text-foreground outline-none focus:border-teal-500"
+                      >
+                        <option value="all">All Claims</option>
+                        <option value="work_plan">Work Plan Claims</option>
+                        <option value="direct">Direct Claims (No Work Plan)</option>
                       </select>
                     </div>
                   </>

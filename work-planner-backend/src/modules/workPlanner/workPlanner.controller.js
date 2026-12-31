@@ -225,6 +225,36 @@ exports.submitExpense = asyncHandler(async (req, res) => {
   });
 });
 
+exports.createDirectExpense = asyncHandler(async (req, res) => {
+  validation.assertExpenseCreate(req.body || {});
+  res.status(201).json({
+    success: true,
+    data: await service.createDirectExpense(req.body, req.user),
+  });
+});
+
+exports.updateDirectExpense = asyncHandler(async (req, res) => {
+  validation.assertExpenseUpdate(req.body || {});
+  res.json({
+    success: true,
+    data: await service.updateDirectExpense(req.params.expenseId, req.body, req.user),
+  });
+});
+
+exports.removeDirectExpense = asyncHandler(async (req, res) => {
+  res.json({
+    success: true,
+    data: await service.removeDirectExpense(req.params.expenseId, req.user),
+  });
+});
+
+exports.submitDirectExpense = asyncHandler(async (req, res) => {
+  res.json({
+    success: true,
+    data: await service.submitDirectExpense(req.params.expenseId, req.user),
+  });
+});
+
 exports.approveExpense = asyncHandler(async (req, res) => {
   res.json({
     success: true,

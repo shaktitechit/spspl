@@ -6,4 +6,5 @@ export * from "./leadsApiSlice";
 export * from "./productApiSlice";
 export * from "./workPlannerApiSlice";
 export * from "./powerAppApiSlice";
+export * from "./appReleaseApiSlice";
 export * from "./slices/notificationsApiSlice";
