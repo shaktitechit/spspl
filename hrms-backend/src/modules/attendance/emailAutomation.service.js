@@ -373,14 +373,21 @@ async function sendTestEmail(workspaceId, { ruleKey, testEmail }) {
       ])
     : '';
 
+  const targetTestEmail = testEmail.trim().toLowerCase();
+  const testCc = DIGEST_RULE_KEYS.has(ruleKey)
+    ? (Array.isArray(emailRules?.ccEmails) ? emailRules.ccEmails : [])
+        .map((e) => String(e).trim().toLowerCase())
+        .filter((e) => e.includes('@') && e !== targetTestEmail)
+    : [];
+
   await dispatchEmail({
     workspace,
     workspaceId,
     employeeId: null,
     date: today,
     ruleKey,
-    to: [testEmail.trim().toLowerCase()],
-    cc: [],
+    to: [targetTestEmail],
+    cc: testCc,
     subject,
     text,
     extraHtml,

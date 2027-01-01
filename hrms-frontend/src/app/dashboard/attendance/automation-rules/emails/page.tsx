@@ -221,7 +221,7 @@ export default function EmailsAutomationRulesPage() {
     }));
   };
 
-  const addCcEmails = (raw: string) => {
+  const addCcEmails = async (raw: string) => {
     const incoming = raw
       .split(/[\s,;]+/)
       .map((s) => s.trim().toLowerCase())
@@ -230,18 +230,42 @@ export default function EmailsAutomationRulesPage() {
       if (raw.trim()) toast.error("Please enter a valid email address");
       return;
     }
+    const nextCc = Array.from(new Set([...(emailRules.ccEmails || []), ...incoming]));
     setEmailRules((prev) => ({
       ...prev,
-      ccEmails: Array.from(new Set([...(prev.ccEmails || []), ...incoming])),
+      ccEmails: nextCc,
     }));
     setCcDraft("");
+    if (workspaceId) {
+      try {
+        await updateSettings({
+          workspaceId,
+          body: { emailAutomationRules: { ccEmails: nextCc } },
+        }).unwrap();
+        toast.success("Digest CC recipient(s) saved");
+      } catch {
+        toast.error("Failed to save CC recipient(s)");
+      }
+    }
   };
 
-  const removeCcEmail = (email: string) => {
+  const removeCcEmail = async (email: string) => {
+    const nextCc = (emailRules.ccEmails || []).filter((c) => c !== email);
     setEmailRules((prev) => ({
       ...prev,
-      ccEmails: (prev.ccEmails || []).filter((c) => c !== email),
+      ccEmails: nextCc,
     }));
+    if (workspaceId) {
+      try {
+        await updateSettings({
+          workspaceId,
+          body: { emailAutomationRules: { ccEmails: nextCc } },
+        }).unwrap();
+        toast.success("Removed CC recipient");
+      } catch {
+        toast.error("Failed to remove CC recipient");
+      }
+    }
   };
 
   const fillFromWorkspaceContact = () => {

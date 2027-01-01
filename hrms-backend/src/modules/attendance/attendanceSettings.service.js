@@ -77,6 +77,19 @@ async function updateAttendanceSettings(workspaceId, payload) {
     for (const [k, v] of Object.entries(payload.emailAutomationRules)) {
       if (ruleKeys.includes(k) && v && typeof v === 'object') {
         nextEmail[k] = { ...(currentEmail[k] || {}), ...v };
+      } else if (k === 'ccEmails') {
+        const rawList = Array.isArray(v)
+          ? v
+          : typeof v === 'string'
+          ? v.split(/[\s,;]+/)
+          : [];
+        nextEmail.ccEmails = Array.from(
+          new Set(
+            rawList
+              .map((item) => String(item || '').trim().toLowerCase())
+              .filter((item) => item.includes('@'))
+          )
+        );
       } else {
         nextEmail[k] = v;
       }
