@@ -226,7 +226,10 @@ export default function EmailsAutomationRulesPage() {
       .split(/[\s,;]+/)
       .map((s) => s.trim().toLowerCase())
       .filter((s) => s.includes("@"));
-    if (incoming.length === 0) return;
+    if (incoming.length === 0) {
+      if (raw.trim()) toast.error("Please enter a valid email address");
+      return;
+    }
     setEmailRules((prev) => ({
       ...prev,
       ccEmails: Array.from(new Set([...(prev.ccEmails || []), ...incoming])),
@@ -277,6 +280,7 @@ export default function EmailsAutomationRulesPage() {
           },
         },
       }).unwrap();
+      setEmailRules((prev) => ({ ...prev, ccEmails: finalCcEmails }));
       toast.success("HR email settings & automation rules saved");
     } catch {
       toast.error("Failed to save email automation rules");
