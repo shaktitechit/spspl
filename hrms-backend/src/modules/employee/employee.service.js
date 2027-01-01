@@ -237,6 +237,25 @@ async function ensureNotActiveInOtherWorkspace(workspaceId, { userId, email }) {
   }
 }
 
+async function getNextEmployeeCodeSequence(workspaceId) {
+  const existing = await Employee.find({
+    workspaceId,
+    employeeCode: /^EMP-\d+$/i,
+  })
+    .select('employeeCode')
+    .lean();
+
+  let maxSeq = 0;
+  for (const row of existing) {
+    const m = String(row.employeeCode || '').match(/^EMP-(\d+)$/i);
+    if (m) {
+      const n = Number(m[1]);
+      if (Number.isFinite(n) && n > maxSeq) maxSeq = n;
+    }
+  }
+  return maxSeq;
+}
+
 async function createEmployee(workspaceId, payload) {
   const firstName = String(payload?.firstName || '').trim();
   if (!firstName) throw new ApiError(400, 'Employee firstName is required');
@@ -260,8 +279,8 @@ async function createEmployee(workspaceId, payload) {
 
   let employeeCode = String(payload?.employeeCode || '').trim().toUpperCase();
   if (!employeeCode) {
-    const count = await Employee.countDocuments({ workspaceId });
-    employeeCode = `EMP-${String(count + 1).padStart(4, '0')}`;
+    const maxSeq = await getNextEmployeeCodeSequence(workspaceId);
+    employeeCode = `EMP-${String(maxSeq + 1).padStart(4, '0')}`;
   }
 
   const existing = await Employee.findOne({ workspaceId, employeeCode });
@@ -312,7 +331,7 @@ async function importFromAuthUsers(workspaceId, payload, req) {
     throw new ApiError(400, 'Select at least one auth-service user to add');
   }
 
-  const [authUsers, existingEmployees, otherWorkspaceEmployees, defaultShift, totalCount] =
+  const [authUsers, existingEmployees, otherWorkspaceEmployees, defaultShift, maxSeq] =
     await Promise.all([
       directoryService.fetchAuthUsers(req),
       Employee.find({ workspaceId, userId: { $in: userIds } }).select('userId').lean(),
@@ -324,7 +343,7 @@ async function importFromAuthUsers(workspaceId, payload, req) {
         .select('userId workspaceId')
         .lean(),
       Shift.findOne({ workspaceId, isDefault: true }).select('_id').lean(),
-      Employee.countDocuments({ workspaceId }),
+      getNextEmployeeCodeSequence(workspaceId),
     ]);
 
   const existingUserIds = new Set(existingEmployees.map((e) => String(e.userId)));
@@ -338,7 +357,7 @@ async function importFromAuthUsers(workspaceId, payload, req) {
   const otherWsNameMap = new Map(otherWsDocs.map((w) => [String(w._id), w.name]));
   const authUserMap = new Map(authUsers.map((u) => [String(u._id || u.id), u]));
 
-  let seq = totalCount;
+  let seq = maxSeq;
   const shiftId = payload?.shiftId || defaultShift?._id || null;
   const toInsert = [];
   let skippedCount = 0;
