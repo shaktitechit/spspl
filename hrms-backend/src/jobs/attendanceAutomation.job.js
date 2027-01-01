@@ -290,7 +290,7 @@ async function runAttendanceAutomationCycle() {
             snapshot = await buildDigestSnapshot(ws, settings, date);
           }
 
-          triggerRuleEmail({
+          await triggerRuleEmail({
             workspaceId: ws._id,
             employeeId: null,
             date,
@@ -306,12 +306,23 @@ async function runAttendanceAutomationCycle() {
 }
 
 let intervalHandle = null;
+let isCycleRunning = false;
+
+async function safeRunCycle() {
+  if (isCycleRunning) return;
+  isCycleRunning = true;
+  try {
+    await runAttendanceAutomationCycle();
+  } finally {
+    isCycleRunning = false;
+  }
+}
 
 function startAttendanceAutomationJob() {
   if (intervalHandle) return;
-  void runAttendanceAutomationCycle();
-  intervalHandle = setInterval(runAttendanceAutomationCycle, 5 * 60 * 1000);
-  logger.info('Attendance automation background job scheduled (5m interval)');
+  void safeRunCycle();
+  intervalHandle = setInterval(safeRunCycle, 60 * 1000);
+  logger.info('Attendance automation background job scheduled (1m interval)');
 }
 
 module.exports = { startAttendanceAutomationJob, runAttendanceAutomationCycle };
