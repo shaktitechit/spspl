@@ -70,6 +70,8 @@ async function updateAttendanceSettings(workspaceId, payload) {
       'breakExceededAlert',
       'overtimeLoggedAlert',
       'regularisationRequestAlert',
+      'morningSummaryDigest',
+      'eveningSummaryDigest',
       'dailySummaryDigest',
     ];
     for (const [k, v] of Object.entries(payload.emailAutomationRules)) {

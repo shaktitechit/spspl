@@ -40,6 +40,20 @@ function getLocalDateTime(timeZone = 'Asia/Kolkata') {
   }
 }
 
+function toMinutes(hhmm) {
+  const [h, m] = String(hhmm || '').split(':').map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return null;
+  return h * 60 + m;
+}
+
+function isAtSendTime(currentHHmm, targetHHmm) {
+  const cur = toMinutes(currentHHmm);
+  const tgt = toMinutes(targetHHmm);
+  if (cur === null || tgt === null) return false;
+  const diff = cur - tgt;
+  return diff >= 0 && diff <= 2;
+}
+
 function getPreviousIsoDate(isoDate) {
   const d = new Date(`${isoDate}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() - 1);
@@ -277,7 +291,7 @@ async function runAttendanceAutomationCycle() {
         for (const job of digestJobs) {
           if (!job.rule?.enabled) continue;
           const targetTime = job.rule.sendTime || job.defaultTime;
-          if (time < targetTime) continue;
+          if (!isAtSendTime(time, targetTime)) continue;
 
           const alreadySent = await EmailAutomationLog.exists({
             workspaceId: ws._id,
