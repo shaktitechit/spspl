@@ -243,10 +243,11 @@ async function runAttendanceAutomationCycle() {
   try {
     const workspaces = await Workspace.find({ status: 'active' }).lean();
     for (const ws of workspaces) {
-      const settings = await AttendanceSettings.findOne({ workspaceId: ws._id }).lean();
-      if (!settings) continue;
+      try {
+        const settings = await AttendanceSettings.findOne({ workspaceId: ws._id }).lean();
+        if (!settings) continue;
 
-      const { date, time } = getLocalDateTime(ws.timezone || 'Asia/Kolkata');
+        const { date, time } = getLocalDateTime(ws.timezone || 'Asia/Kolkata');
 
       // 1. Auto-mark absent after cutoff (check yesterday for missed cutoffs like 23:59, and today)
       if (settings.automationRules?.autoMarkAbsentAfterCutoff) {
@@ -312,6 +313,9 @@ async function runAttendanceAutomationCycle() {
             context: snapshot,
           });
         }
+      }
+      } catch (wsErr) {
+        logger.error(`[AttendanceAutomationJob] Workspace ${ws._id} (${ws.name}) error:`, wsErr);
       }
     }
   } catch (err) {
