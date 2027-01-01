@@ -28,6 +28,8 @@ const emailAutomationLogSchema = new mongoose.Schema(
         'breakExceededAlert',
         'overtimeLoggedAlert',
         'regularisationRequestAlert',
+        'morningSummaryDigest',
+        'eveningSummaryDigest',
         'dailySummaryDigest',
       ],
       index: true,
