@@ -39,7 +39,9 @@ async function refresh(req, res, next) {
     const result = await authService.refresh(rawToken);
     sendAuthPayload(res, result);
   } catch (err) {
-    clearAuthCookies(res);
+    if (err?.statusCode === 401 || err?.statusCode === 403) {
+      clearAuthCookies(res);
+    }
     next(err);
   }
 }

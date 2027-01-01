@@ -1,5 +1,5 @@
 import type { AuthUser, UserSession } from "@/types/leadManager";
-import { createRefreshAccessToken } from "@session-auth/createRefreshAccessToken";
+import { createRefreshAccessTokenController } from "@session-auth/createRefreshAccessToken";
 import { AUTH_API } from "@session-auth/authApiPaths";
 import { ACCESS_COOKIE, REFRESH_COOKIE, REFRESH_EXPIRES_COOKIE } from "@session-auth/constants";
 import { performLogout } from "@session-auth/performLogout";
@@ -199,9 +199,14 @@ export async function revokeRefreshToken(_refreshToken?: string | null): Promise
   }
 }
 
-export const refreshAccessToken = createRefreshAccessToken({
+export const {
+  refreshAccessToken,
+  refreshAccessTokenDetailed,
+  ensureFreshAccessToken,
+} = createRefreshAccessTokenController({
   authRefreshUrl: AUTH_API.refresh,
   cookieCredentials: true,
+  getAccessToken: () => readSessionFromStorage()?.token ?? null,
   getRefreshExpiresAt: () => getRefreshExpiresAt(),
   readFallbackUser: () => readSessionFromStorage()?.user ?? null,
   saveRefreshedSession: () => {

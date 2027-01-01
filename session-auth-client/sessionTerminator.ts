@@ -34,3 +34,36 @@ export function subscribeAuthLogout(onLogout: () => void): void {
     /* ignore */
   }
 }
+
+export function broadcastAuthRefreshed(token?: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    new BroadcastChannel(AUTH_BROADCAST_CHANNEL).postMessage({
+      type: "refreshed",
+      token: token ?? null,
+    });
+  } catch {
+    /* ignore */
+  }
+}
+
+export function subscribeAuthRefreshed(onRefreshed: (token?: string) => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  try {
+    const channel = new BroadcastChannel(AUTH_BROADCAST_CHANNEL);
+    channel.onmessage = (event: MessageEvent) => {
+      if (event.data?.type === "refreshed") {
+        onRefreshed(typeof event.data.token === "string" ? event.data.token : undefined);
+      }
+    };
+    return () => {
+      try {
+        channel.close();
+      } catch {
+        /* ignore */
+      }
+    };
+  } catch {
+    return () => {};
+  }
+}

@@ -5,13 +5,14 @@ import {
   type FetchArgs,
   type FetchBaseQueryError,
 } from "@reduxjs/toolkit/query/react";
+import { createBaseQueryWithAuth } from "@session-auth/createBaseQueryWithAuth";
 import { createServiceBaseQueryWithAuthProxy } from "@session-auth/createServiceBaseQueryWithAuthProxy";
 
 import { publicApiOrigin } from "@/lib/env";
 import { invalidateOpmsClientSession, readRefreshExpiresAtFromCookies } from "@/lib/sessionCookie";
 import { AUTH_API } from "@session-auth/authApiPaths";
 import {
-  createRefreshAccessToken,
+  createRefreshAccessTokenController,
   type RefreshedSessionPayload,
 } from "@session-auth/createRefreshAccessToken";
 import { purgeLegacyAuthStorage } from "@session-auth/purgeLegacyStorage";
@@ -44,29 +45,31 @@ function ensureStore(api: StoreLike): StoreLike {
   return boundStore;
 }
 
-const refreshAccessToken = createRefreshAccessToken({
-  authRefreshUrl: AUTH_API.refresh,
-  cookieCredentials: true,
-  getRefreshExpiresAt: () =>
-    authFromStore().refreshExpiresAt ?? readRefreshExpiresAtFromCookies(),
-  readFallbackUser: () => authFromStore().user ?? null,
-  saveRefreshedSession: (payload: RefreshedSessionPayload) => {
-    if (isSessionTerminated()) return;
-    purgeLegacyAuthStorage();
-    boundStore?.dispatch(
-      setCredentials({
-        token: payload.token,
-        refreshToken: null,
-        refreshExpiresAt: payload.refreshExpiresAt,
-        user: payload.user as AuthUser,
-      }),
-    );
-  },
-  invalidateSession: () => {
-    boundStore?.dispatch(logout());
-    invalidateOpmsClientSession("/login");
-  },
-});
+const { refreshAccessTokenDetailed, ensureFreshAccessToken } =
+  createRefreshAccessTokenController({
+    authRefreshUrl: AUTH_API.refresh,
+    cookieCredentials: true,
+    getAccessToken: () => authFromStore().token ?? null,
+    getRefreshExpiresAt: () =>
+      authFromStore().refreshExpiresAt ?? readRefreshExpiresAtFromCookies(),
+    readFallbackUser: () => authFromStore().user ?? null,
+    saveRefreshedSession: (payload: RefreshedSessionPayload) => {
+      if (isSessionTerminated()) return;
+      purgeLegacyAuthStorage();
+      boundStore?.dispatch(
+        setCredentials({
+          token: payload.token,
+          refreshToken: null,
+          refreshExpiresAt: payload.refreshExpiresAt,
+          user: payload.user as AuthUser,
+        }),
+      );
+    },
+    invalidateSession: () => {
+      boundStore?.dispatch(logout());
+      invalidateOpmsClientSession("/login");
+    },
+  });
 
 // @ts-expect-error — shared helper accepts RTK fetchBaseQuery without importing RTK in session-auth-client
 const rawBaseQuery = createServiceBaseQueryWithAuthProxy(fetchBaseQuery, {
@@ -80,37 +83,21 @@ const rawBaseQuery = createServiceBaseQueryWithAuthProxy(fetchBaseQuery, {
   },
 }) as BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError>;
 
-function requestUrl(args: string | FetchArgs): string {
-  return typeof args === "string" ? args : args.url;
-}
-
-function skipRefresh(url: string): boolean {
-  return url.includes("auth/login") || url.includes("auth/refresh");
-}
-
 function forceLogout(api: StoreLike): void {
   ensureStore(api);
   api.dispatch(logout());
   invalidateOpmsClientSession("/login");
 }
 
-const baseQueryWithAuth: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> = async (
-  args,
-  api,
-  extraOptions,
-) => {
-  ensureStore(api as unknown as StoreLike);
-  let result = await rawBaseQuery(args, api, extraOptions);
-  if (result.error?.status === 401 && !skipRefresh(requestUrl(args))) {
-    const ok = await refreshAccessToken();
-    if (ok) {
-      result = await rawBaseQuery(args, api, extraOptions);
-    } else {
-      forceLogout(api as unknown as StoreLike);
-    }
-  }
-  return result;
-};
+const baseQueryWithAuth = createBaseQueryWithAuth({
+  rawBaseQuery,
+  ensureFreshAccessToken,
+  refreshAccessTokenDetailed,
+  onBeforeRequest: (_args, api) => {
+    ensureStore(api as unknown as StoreLike);
+  },
+  invalidateSession: (api) => forceLogout(api as unknown as StoreLike),
+}) as BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError>;
 
 /** Swagger / `app.js` domain tags → cache invalidation buckets. */
 export const medicaApi = createApi({

@@ -3,6 +3,11 @@ require('dotenv').config();
 module.exports = {
   PORT: process.env.PORT || 7003,
   NODE_ENV: process.env.NODE_ENV || '',
+  COMPOSE_PROJECT_NAME: process.env.COMPOSE_PROJECT_NAME || 'opms',
+  REDIS_URL: process.env.REDIS_URL || '',
+  REDIS_KEY_PREFIX:
+    process.env.REDIS_KEY_PREFIX ||
+    `${String(process.env.COMPOSE_PROJECT_NAME || 'opms').trim()}:auth:`,
   MONGO_URI: process.env.MONGO_URI || process.env.MONGODB_URI || '',
   JWT_SECRET: process.env.JWT_SECRET || '',
   JWT_EXPIRES_IN: process.env.JWT_EXPIRES_IN || '15m',

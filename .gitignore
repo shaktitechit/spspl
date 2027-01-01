@@ -72,3 +72,6 @@ mobile/
 # Sales Force
 
 sales-force/
+
+# Standalone Global PostgreSQL Service
+postgres-db-service/

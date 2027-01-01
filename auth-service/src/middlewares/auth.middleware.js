@@ -4,6 +4,7 @@ const { ApiError } = require('../utils/ApiError');
 const { loadUserForJwtSub } = require('../modules/auth/mongoUserBridge');
 const { setAuditActor } = require('./auditContext.middleware');
 const { logger } = require('../utils/logger');
+const { getRevokedBeforeSeconds } = require('../config/redis');
 
 /**
  * Verifies JWT, then loads the live user from Mongo (department / roles / portals).
@@ -30,6 +31,15 @@ async function authMiddleware(req, res, next) {
   try {
     const payload = jwt.verify(rawToken, JWT_SECRET);
     const sub = payload.sub || payload._id;
+
+    const revokedBefore = await getRevokedBeforeSeconds(sub);
+    if (revokedBefore > 0 && Number(payload.iat || 0) <= revokedBefore) {
+      logger.debug(
+        { event: 'auth.token.revoked', sub: sub ? String(sub) : null },
+        'Access token rejected by Redis revocation timestamp'
+      );
+      return next();
+    }
 
     let user = sub ? await loadUserForJwtSub(sub) : null;
     if (!user && payload.email) {

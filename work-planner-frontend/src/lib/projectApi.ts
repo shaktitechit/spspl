@@ -11,7 +11,12 @@ import type {
   ActionStepStatus,
 } from '../types/project';
 
-import { refreshAccessToken, invalidateLocalSession, readSessionFromStorage } from '../utils/authStorage';
+import {
+  ensureFreshAccessToken,
+  refreshAccessTokenDetailed,
+  invalidateLocalSession,
+  readSessionFromStorage,
+} from '../utils/authStorage';
 
 const BASE_URL = `${WORK_PLANNER_SERVICE_URL.replace(/\/+$/, '')}/api/projects`;
 
@@ -32,19 +37,20 @@ async function apiFetch(
   explicitToken?: string | null,
   isJson = true
 ): Promise<Response> {
-  let activeToken = explicitToken || readSessionFromStorage()?.token || null;
+  await ensureFreshAccessToken(60);
+  let activeToken = readSessionFromStorage()?.token || explicitToken || null;
   const buildHeaders = (tok: string | null) => {
     const h = authHeaders(tok, isJson);
     return { ...h, ...(init.headers as Record<string, string> || {}) };
   };
 
-  let res = await fetch(url, { ...init, headers: buildHeaders(activeToken) });
+  let res = await fetch(url, { ...init, credentials: init.credentials ?? 'include', headers: buildHeaders(activeToken) });
   if (res.status === 401) {
-    const ok = await refreshAccessToken();
-    if (ok) {
+    const refreshRes = await refreshAccessTokenDetailed();
+    if (refreshRes === 'ok') {
       activeToken = readSessionFromStorage()?.token || null;
-      res = await fetch(url, { ...init, headers: buildHeaders(activeToken) });
-    } else {
+      res = await fetch(url, { ...init, credentials: init.credentials ?? 'include', headers: buildHeaders(activeToken) });
+    } else if (refreshRes === 'invalid') {
       invalidateLocalSession("/");
     }
   }

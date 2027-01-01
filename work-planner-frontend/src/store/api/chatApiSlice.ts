@@ -5,11 +5,13 @@ import {
   type FetchArgs,
   type FetchBaseQueryError,
 } from "@reduxjs/toolkit/query/react";
+import { createBaseQueryWithAuth } from "@session-auth/createBaseQueryWithAuth";
 import { createServiceBaseQueryWithAuthProxy } from "@session-auth/createServiceBaseQueryWithAuthProxy";
 import {
+  ensureFreshAccessToken,
   invalidateLocalSession,
   readSessionFromStorage,
-  refreshAccessToken,
+  refreshAccessTokenDetailed,
 } from "@/utils/authStorage";
 import { CHAT_SERVICE_URL } from "@/lib/env";
 import type {
@@ -32,22 +34,12 @@ const rawChatBaseQuery = createServiceBaseQueryWithAuthProxy(fetchBaseQuery, {
   },
 }) as BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError>;
 
-const chatBaseQueryWithAuth: BaseQueryFn<
-  string | FetchArgs,
-  unknown,
-  FetchBaseQueryError
-> = async (args, api, extraOptions) => {
-  let result = await rawChatBaseQuery(args, api, extraOptions);
-  if (result.error?.status === 401) {
-    const ok = await refreshAccessToken();
-    if (ok) {
-      result = await rawChatBaseQuery(args, api, extraOptions);
-    } else {
-      invalidateLocalSession("/");
-    }
-  }
-  return result;
-};
+const chatBaseQueryWithAuth = createBaseQueryWithAuth({
+  rawBaseQuery: rawChatBaseQuery,
+  ensureFreshAccessToken,
+  refreshAccessTokenDetailed,
+  invalidateSession: () => invalidateLocalSession("/"),
+}) as BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError>;
 
 export const chatApiSlice = createApi({
   reducerPath: "chatApi",

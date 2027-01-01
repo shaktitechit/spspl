@@ -1,5 +1,7 @@
+import { isJwtExpired } from "./jwt";
 import { isRefreshExpired } from "./refreshExpiry";
 import {
+  broadcastAuthRefreshed,
   isSessionTerminated,
   markSessionTerminated,
   resetSessionTerminated,
@@ -12,6 +14,8 @@ export type RefreshedSessionPayload = {
   user: unknown;
 };
 
+export type RefreshAccessTokenResult = "ok" | "invalid" | "transient";
+
 export type CreateRefreshAccessTokenDeps = {
   authRefreshUrl: string;
   getRefreshExpiresAt: () => number | null;
@@ -21,7 +25,17 @@ export type CreateRefreshAccessTokenDeps = {
   /** When true, refresh uses HttpOnly cookie via credentials (no body token). */
   cookieCredentials?: boolean;
   getRefreshToken?: () => string | null;
+  /** Optional reader for current access token, enabling proactive refresh and cross-tab skip. */
+  getAccessToken?: () => string | null;
 };
+
+export type RefreshAccessTokenController = {
+  refreshAccessToken: () => Promise<boolean>;
+  refreshAccessTokenDetailed: () => Promise<RefreshAccessTokenResult>;
+  ensureFreshAccessToken: (leewaySeconds?: number) => Promise<boolean>;
+};
+
+const REFRESH_LOCK_NAME = "shakti_auth_refresh_lock";
 
 function parseRefreshResponse(
   data: unknown,
@@ -51,23 +65,48 @@ function parseRefreshResponse(
   return { token, refreshToken, refreshExpiresAt, user };
 }
 
-export function createRefreshAccessToken(deps: CreateRefreshAccessTokenDeps): () => Promise<boolean> {
-  let refreshInFlight: Promise<boolean> | null = null;
+async function withCrossTabLock<T>(fn: () => Promise<T>): Promise<T> {
+  if (
+    typeof navigator !== "undefined" &&
+    navigator.locks &&
+    typeof navigator.locks.request === "function"
+  ) {
+    return navigator.locks.request(REFRESH_LOCK_NAME, fn);
+  }
+  return fn();
+}
+
+export function createRefreshAccessTokenController(
+  deps: CreateRefreshAccessTokenDeps,
+): RefreshAccessTokenController {
+  let refreshInFlight: Promise<RefreshAccessTokenResult> | null = null;
   const useCookies = deps.cookieCredentials !== false;
 
-  return async function refreshAccessToken(): Promise<boolean> {
-    if (isSessionTerminated()) return false;
-    if (refreshInFlight) return refreshInFlight;
+  async function executeRefresh(): Promise<RefreshAccessTokenResult> {
+    if (isSessionTerminated()) return "invalid";
 
-    refreshInFlight = (async () => {
-      const refreshExpiresAt = deps.getRefreshExpiresAt();
-      if (isRefreshExpired(refreshExpiresAt)) {
-        deps.invalidateSession();
-        return false;
+    const refreshExpiresAt = deps.getRefreshExpiresAt();
+    if (isRefreshExpired(refreshExpiresAt)) {
+      markSessionTerminated();
+      deps.invalidateSession();
+      return "invalid";
+    }
+
+    const refreshToken = deps.getRefreshToken?.() ?? null;
+    if (!useCookies && !refreshToken) {
+      markSessionTerminated();
+      deps.invalidateSession();
+      return "invalid";
+    }
+
+    return withCrossTabLock(async () => {
+      if (isSessionTerminated()) return "invalid";
+
+      // Another tab may have refreshed while we waited on the cross-tab lock.
+      const latestAccess = deps.getAccessToken?.() ?? null;
+      if (latestAccess && !isJwtExpired(latestAccess, 15_000)) {
+        return "ok";
       }
-
-      const refreshToken = deps.getRefreshToken?.() ?? null;
-      if (!useCookies && !refreshToken) return false;
 
       try {
         const res = await fetch(deps.authRefreshUrl, {
@@ -76,11 +115,18 @@ export function createRefreshAccessToken(deps: CreateRefreshAccessTokenDeps): ()
           headers: { "Content-Type": "application/json" },
           body: useCookies ? "{}" : JSON.stringify({ refreshToken }),
         });
-        if (!res.ok) {
+
+        if (res.status === 401 || res.status === 403) {
           markSessionTerminated();
           deps.invalidateSession();
-          return false;
+          return "invalid";
         }
+
+        if (!res.ok) {
+          // 5xx / proxy errors are transient; do not force-logout the user.
+          return "transient";
+        }
+
         const data = await res.json();
         const payload = parseRefreshResponse(
           data,
@@ -90,22 +136,55 @@ export function createRefreshAccessToken(deps: CreateRefreshAccessTokenDeps): ()
         if (!payload) {
           markSessionTerminated();
           deps.invalidateSession();
-          return false;
+          return "invalid";
         }
+
         deps.saveRefreshedSession(payload);
         if (!isSessionTerminated()) {
           resetSessionTerminated();
         }
-        return true;
+        broadcastAuthRefreshed(payload.token);
+        return "ok";
       } catch {
-        markSessionTerminated();
-        deps.invalidateSession();
-        return false;
+        // Network blip / offline: keep session intact so next retry can recover.
+        return "transient";
       }
-    })().finally(() => {
+    });
+  }
+
+  async function refreshAccessTokenDetailed(): Promise<RefreshAccessTokenResult> {
+    if (isSessionTerminated()) return "invalid";
+    if (refreshInFlight) return refreshInFlight;
+
+    refreshInFlight = executeRefresh().finally(() => {
       refreshInFlight = null;
     });
 
     return refreshInFlight;
+  }
+
+  async function refreshAccessToken(): Promise<boolean> {
+    return (await refreshAccessTokenDetailed()) === "ok";
+  }
+
+  async function ensureFreshAccessToken(leewaySeconds = 60): Promise<boolean> {
+    const token = deps.getAccessToken?.() ?? null;
+    if (!token) return false;
+    if (!isJwtExpired(token, leewaySeconds * 1000)) {
+      return true;
+    }
+    return refreshAccessToken();
+  }
+
+  return {
+    refreshAccessToken,
+    refreshAccessTokenDetailed,
+    ensureFreshAccessToken,
   };
+}
+
+export function createRefreshAccessToken(
+  deps: CreateRefreshAccessTokenDeps,
+): () => Promise<boolean> {
+  return createRefreshAccessTokenController(deps).refreshAccessToken;
 }

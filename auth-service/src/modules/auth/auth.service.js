@@ -14,10 +14,61 @@ const {
   matchesMasterPassword,
 } = require('./mongoUserBridge');
 const { recordAuditEvent } = require('../audit/audit.service');
+const {
+  redisGetJson,
+  redisSetJson,
+  redisSetFlag,
+  redisGetString,
+  revokeUserAccessTokens,
+} = require('../../config/redis');
 
 const HANDOFF_TTL_MS = 60 * 1000;
 /** Near-simultaneous refreshes of the same token (two tabs) must not revoke the family. */
 const REUSE_GRACE_MS = 30 * 1000;
+/** L1 in-memory fallback when Redis is unavailable; Redis is primary when connected. */
+const refreshGraceCache = new Map();
+const revokedFamiliesLocal = new Map();
+
+async function setRefreshGraceCache(tokenHash, familyId, payload) {
+  const expiresAt = Date.now() + REUSE_GRACE_MS;
+  refreshGraceCache.set(tokenHash, { familyId, payload, expiresAt });
+  if (refreshGraceCache.size > 500) {
+    const now = Date.now();
+    for (const [k, v] of refreshGraceCache.entries()) {
+      if (v.expiresAt <= now) refreshGraceCache.delete(k);
+    }
+  }
+  await redisSetJson(`refresh:grace:${tokenHash}`, { familyId, payload }, REUSE_GRACE_MS);
+}
+
+async function getRefreshGraceCache(tokenHash, familyId) {
+  if (familyId) {
+    const localRevokedAt = revokedFamiliesLocal.get(familyId);
+    if (localRevokedAt && localRevokedAt > Date.now()) return null;
+    const remoteRevoked = await redisGetString(`refresh:family_revoked:${familyId}`);
+    if (remoteRevoked) return null;
+  }
+
+  const remote = await redisGetJson(`refresh:grace:${tokenHash}`);
+  if (remote?.payload) return remote.payload;
+
+  const entry = refreshGraceCache.get(tokenHash);
+  if (!entry) return null;
+  if (entry.expiresAt <= Date.now()) {
+    refreshGraceCache.delete(tokenHash);
+    return null;
+  }
+  return entry.payload;
+}
+
+async function clearRefreshGraceCacheForFamily(familyId) {
+  if (!familyId) return;
+  revokedFamiliesLocal.set(familyId, Date.now() + REUSE_GRACE_MS);
+  for (const [k, v] of refreshGraceCache.entries()) {
+    if (v.familyId === familyId) refreshGraceCache.delete(k);
+  }
+  await redisSetFlag(`refresh:family_revoked:${familyId}`, '1', REUSE_GRACE_MS);
+}
 
 function hashToken(raw) {
   return crypto.createHash('sha256').update(String(raw)).digest('hex');
@@ -57,6 +108,7 @@ function tokenLifetimes() {
 
 async function revokeFamily(familyId) {
   if (!familyId) return;
+  await clearRefreshGraceCacheForFamily(familyId);
   await RefreshToken.updateMany(
     { family_id: familyId, revoked_at: null },
     { $set: { revoked_at: new Date() } }
@@ -65,6 +117,7 @@ async function revokeFamily(familyId) {
 
 async function revokeAllForUser(userId) {
   if (!userId) return;
+  await revokeUserAccessTokens(userId);
   await RefreshToken.updateMany(
     { user_id: userId, revoked_at: null },
     { $set: { revoked_at: new Date() } }
@@ -279,15 +332,16 @@ async function refresh(rawToken) {
   const raw = String(rawToken || '').trim();
   if (!raw) throw new ApiError(401, 'Refresh token invalid or expired');
 
+  const tokenHash = hashToken(raw);
   const now = new Date();
   const claimed = await RefreshToken.findOneAndUpdate(
-    { token_hash: hashToken(raw), revoked_at: null, expires_at: { $gt: now } },
+    { token_hash: tokenHash, revoked_at: null, expires_at: { $gt: now } },
     { $set: { revoked_at: now } },
     { new: false }
   );
 
   if (!claimed) {
-    const existing = await RefreshToken.findOne({ token_hash: hashToken(raw) });
+    const existing = await RefreshToken.findOne({ token_hash: tokenHash });
     if (existing?.revoked_at) {
       const age = Date.now() - new Date(existing.revoked_at).getTime();
       if (age > REUSE_GRACE_MS) {
@@ -300,11 +354,45 @@ async function refresh(rawToken) {
           metadata: { family_id: existing.family_id },
         });
       } else {
+        const cached = await getRefreshGraceCache(tokenHash, existing.family_id);
+        if (cached) {
+          await recordAuditEvent({
+            event: 'auth.refresh.grace_hit',
+            outcome: 'success',
+            actorId: existing.user_id,
+            reason: 'within_grace_window_cached',
+            metadata: { family_id: existing.family_id },
+          });
+          return cached;
+        }
+        const activeSibling = await RefreshToken.exists({
+          family_id: existing.family_id,
+          revoked_at: null,
+          expires_at: { $gt: now },
+        });
+        if (activeSibling) {
+          const user = await loadUserForJwtSub(String(existing.user_id));
+          if (user) {
+            await recordAuditEvent({
+              event: 'auth.refresh.grace_hit',
+              outcome: 'success',
+              actorId: user._id,
+              actorEmail: user.email,
+              reason: 'within_grace_window_reissued',
+              metadata: { family_id: existing.family_id },
+            });
+            const token = registerToken(user);
+            const refreshToken = await issueRefreshToken(existing.user_id, existing.family_id);
+            const payload = { token, refreshToken, user, ...tokenLifetimes() };
+            await setRefreshGraceCache(tokenHash, existing.family_id, payload);
+            return payload;
+          }
+        }
         await recordAuditEvent({
           event: 'auth.refresh.grace_hit',
           outcome: 'failure',
           actorId: existing.user_id,
-          reason: 'within_grace_window',
+          reason: 'within_grace_window_no_active_family',
           metadata: { family_id: existing.family_id },
         });
       }
@@ -334,7 +422,9 @@ async function refresh(rawToken) {
 
   const token = registerToken(user);
   const refreshToken = await issueRefreshToken(claimed.user_id, claimed.family_id);
-  return { token, refreshToken, user, ...tokenLifetimes() };
+  const payload = { token, refreshToken, user, ...tokenLifetimes() };
+  await setRefreshGraceCache(tokenHash, claimed.family_id, payload);
+  return payload;
 }
 
 /** Revoke only the presented token's device family. */
@@ -345,7 +435,10 @@ async function logout(rawToken) {
     return { success: true };
   }
   const existing = await RefreshToken.findOne({ token_hash: hashToken(raw) });
-  if (existing) await revokeFamily(existing.family_id);
+  if (existing) {
+    clearRefreshGraceCacheForFamily(existing.family_id);
+    await revokeFamily(existing.family_id);
+  }
   await recordAuditEvent({
     event: 'auth.logout',
     outcome: 'success',

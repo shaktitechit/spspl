@@ -1,7 +1,37 @@
 const rateLimit = require('express-rate-limit');
 const { recordAuditEvent } = require('../modules/audit/audit.service');
+const { getRedisClient, isRedisReady, prefixedKey } = require('../config/redis');
 
 const WINDOW_MS = 15 * 60 * 1000;
+
+function createRedisRateLimitStore(prefixName) {
+  return {
+    async increment(key) {
+      const r = getRedisClient();
+      if (!r || !isRedisReady()) {
+        return { totalHits: 1, resetTime: new Date(Date.now() + WINDOW_MS) };
+      }
+      const redisKey = prefixedKey(`rl:${prefixName}:${key}`);
+      const count = await r.incr(redisKey);
+      if (count === 1) {
+        await r.pexpire(redisKey, WINDOW_MS);
+      }
+      const pttl = await r.pttl(redisKey);
+      const resetTime = new Date(Date.now() + (pttl > 0 ? pttl : WINDOW_MS));
+      return { totalHits: count, resetTime };
+    },
+    async decrement(key) {
+      const r = getRedisClient();
+      if (!r || !isRedisReady()) return;
+      await r.decr(prefixedKey(`rl:${prefixName}:${key}`)).catch(() => {});
+    },
+    async resetKey(key) {
+      const r = getRedisClient();
+      if (!r || !isRedisReady()) return;
+      await r.del(prefixedKey(`rl:${prefixName}:${key}`)).catch(() => {});
+    },
+  };
+}
 
 function clientIp(req) {
   return req.ip || req.socket?.remoteAddress || 'unknown';
@@ -28,6 +58,7 @@ const loginIpBlocker = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skipSuccessfulRequests: true,
+  store: createRedisRateLimitStore('login_ip'),
   handler: makeRateLimitHandler('login_ip', {
     success: false,
     message: 'Too many login attempts from this IP. Try again in 15 minutes.',
@@ -42,6 +73,7 @@ const loginEmailRateLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skipSuccessfulRequests: true,
+  store: createRedisRateLimitStore('login_ip_email'),
   handler: makeRateLimitHandler('login_ip_email', {
     success: false,
     message: 'Too many login attempts. Try again in 15 minutes.',
@@ -60,6 +92,7 @@ const handoffExchangeRateLimiter = rateLimit({
   max: 40,
   standardHeaders: true,
   legacyHeaders: false,
+  store: createRedisRateLimitStore('handoff'),
   handler: makeRateLimitHandler('handoff_exchange', {
     success: false,
     message: 'Too many handoff attempts. Try again in 15 minutes.',
@@ -72,6 +105,7 @@ const refreshRateLimiter = rateLimit({
   standardHeaders: true,
   legacyHeaders: false,
   skipSuccessfulRequests: true,
+  store: createRedisRateLimitStore('refresh'),
   handler: makeRateLimitHandler('refresh', {
     success: false,
     message: 'Too many refresh attempts. Try again in 15 minutes.',

@@ -69,6 +69,11 @@ services:
     environment:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${AUTH_SERVICE_PORT:-7003}
+      COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-opms}
+      REDIS_URL: redis://:${REDIS_PASSWORD:-changeme}@redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
     healthcheck:
       test: [ "CMD-SHELL", "node -e \"require('http').get('http://127.0.0.1:'+(process.env.PORT||7003)+'/health',(r)=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))\"" ]
       interval: 30s
