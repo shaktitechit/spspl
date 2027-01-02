@@ -113,11 +113,28 @@ function queryRedisInfo(host, port, password) {
   });
 }
 
+async function collectHttpJson(url) {
+  if (!url) return { status: 'unconfigured' };
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 2000);
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    const data = await res.json();
+    return { status: res.ok ? 'ok' : 'degraded', ...data };
+  } catch (err) {
+    return { status: 'unavailable', error: err.message };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function collectDatabases() {
-  const [mongo, redisProd, redisDev] = await Promise.all([
+  const [mongo, redisProd, redisDev, cacheService, databaseService] = await Promise.all([
     collectMongo(),
     queryRedisInfo(config.redisProdHost, config.redisProdPort, config.redisProdPassword),
     queryRedisInfo(config.redisDevHost, config.redisDevPort, config.redisDevPassword),
+    collectHttpJson(`${config.cacheServiceUrl}/health`),
+    collectHttpJson(`${config.databaseServiceUrl}/connections`),
   ]);
-  return { mongo, redis: { prod: redisProd, dev: redisDev } };
+  return { mongo, redis: { prod: redisProd, dev: redisDev }, cacheService, databaseService };
 }

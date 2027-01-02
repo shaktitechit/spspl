@@ -87,6 +87,8 @@ export const config = {
   redisDevHost: process.env.REDIS_DEV_HOST || '127.0.0.1',
   redisDevPort: Number(process.env.REDIS_DEV_PORT || 5014),
   redisDevPassword: process.env.REDIS_DEV_PASSWORD || '',
+  cacheServiceUrl: (process.env.CACHE_SERVICE_URL || 'http://127.0.0.1:7025').replace(/\/$/, ''),
+  databaseServiceUrl: (process.env.DATABASE_SERVICE_URL || 'http://127.0.0.1:7026').replace(/\/$/, ''),
   backupDir: process.env.BACKUP_DIR || '/opt/backups/mongodb',
 
   // V2.1 Host Agent (allowlisted localhost helper)
