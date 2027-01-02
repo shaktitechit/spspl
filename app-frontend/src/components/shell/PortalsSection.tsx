@@ -293,6 +293,22 @@ export function PortalsSection() {
       return;
     }
 
+    const baseUrl = portal.getUrl();
+    if (!baseUrl) {
+      toast.error(`Portal URL is not configured for ${portal.name}`);
+      return;
+    }
+
+    // Open synchronously inside the click handler so browsers do not block or stall on about:blank
+    const popup = window.open("about:blank", "_blank");
+    if (popup) {
+      try {
+        popup.opener = null;
+      } catch {
+        /* ignore */
+      }
+    }
+
     void (async () => {
       try {
         const part = token.split(".")[1];
@@ -317,8 +333,22 @@ export function PortalsSection() {
         description: `Opening as ${user.email || user.name || "user"}`,
       });
 
-      const url = await buildSsoLaunchUrl(portal.getUrl(), token);
-      window.open(url, "_blank");
+      try {
+        const url = await buildSsoLaunchUrl(baseUrl, token);
+        if (!url) {
+          if (popup && !popup.closed) popup.close();
+          toast.error(`Failed to build SSO URL for ${portal.name}`);
+          return;
+        }
+        if (popup && !popup.closed) {
+          popup.location.replace(url);
+        } else {
+          window.open(url, "_blank");
+        }
+      } catch {
+        if (popup && !popup.closed) popup.close();
+        toast.error(`Failed to launch ${portal.name}`);
+      }
     })();
   };
 

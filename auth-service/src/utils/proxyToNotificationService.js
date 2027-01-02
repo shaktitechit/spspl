@@ -1,6 +1,47 @@
+const fs = require('fs');
+const path = require('path');
 const http = require('http');
 const https = require('https');
-const { NOTIFICATION_SERVICE_URL } = require('../config/env');
+const jwt = require('jsonwebtoken');
+const { NOTIFICATION_SERVICE_URL, NOTIFICATION_GRPC_ADDR, JWT_SECRET } = require('../config/env');
+
+let _notificationClient = null;
+function resolveProtoContracts() {
+  const dockerPath = '/proto-contracts';
+  if (fs.existsSync(dockerPath)) {
+    return require(dockerPath);
+  }
+  return require(path.resolve(__dirname, '../../../proto-contracts'));
+}
+
+function getNotificationGrpcClient(contracts) {
+  if (!_notificationClient && NOTIFICATION_GRPC_ADDR) {
+    _notificationClient = contracts.getNotificationClient(NOTIFICATION_GRPC_ADDR);
+  }
+  return _notificationClient;
+}
+
+function resolveStreamUserId(req) {
+  const existing = req.user?._id || req.user?.id || req.user?.sub;
+  if (existing) return String(existing);
+
+  let rawToken = null;
+  const authHeader = req.headers.authorization;
+  if (authHeader && authHeader.startsWith('Bearer ')) {
+    rawToken = authHeader.slice(7).trim();
+  } else if (typeof req.query?.token === 'string' && req.query.token.trim()) {
+    rawToken = req.query.token.trim();
+  }
+  if (!rawToken || !JWT_SECRET) return null;
+
+  try {
+    const payload = jwt.verify(rawToken, JWT_SECRET);
+    const uid = payload?.sub || payload?.id || payload?._id;
+    return uid ? String(uid) : null;
+  } catch {
+    return null;
+  }
+}
 
 const HOP_BY_HOP_HEADERS = new Set([
   'connection',
@@ -21,11 +62,25 @@ const UPSTREAM_TIMEOUT_MS = Number(process.env.NOTIFICATION_PROXY_TIMEOUT_MS) ||
  */
 async function proxyToNotificationService(req, res, next) {
   try {
-    const base = (NOTIFICATION_SERVICE_URL || 'http://notification-service:7012').replace(/\/$/, '');
-    const targetUrl = new URL(`${base}${req.originalUrl}`);
     const isSSE =
       (req.headers.accept || '').includes('text/event-stream') ||
       req.originalUrl.includes('/stream');
+
+    if (isSSE && NOTIFICATION_GRPC_ADDR) {
+      const contracts = resolveProtoContracts();
+      const notificationClient = getNotificationGrpcClient(contracts);
+      if (notificationClient) {
+        const userId = resolveStreamUserId(req);
+        if (!userId) {
+          return res.status(401).json({ success: false, message: 'Authentication required' });
+        }
+        contracts.bridgeNotificationSse(req, res, { notificationClient, userId });
+        return;
+      }
+    }
+
+    const base = (NOTIFICATION_SERVICE_URL || 'http://notification-service:7012').replace(/\/$/, '');
+    const targetUrl = new URL(`${base}${req.originalUrl}`);
 
     const forwardHeaders = {};
     for (const [key, value] of Object.entries(req.headers)) {

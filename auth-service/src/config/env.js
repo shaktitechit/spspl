@@ -16,6 +16,7 @@ module.exports = {
   JWT_REFRESH_EXPIRES_IN: process.env.JWT_REFRESH_EXPIRES_IN || '8h',
   MASTER_PASSWORD: process.env.MASTER_PASSWORD || '',
   NOTIFICATION_SERVICE_URL: process.env.NOTIFICATION_SERVICE_URL || 'http://notification-service:7012',
+  NOTIFICATION_GRPC_ADDR: process.env.NOTIFICATION_GRPC_ADDR || '',
   MESSAGE_SERVICE_URL: process.env.MESSAGE_SERVICE_URL || 'http://message-service:7011',
   /** Public login URL included in welcome emails (app-frontend). */
   APP_LOGIN_URL:

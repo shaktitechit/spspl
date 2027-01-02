@@ -1,6 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 const notificationService = require('../modules/notifications/notification.service');
+const sse = require('../config/sse');
 const { logger } = require('../config/logger');
 
 const GRPC_PORT = Number(process.env.GRPC_PORT) || 50055;
@@ -52,6 +53,55 @@ async function notifyOrderTransitionHandler(req) {
   return { ok: true, id: String(order?._id || ''), error: '' };
 }
 
+async function streamNotificationsHandler(call) {
+  const userId = String(call.request?.user_id || '').trim();
+  if (!userId) {
+    try {
+      call.end();
+    } catch {
+      // ignore
+    }
+    return;
+  }
+
+  sse.addGrpcClient(userId, call);
+  try {
+    call.write({
+      event: 'connected',
+      data_json: JSON.stringify({ userId }),
+    });
+  } catch {
+    sse.removeGrpcClient(userId, call);
+    return;
+  }
+
+  const heartbeat = setInterval(() => {
+    try {
+      call.write({ event: 'heartbeat', data_json: '' });
+    } catch {
+      // ignore; cleanup runs on close/cancelled/error
+    }
+  }, 25000);
+  if (typeof heartbeat.unref === 'function') heartbeat.unref();
+
+  let cleaned = false;
+  const cleanup = () => {
+    if (cleaned) return;
+    cleaned = true;
+    clearInterval(heartbeat);
+    sse.removeGrpcClient(userId, call);
+    try {
+      call.end();
+    } catch {
+      // ignore
+    }
+  };
+
+  call.on('cancelled', cleanup);
+  call.on('close', cleanup);
+  call.on('error', cleanup);
+}
+
 async function startNotificationGrpc() {
   const { startNotificationGrpcServer } = resolveProtoContracts();
   const { server, port } = await startNotificationGrpcServer({
@@ -59,6 +109,7 @@ async function startNotificationGrpc() {
     handlers: {
       createForUser: createForUserHandler,
       notifyOrderTransition: notifyOrderTransitionHandler,
+      streamNotifications: streamNotificationsHandler,
     },
   });
   logger.info(`notification-service gRPC running on port ${port}`);

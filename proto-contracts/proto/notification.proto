@@ -5,6 +5,16 @@ package opms.notification.v1;
 service NotificationService {
   rpc CreateForUser (CreateNotificationRequest) returns (NotificationAck);
   rpc NotifyOrderTransition (OrderTransitionRequest) returns (NotificationAck);
+  rpc StreamNotifications (StreamNotificationsRequest) returns (stream NotificationStreamEvent);
+}
+
+message StreamNotificationsRequest {
+  string user_id = 1;
+}
+
+message NotificationStreamEvent {
+  string event = 1;
+  string data_json = 2;
 }
 
 message CreateNotificationRequest {

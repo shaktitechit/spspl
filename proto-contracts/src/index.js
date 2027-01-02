@@ -65,7 +65,15 @@ function wrapHandlers(handlers) {
 /**
  * Starts an insecure internal gRPC server for any service contract.
  */
-function startGrpcServer({ protoFile, packagePath, serviceName, port, host = '0.0.0.0', handlers }) {
+function startGrpcServer({
+  protoFile,
+  packagePath,
+  serviceName,
+  port,
+  host = '0.0.0.0',
+  handlers,
+  streamHandlers = {},
+}) {
   const pkg = loadProtoPackage(protoFile, packagePath);
   const serviceDef = pkg?.[serviceName]?.service;
   if (!serviceDef) {
@@ -73,7 +81,10 @@ function startGrpcServer({ protoFile, packagePath, serviceName, port, host = '0.
   }
 
   const server = new grpc.Server(CHANNEL_OPTIONS);
-  server.addService(serviceDef, wrapHandlers(handlers));
+  server.addService(serviceDef, {
+    ...wrapHandlers(handlers),
+    ...streamHandlers,
+  });
 
   return new Promise((resolve, reject) => {
     server.bindAsync(
@@ -216,6 +227,9 @@ function startNotificationGrpcServer({ port = 50055, host = '0.0.0.0', handlers 
       CreateForUser: handlers.createForUser,
       NotifyOrderTransition: handlers.notifyOrderTransition,
     },
+    streamHandlers: handlers.streamNotifications
+      ? { StreamNotifications: handlers.streamNotifications }
+      : {},
   });
 }
 
@@ -231,7 +245,57 @@ function createNotificationGrpcClient(address, { deadlineMs = 3000 } = {}) {
     ...base,
     createForUser: (payload) => base.callUnary('CreateForUser', payload),
     notifyOrderTransition: (payload) => base.callUnary('NotifyOrderTransition', payload),
+    streamNotifications: (user_id) =>
+      base.client.StreamNotifications({ user_id: String(user_id || '') }),
   };
+}
+
+/**
+ * Bridges a gRPC server-streaming NotificationService.StreamNotifications call
+ * to an Express HTTP SSE response with proper headers, heartbeat, and cancel-on-close.
+ */
+function bridgeNotificationSse(req, res, { notificationClient, userId }) {
+  res.writeHead(200, {
+    'content-type': 'text/event-stream',
+    'cache-control': 'no-cache, no-transform',
+    'x-accel-buffering': 'no',
+    connection: 'keep-alive',
+  });
+  if (typeof res.flushHeaders === 'function') res.flushHeaders();
+
+  const stream = notificationClient.streamNotifications(userId);
+  let closed = false;
+
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    try {
+      stream.cancel();
+    } catch {
+      // ignore
+    }
+    if (!res.writableEnded) {
+      try {
+        res.end();
+      } catch {
+        // ignore
+      }
+    }
+  };
+
+  stream.on('data', (msg) => {
+    if (closed || res.writableEnded) return;
+    const ev = msg?.event || 'notification';
+    if (ev === 'heartbeat') {
+      res.write(': heartbeat\n\n');
+    } else {
+      res.write(`event: ${ev}\ndata: ${msg?.data_json || '{}'}\n\n`);
+    }
+  });
+
+  stream.on('error', () => cleanup());
+  stream.on('end', () => cleanup());
+  req.on('close', () => cleanup());
 }
 
 function startMessageGrpcServer({ port = 50054, host = '0.0.0.0', handlers }) {
@@ -764,6 +828,7 @@ module.exports = {
   getSocketClient: (address) => getOrCreateClient('socket', address, (a) => createSocketGrpcClient(a)),
   getHrmsClient: (address) => getOrCreateClient('hrms', address, (a) => createHrmsGrpcClient(a)),
   getDbClient: (address) => getOrCreateClient('db', address, (a) => createDbGrpcClient(a)),
+  bridgeNotificationSse,
   hashCacheQuery,
   createNamespaceCache,
 };

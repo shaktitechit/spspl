@@ -87,8 +87,8 @@ function checkHrmsAdminClaim(
 
 function authServiceBase(): string {
   return (
-    process.env.NEXT_PUBLIC_AUTH_SERVICE_URL ||
     process.env.AUTH_SERVICE_URL ||
+    process.env.NEXT_PUBLIC_AUTH_SERVICE_URL ||
     "http://localhost:7003"
   ).replace(/\/+$/, "");
 }
