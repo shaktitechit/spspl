@@ -282,9 +282,14 @@ async function getCompanyAggregatedData() {
   };
 }
 
+const { getAuthCache, withInvalidation } = require('../../utils/authCache');
+
 module.exports = {
-  getCompanyInfo,
-  getPublicCompanyInfo,
-  updateCompanyInfo,
-  getCompanyAggregatedData,
+  getCompanyInfo: (...args) =>
+    getAuthCache().getOrSet('company:info:full', () => getCompanyInfo(...args), 300),
+  getPublicCompanyInfo: (...args) =>
+    getAuthCache().getOrSet('company:info:public', () => getPublicCompanyInfo(...args), 300),
+  updateCompanyInfo: withInvalidation(updateCompanyInfo, { prefixes: ['company:'] }),
+  getCompanyAggregatedData: (...args) =>
+    getAuthCache().getOrSet('company:aggregated', () => getCompanyAggregatedData(...args), 60),
 };

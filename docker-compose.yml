@@ -136,6 +136,7 @@ services:
       NODE_ENV: ${NODE_ENV:-production}
       PORT: ${AUTH_SERVICE_PORT:-7003}
       GRPC_PORT: ${AUTH_GRPC_PORT:-50051}
+      CACHE_GRPC_ADDR: ${COMPOSE_PROJECT_NAME:-opms}-cache-service:${CACHE_GRPC_PORT:-50059}
       COMPOSE_PROJECT_NAME: ${COMPOSE_PROJECT_NAME:-opms}
       REDIS_URL: redis://:${REDIS_PASSWORD:-changeme}@redis:6379
     depends_on:

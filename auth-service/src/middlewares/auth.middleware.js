@@ -5,6 +5,7 @@ const { loadUserForJwtSub } = require('../modules/auth/mongoUserBridge');
 const { setAuditActor } = require('./auditContext.middleware');
 const { logger } = require('../utils/logger');
 const { getRevokedBeforeSeconds } = require('../config/redis');
+const { getAuthCache } = require('../utils/authCache');
 
 /**
  * Verifies JWT, then loads the live user from Mongo (department / roles / portals).
@@ -41,7 +42,15 @@ async function authMiddleware(req, res, next) {
       return next();
     }
 
-    let user = sub ? await loadUserForJwtSub(sub) : null;
+    let user = null;
+    if (sub) {
+      const authCache = getAuthCache();
+      user = await authCache.get(`user:${sub}`);
+      if (!user) {
+        user = await loadUserForJwtSub(sub);
+        if (user) void authCache.set(`user:${sub}`, user, 60);
+      }
+    }
     if (!user && payload.email) {
       const User = require('../models/User');
       const doc = await User.findOne({ email: payload.email, is_active: { $ne: false } });

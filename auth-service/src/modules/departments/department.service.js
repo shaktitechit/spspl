@@ -89,12 +89,21 @@ async function seedDefaultDepartments() {
   return results;
 }
 
+const { getAuthCache, withInvalidation } = require('../../utils/authCache');
+
+const invDept = (fn) => withInvalidation(fn, { prefixes: ['depts:'] });
+
 module.exports = {
-  listDepartments,
-  getDepartmentById,
-  getDepartmentByCode,
-  createDepartment,
-  updateDepartment,
-  deleteDepartment,
-  seedDefaultDepartments,
+  listDepartments: (...args) => {
+    const cache = getAuthCache();
+    return cache.getOrSet(`depts:list:${cache.hashQuery(args[0])}`, () => listDepartments(...args), 300);
+  },
+  getDepartmentById: (...args) =>
+    getAuthCache().getOrSet(`depts:item:${String(args[0] || '')}`, () => getDepartmentById(...args), 300),
+  getDepartmentByCode: (...args) =>
+    getAuthCache().getOrSet(`depts:code:${String(args[0] || '')}`, () => getDepartmentByCode(...args), 300),
+  createDepartment: invDept(createDepartment),
+  updateDepartment: invDept(updateDepartment),
+  deleteDepartment: invDept(deleteDepartment),
+  seedDefaultDepartments: invDept(seedDefaultDepartments),
 };

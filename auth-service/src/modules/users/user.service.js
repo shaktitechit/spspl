@@ -478,15 +478,32 @@ async function seedDefaultRoles() {
   return results;
 }
 
+const { getAuthCache, withInvalidation } = require('../../utils/authCache');
+
+const invUser = (fn) =>
+  withInvalidation(fn, ([id]) => ({
+    keys: id && typeof id === 'string' ? [`user:${id}`, `users:item:${id}`] : [],
+    prefixes: ['users:list:', 'user:'],
+  }));
+
+const invRole = (fn) => withInvalidation(fn, { prefixes: ['roles:', 'user:', 'users:'] });
+
 module.exports = {
-  list,
-  get,
-  create,
-  update,
-  remove,
-  listRoles,
-  createRole,
-  updateRole,
-  deleteRole,
-  seedDefaultRoles,
+  list: (...args) => {
+    const cache = getAuthCache();
+    return cache.getOrSet(`users:list:${cache.hashQuery(args[0])}`, () => list(...args), 60);
+  },
+  get: (...args) =>
+    getAuthCache().getOrSet(`users:item:${String(args[0] || '')}`, () => get(...args), 180),
+  create: invUser(create),
+  update: invUser(update),
+  remove: invUser(remove),
+  listRoles: (...args) => {
+    const cache = getAuthCache();
+    return cache.getOrSet(`roles:list:${cache.hashQuery(args[0])}`, () => listRoles(...args), 300);
+  },
+  createRole: invRole(createRole),
+  updateRole: invRole(updateRole),
+  deleteRole: invRole(deleteRole),
+  seedDefaultRoles: invRole(seedDefaultRoles),
 };

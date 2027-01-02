@@ -131,12 +131,21 @@ async function seedDefaultPortals() {
   return results;
 }
 
+const { getAuthCache, withInvalidation } = require('../../utils/authCache');
+
+const invPortal = (fn) => withInvalidation(fn, { prefixes: ['portals:', 'user:'] });
+
 module.exports = {
-  listPortals,
-  getPortalById,
-  getPortalByCode,
-  createPortal,
-  updatePortal,
-  deletePortal,
-  seedDefaultPortals,
+  listPortals: (...args) => {
+    const cache = getAuthCache();
+    return cache.getOrSet(`portals:list:${cache.hashQuery(args[0])}`, () => listPortals(...args), 300);
+  },
+  getPortalById: (...args) =>
+    getAuthCache().getOrSet(`portals:item:${String(args[0] || '')}`, () => getPortalById(...args), 300),
+  getPortalByCode: (...args) =>
+    getAuthCache().getOrSet(`portals:code:${String(args[0] || '')}`, () => getPortalByCode(...args), 300),
+  createPortal: invPortal(createPortal),
+  updatePortal: invPortal(updatePortal),
+  deletePortal: invPortal(deletePortal),
+  seedDefaultPortals: invPortal(seedDefaultPortals),
 };

@@ -307,12 +307,21 @@ async function deleteBranch(id) {
   return { success: true, message: 'Branch deleted successfully' };
 }
 
+const { getAuthCache, withInvalidation } = require('../../utils/authCache');
+
+const invBranch = (fn) => withInvalidation(fn, { prefixes: ['branches:'] });
+
 module.exports = {
-  listBranches,
-  getBranchById,
-  getHeadOfficeBranch,
-  createBranch,
-  updateBranch,
-  setHeadOffice,
-  deleteBranch,
+  listBranches: (...args) => {
+    const cache = getAuthCache();
+    return cache.getOrSet(`branches:list:${cache.hashQuery(args[0])}`, () => listBranches(...args), 300);
+  },
+  getBranchById: (...args) =>
+    getAuthCache().getOrSet(`branches:item:${String(args[0] || '')}`, () => getBranchById(...args), 300),
+  getHeadOfficeBranch: (...args) =>
+    getAuthCache().getOrSet('branches:headoffice', () => getHeadOfficeBranch(...args), 300),
+  createBranch: invBranch(createBranch),
+  updateBranch: invBranch(updateBranch),
+  setHeadOffice: invBranch(setHeadOffice),
+  deleteBranch: invBranch(deleteBranch),
 };

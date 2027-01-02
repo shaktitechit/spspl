@@ -1,12 +1,13 @@
 const fs = require('fs');
 const path = require('path');
 const jwt = require('jsonwebtoken');
-const { GRPC_PORT, JWT_SECRET } = require('../config/env');
+const { GRPC_PORT, JWT_SECRET, CACHE_GRPC_ADDR } = require('../config/env');
 const {
   getRevokedBeforeSeconds,
   redisGetJson,
   redisSetJson,
 } = require('../config/redis');
+const { getAuthCache } = require('../utils/authCache');
 const { loadUserForJwtSub, toReqUser } = require('../modules/auth/mongoUserBridge');
 const { logger } = require('../utils/logger');
 
@@ -75,12 +76,18 @@ async function verifyTokenHandler({ token }) {
 
   let user = null;
   if (sub) {
-    const cacheKey = `grpc_user:${sub}`;
-    user = await redisGetJson(cacheKey);
+    const cacheKey = `user:${sub}`;
+    user = CACHE_GRPC_ADDR
+      ? await getAuthCache().get(cacheKey)
+      : await redisGetJson(`grpc_user:${sub}`);
     if (!user) {
       user = await loadUserForJwtSub(sub);
       if (user) {
-        await redisSetJson(cacheKey, user, USER_CACHE_TTL_MS);
+        if (CACHE_GRPC_ADDR) {
+          void getAuthCache().set(cacheKey, user, 60);
+        } else {
+          await redisSetJson(`grpc_user:${sub}`, user, USER_CACHE_TTL_MS);
+        }
       }
     }
   }
