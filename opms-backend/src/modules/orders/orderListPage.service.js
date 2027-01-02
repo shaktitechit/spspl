@@ -1361,9 +1361,27 @@ async function workflowTabStats(query, user, buildBaseQuery) {
   return stats;
 }
 
+const { getOpmsCache } = require('../../utils/opmsCache');
+
 module.exports = {
-  listOrdersPage,
-  workflowTabStats,
+  listOrdersPage: (...args) => {
+    const cache = getOpmsCache();
+    const uid = String(args[1]?._id || args[1]?.id || 'anon');
+    return cache.getOrSet(
+      `orderlist:page:${uid}:${cache.hashQuery(args[0])}`,
+      () => listOrdersPage(...args),
+      45
+    );
+  },
+  workflowTabStats: (...args) => {
+    const cache = getOpmsCache();
+    const uid = String(args[1]?._id || args[1]?.id || 'anon');
+    return cache.getOrSet(
+      `orderlist:tabstats:${uid}:${cache.hashQuery(args[0])}`,
+      () => workflowTabStats(...args),
+      45
+    );
+  },
   indexVisibleOrders,
   classifyOrder,
   deriveOrderWorkflowStatus,

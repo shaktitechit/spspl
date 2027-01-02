@@ -153,4 +153,20 @@ async function restore(id, user) {
   return plain;
 }
 
-module.exports = { list, get, create, update, listDeleted, softDelete, restore };
+const { getOpmsCache, withInvalidation } = require('../../utils/opmsCache');
+
+const invVeh = (fn) => withInvalidation(fn, { prefixes: ['fleet:vehicle:'] });
+
+module.exports = {
+  list: (...args) => {
+    const cache = getOpmsCache();
+    return cache.getOrSet(`fleet:vehicle:list:${cache.hashQuery(args[0])}`, () => list(...args), 180);
+  },
+  get: (...args) =>
+    getOpmsCache().getOrSet(`fleet:vehicle:item:${String(args[0] || '')}`, () => get(...args), 180),
+  create: invVeh(create),
+  update: invVeh(update),
+  listDeleted,
+  softDelete: invVeh(softDelete),
+  restore: invVeh(restore),
+};

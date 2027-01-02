@@ -1,0 +1,58 @@
+syntax = "proto3";
+
+package opms.geolocation.v1;
+
+service GeolocationService {
+  rpc Geocode (GeocodeRequest) returns (GeocodeResponse);
+  rpc ReverseGeocode (ReverseGeocodeRequest) returns (GeocodeResponse);
+  rpc DistanceMatrix (DistanceRequest) returns (DistanceResponse);
+  rpc ValidateGeofence (GeofenceRequest) returns (GeofenceResponse);
+}
+
+message GeocodeRequest {
+  string address = 1;
+}
+
+message ReverseGeocodeRequest {
+  double lat = 1;
+  double lng = 2;
+}
+
+message GeocodeResponse {
+  bool ok = 1;
+  double lat = 2;
+  double lng = 3;
+  string formatted_address = 4;
+  string json_payload = 5;
+  string error = 6;
+}
+
+message DistanceRequest {
+  double origin_lat = 1;
+  double origin_lng = 2;
+  double dest_lat = 3;
+  double dest_lng = 4;
+}
+
+message DistanceResponse {
+  bool ok = 1;
+  double distance_meters = 2;
+  string distance_text = 3;
+  int32 duration_seconds = 4;
+  string duration_text = 5;
+  bool fallback = 6;
+  string error = 7;
+}
+
+message GeofenceRequest {
+  double user_lat = 1;
+  double user_lng = 2;
+  double target_lat = 3;
+  double target_lng = 4;
+  double radius_meters = 5;
+}
+
+message GeofenceResponse {
+  bool inside = 1;
+  double distance_meters = 2;
+}

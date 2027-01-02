@@ -2,7 +2,7 @@ const axios = require('axios');
 const { HRMS_SERVICE_URL } = require('../config/env');
 
 async function proxyToHrmsService(req, res, next) {
-  const baseUrl = (HRMS_SERVICE_URL || 'http://hrms-backend:7011').replace(/\/$/, '');
+  const baseUrl = (HRMS_SERVICE_URL || 'http://hrms-backend:7021').replace(/\/$/, '');
   const subPath = req.url === '/' ? '' : req.url;
   const targetUrl = `${baseUrl}/api/employee-attendance${subPath}`;
 

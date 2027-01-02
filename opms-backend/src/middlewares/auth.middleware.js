@@ -4,8 +4,9 @@
  */
 const axios = require('axios');
 const jwt = require('jsonwebtoken');
-const { JWT_SECRET, AUTH_SERVICE_URL } = require('../config/env');
+const { JWT_SECRET, AUTH_SERVICE_URL, AUTH_GRPC_ADDR } = require('../config/env');
 const { ApiError } = require('../utils/ApiError');
+const { verifyTokenViaGrpc } = require('../grpc/authGrpcClient');
 
 /**
  * Verifies the JWT signature, then loads the live user from auth-service (/me).
@@ -26,6 +27,23 @@ async function authMiddleware(req, res, next) {
 
   try {
     const payload = jwt.verify(rawToken, JWT_SECRET);
+
+    if (AUTH_GRPC_ADDR) {
+      try {
+        const grpcResult = await verifyTokenViaGrpc(rawToken);
+        if (grpcResult) {
+          if (grpcResult.valid && grpcResult.user) {
+            req.user = grpcResult.user;
+            if (!Array.isArray(req.user.portals)) req.user.portals = [];
+            return next();
+          }
+          // Authoritative rejection from auth-service (e.g. token_revoked, user_not_found)
+          return next();
+        }
+      } catch (_grpcErr) {
+        // gRPC transport error — fall through to HTTP /api/auth/me
+      }
+    }
 
     try {
       const resp = await axios.get(`${AUTH_SERVICE_URL.replace(/\/$/, '')}/api/auth/me`, {

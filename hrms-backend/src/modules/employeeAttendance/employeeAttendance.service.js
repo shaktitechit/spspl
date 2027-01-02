@@ -966,19 +966,34 @@ async function recordLiveLocationPing(user, payload) {
   return { tracked: true, log };
 }
 
+const { getHrmsCache, withInvalidation } = require('../../utils/hrmsCache');
+
+const invEmpAtt = (fn) => withInvalidation(fn, { prefixes: ['empatt:', 'att:', 'leave:'] });
+
 module.exports = {
   getEligibility,
-  getTodayStatus,
+  getTodayStatus: (...args) => {
+    const uid = String(args[0]?._id || args[0]?.id || args[0] || 'anon');
+    return getHrmsCache().getOrSet(`empatt:today:${uid}`, () => getTodayStatus(...args), 30);
+  },
   getMyRoster,
-  punchIn,
-  punchOut,
-  startBreak,
-  endBreak,
-  getHistory,
+  punchIn: invEmpAtt(punchIn),
+  punchOut: invEmpAtt(punchOut),
+  startBreak: invEmpAtt(startBreak),
+  endBreak: invEmpAtt(endBreak),
+  getHistory: (...args) => {
+    const cache = getHrmsCache();
+    const uid = String(args[0]?._id || args[0]?.id || args[0] || 'anon');
+    return cache.getOrSet(
+      `empatt:hist:${uid}:${cache.hashQuery(args[1])}`,
+      () => getHistory(...args),
+      45
+    );
+  },
   getLeaves,
-  applyLeave,
-  cancelMyLeave,
+  applyLeave: invEmpAtt(applyLeave),
+  cancelMyLeave: invEmpAtt(cancelMyLeave),
   listRegularisations,
-  createRegularisation,
+  createRegularisation: invEmpAtt(createRegularisation),
   recordLiveLocationPing,
 };

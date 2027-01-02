@@ -1095,29 +1095,54 @@ async function removeProjectTeam(projectId, teamName, currentUser) {
   return await getProjectById(projectId, currentUser);
 }
 
+const { getWpCache, withInvalidation } = require('../../utils/wpCache');
+
+const invProj = (fn) =>
+  withInvalidation(fn, ([id]) => ({
+    keys: id && typeof id === 'string' ? [`project:item:${id}`] : [],
+    prefixes: ['project:item:', 'project:list:'],
+  }));
+
 module.exports = {
-  createProject,
-  listProjects,
-  getProjectById,
-  updateProject,
-  closeProject,
-  reopenProject,
-  deleteProject,
+  createProject: withInvalidation(createProject, { prefixes: ['project:list:'] }),
+  listProjects: (...args) => {
+    const [query, actor] = args;
+    const cache = getWpCache();
+    const uid = String(actor?._id || actor?.id || 'anon');
+    return cache.getOrSet(
+      `project:list:${uid}:${cache.hashQuery(query)}`,
+      () => listProjects(...args),
+      60
+    );
+  },
+  getProjectById: (...args) => {
+    const [id, actor] = args;
+    const uid = String(actor?._id || actor?.id || 'anon');
+    return getWpCache().getOrSet(
+      `project:item:${id}:${uid}`,
+      () => getProjectById(...args),
+      180
+    );
+  },
+  updateProject: invProj(updateProject),
+  closeProject: invProj(closeProject),
+  reopenProject: invProj(reopenProject),
+  deleteProject: invProj(deleteProject),
   listSteps,
-  createStep,
-  updateStep,
-  updateStepStatus,
-  toggleChecklistItem,
-  deleteStep,
+  createStep: invProj(createStep),
+  updateStep: invProj(updateStep),
+  updateStepStatus: invProj(updateStepStatus),
+  toggleChecklistItem: invProj(toggleChecklistItem),
+  deleteStep: invProj(deleteStep),
   recalculateProjectProgress,
-  addWorkflowAction,
-  updateWorkflowAction,
-  deleteWorkflowAction,
+  addWorkflowAction: invProj(addWorkflowAction),
+  updateWorkflowAction: invProj(updateWorkflowAction),
+  deleteWorkflowAction: invProj(deleteWorkflowAction),
   getEligibleMembers,
-  addProjectMember,
-  updateProjectMemberRole,
-  removeProjectMember,
-  assignProjectTeams,
-  removeProjectTeam,
+  addProjectMember: invProj(addProjectMember),
+  updateProjectMemberRole: invProj(updateProjectMemberRole),
+  removeProjectMember: invProj(removeProjectMember),
+  assignProjectTeams: invProj(assignProjectTeams),
+  removeProjectTeam: invProj(removeProjectTeam),
 };
 

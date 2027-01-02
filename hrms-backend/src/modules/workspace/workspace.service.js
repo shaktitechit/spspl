@@ -235,12 +235,26 @@ async function removeMember(workspaceId, memberId) {
   return deleted;
 }
 
+const { getHrmsCache, withInvalidation } = require('../../utils/hrmsCache');
+
+const invWs = (fn) => withInvalidation(fn, { prefixes: ['ws:'] });
+
 module.exports = {
-  listWorkspaces,
-  createWorkspace,
-  updateWorkspace,
-  getWorkspaceSummary,
-  listMembers,
-  upsertMember,
-  removeMember,
+  listWorkspaces: (...args) => {
+    const cache = getHrmsCache();
+    const uid = String(args[0]?._id || args[0]?.id || args[0] || 'anon');
+    return cache.getOrSet(`ws:list:${uid}`, () => listWorkspaces(...args), 180);
+  },
+  createWorkspace: invWs(createWorkspace),
+  updateWorkspace: invWs(updateWorkspace),
+  getWorkspaceSummary: (...args) => {
+    const wsId = String(args[0] || 'anon');
+    return getHrmsCache().getOrSet(`ws:summary:${wsId}`, () => getWorkspaceSummary(...args), 120);
+  },
+  listMembers: (...args) => {
+    const wsId = String(args[0] || 'anon');
+    return getHrmsCache().getOrSet(`ws:members:${wsId}`, () => listMembers(...args), 120);
+  },
+  upsertMember: invWs(upsertMember),
+  removeMember: invWs(removeMember),
 };

@@ -140,4 +140,20 @@ async function restore(id, user) {
   return plain;
 }
 
-module.exports = { list, get, create, update, listDeleted, softDelete, restore };
+const { getOpmsCache, withInvalidation } = require('../../utils/opmsCache');
+
+const invAgent = (fn) => withInvalidation(fn, { prefixes: ['fleet:agent:'] });
+
+module.exports = {
+  list: (...args) => {
+    const cache = getOpmsCache();
+    return cache.getOrSet(`fleet:agent:list:${cache.hashQuery(args[0])}`, () => list(...args), 180);
+  },
+  get: (...args) =>
+    getOpmsCache().getOrSet(`fleet:agent:item:${String(args[0] || '')}`, () => get(...args), 180),
+  create: invAgent(create),
+  update: invAgent(update),
+  listDeleted,
+  softDelete: invAgent(softDelete),
+  restore: invAgent(restore),
+};

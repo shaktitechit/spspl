@@ -7,6 +7,7 @@ const axios = require('axios');
 const { getModels } = require('../../data/mongoRegistry');
 const { sendEmail } = require('../messages/helpers/email.helper');
 const { NOTIFICATION_SERVICE_URL } = require('../../config/env');
+const { getServiceClients } = require('../../grpc/serviceClients');
 const { logger } = require('../../utils/logger');
 
 const FRONTEND_BASE_URL = process.env.FRONTEND_URL || process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:7008';
@@ -70,7 +71,26 @@ async function sendInAppNotification(userId, { title, message, type = 'info', en
     logger.warn(`[HelpDeskNotification] Local notification write failed: ${err.message}`);
   }
 
-  if (NOTIFICATION_SERVICE_URL) {
+  let sentViaGrpc = false;
+  const { notification } = getServiceClients();
+  if (notification) {
+    try {
+      const ack = await notification.createForUser({
+        user_id: strUserId,
+        title: String(title || ''),
+        message: String(message || ''),
+        type: String(type || 'info'),
+        module: 'help_desk',
+        entity_type: String(entity_type || ''),
+        entity_id: entity_id ? String(entity_id) : '',
+      });
+      sentViaGrpc = Boolean(ack?.ok);
+    } catch {
+      // Fall back to HTTP
+    }
+  }
+
+  if (!sentViaGrpc && NOTIFICATION_SERVICE_URL) {
     try {
       const url = `${NOTIFICATION_SERVICE_URL.replace(/\/$/, '')}/api/notifications/internal/create`;
       await axios.post(

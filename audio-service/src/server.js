@@ -4,6 +4,7 @@ const { PORT, CORS_ORIGIN } = require('./config/env');
 const healthRoutes = require('./routes/health');
 const roomRoutes = require('./routes/rooms');
 const { logger } = require('./config/logger');
+const { startAudioGrpc } = require('./grpc/audioGrpcServer');
 
 const app = express();
 const corsOrigins =
@@ -24,6 +25,10 @@ app.use((err, _req, res, _next) => {
 const serverPort = PORT || 7019;
 const server = app.listen(serverPort, () => {
   logger.info(`audio-service (LiveKit) listening on port ${serverPort}`);
+});
+
+startAudioGrpc().catch((err) => {
+  logger.error('Failed to start audio-service gRPC:', err);
 });
 
 const gracefulShutdown = (signal) => {

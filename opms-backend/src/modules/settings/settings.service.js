@@ -202,10 +202,14 @@ async function getWorkflowFlags() {
   };
 }
 
+const { getOpmsCache, withInvalidation } = require('../../utils/opmsCache');
+
 module.exports = {
-  getPortalSettings,
-  updatePortalSettings,
-  getWorkflowFlags,
+  getPortalSettings: (...args) =>
+    getOpmsCache().getOrSet('settings:portal', () => getPortalSettings(...args), 300),
+  updatePortalSettings: withInvalidation(updatePortalSettings, { prefixes: ['settings:'] }),
+  getWorkflowFlags: (...args) =>
+    getOpmsCache().getOrSet('settings:wfflags', () => getWorkflowFlags(...args), 300),
   DEFAULT_SETTINGS,
 };
 

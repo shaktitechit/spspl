@@ -1,6 +1,7 @@
 const axios = require('axios');
 const jwt = require('jsonwebtoken');
 const { MESSAGE_SERVICE_URL, JWT_SECRET } = require('../config/env');
+const { getServiceClients } = require('../grpc/serviceClients');
 
 function getServiceToken() {
   if (!JWT_SECRET) {
@@ -34,6 +35,23 @@ async function shootCompanyTemplateEmail({
   cc = [],
   templateParams = {},
 }) {
+  const { message } = getServiceClients();
+  if (message) {
+    try {
+      const ack = await message.sendMessage({
+        channel: 'email',
+        recipient: String(recipient || ''),
+        subject: String(subject || ''),
+        body: String(messageBodyHtml || ''),
+        template_key: String(templateName || 'company_letterhead'),
+        metadata_json: JSON.stringify({ cc, templateParams }),
+      });
+      if (ack?.ok) return { success: true, id: ack.id, status: ack.status };
+    } catch {
+      // Fall back to HTTP message-service
+    }
+  }
+
   const baseUrl = (MESSAGE_SERVICE_URL || '').replace(/\/$/, '');
   if (!baseUrl) {
     return { skipped: true, reason: 'MESSAGE_SERVICE_URL is not configured' };

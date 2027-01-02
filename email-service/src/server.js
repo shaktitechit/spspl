@@ -7,6 +7,7 @@ const app = require('./app');
 const { PORT, MONGODB_URI, MONGODB_LOOKUP_FAMILY } = require('./config/env');
 const workers = require('./workers');
 const { logger } = require('./config/logger');
+const { startEmailGrpc } = require('./grpc/emailGrpcServer');
 
 async function startServer() {
   try {
@@ -25,6 +26,8 @@ async function startServer() {
     const server = app.listen(serverPort, () => {
       logger.info(`email-service running on port ${serverPort}`);
     });
+
+    await startEmailGrpc();
 
     const gracefulShutdown = async (signal) => {
       logger.info(`Received ${signal}, shutting down email-service gracefully...`);

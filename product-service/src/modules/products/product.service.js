@@ -1067,17 +1067,80 @@ async function getMetaOptions() {
   };
 }
 
+const fs = require('fs');
+const path = require('path');
+
+function getProductCache() {
+  const dockerPath = '/proto-contracts';
+  const contracts = require(
+    fs.existsSync(dockerPath) ? dockerPath : path.resolve(__dirname, '../../../../proto-contracts')
+  );
+  return contracts.createNamespaceCache('product', () => process.env.CACHE_GRPC_ADDR || '');
+}
+
+async function invalidateProductCache({ id, ids, includeMeta = true } = {}) {
+  const cache = getProductCache();
+  const keys = [];
+  if (id) keys.push(`item:${id}`);
+  if (Array.isArray(ids)) {
+    for (const i of ids) if (i) keys.push(`item:${i}`);
+  }
+  if (includeMeta) keys.push('meta:options');
+  await Promise.all([
+    keys.length ? cache.delMany(keys) : Promise.resolve(0),
+    cache.invalidatePrefix('list:'),
+  ]);
+}
+
 module.exports = {
-  list,
-  get,
-  create,
-  update,
+  list: async (query = {}) => {
+    const cache = getProductCache();
+    return cache.getOrSet(`list:${cache.hashQuery(query)}`, () => list(query), 60);
+  },
+  get: async (id) => {
+    const cache = getProductCache();
+    return cache.getOrSet(`item:${id}`, () => get(id), 300);
+  },
+  create: async (body, user) => {
+    const res = await create(body, user);
+    void invalidateProductCache({ id: res?._id || res?.id, includeMeta: true });
+    return res;
+  },
+  update: async (id, patch, user) => {
+    const res = await update(id, patch, user);
+    void invalidateProductCache({ id, includeMeta: true });
+    return res;
+  },
   listDeleted,
-  softDelete,
-  restore,
-  bulkCreate,
-  bulkDelete,
-  syncFromGoogleSheet,
-  getMetaOptions,
+  softDelete: async (id, user) => {
+    const res = await softDelete(id, user);
+    void invalidateProductCache({ id, includeMeta: true });
+    return res;
+  },
+  restore: async (id, user) => {
+    const res = await restore(id, user);
+    void invalidateProductCache({ id, includeMeta: true });
+    return res;
+  },
+  bulkCreate: async (items, user) => {
+    const res = await bulkCreate(items, user);
+    const createdIds = Array.isArray(res?.created) ? res.created.map((p) => p?._id || p?.id).filter(Boolean) : [];
+    void invalidateProductCache({ ids: createdIds, includeMeta: true });
+    return res;
+  },
+  bulkDelete: async (ids, user) => {
+    const res = await bulkDelete(ids, user);
+    void invalidateProductCache({ ids: Array.isArray(ids) ? ids : [], includeMeta: true });
+    return res;
+  },
+  syncFromGoogleSheet: async (row) => {
+    const res = await syncFromGoogleSheet(row);
+    void invalidateProductCache({ id: res?._id || res?.id, includeMeta: true });
+    return res;
+  },
+  getMetaOptions: async () => {
+    const cache = getProductCache();
+    return cache.getOrSet('meta:options', () => getMetaOptions(), 600);
+  },
 };
 

@@ -287,8 +287,17 @@ async function listWorkPlannerUsersWithFinancials(query = {}, actor) {
   };
 }
 
+const { getExpCache } = require('../utils/expCache');
+
 module.exports = {
   getWorkPlannerUsersQuery,
-  listWorkPlannerUsersWithFinancials,
+  listWorkPlannerUsersWithFinancials: (...args) => {
+    const cache = getExpCache();
+    return cache.getOrSet(
+      `dir:users:${cache.hashQuery(args[0])}`,
+      () => listWorkPlannerUsersWithFinancials(...args),
+      120
+    );
+  },
 };
 

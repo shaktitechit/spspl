@@ -1,6 +1,7 @@
 require('dotenv').config();
 const mongoose = require('mongoose');
 const app = require('./app');
+const { startGeolocationGrpc } = require('./grpc/geolocationGrpcServer');
 
 const PORT = Number(process.env.GEOLOCATION_SERVICE_PORT || process.env.PORT || 7024);
 const MONGO_URI = process.env.MONGO_URI || process.env.MONGODB_URI || 'mongodb://localhost:27017/medica-opms';
@@ -15,6 +16,7 @@ async function start() {
   app.listen(PORT, () => {
     console.log(`[geolocation-service] Listening on port ${PORT}`);
   });
+  await startGeolocationGrpc();
 }
 
 start();

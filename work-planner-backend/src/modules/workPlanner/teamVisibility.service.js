@@ -159,11 +159,21 @@ async function applySalesUserFilter(filter, user, query = {}) {
   filter.sales_user = { $in: oids };
 }
 
+const { getWpCache } = require('../../utils/wpCache');
+
 module.exports = {
   userId,
   asObjectId,
   salesUserKey,
-  getVisibleSalesUserIds,
+  getVisibleSalesUserIds: (actor) => {
+    const uid = userId(actor);
+    if (!uid) return getVisibleSalesUserIds(actor);
+    return getWpCache().getOrSet(
+      `team:visible:${uid}`,
+      () => getVisibleSalesUserIds(actor),
+      180
+    );
+  },
   canAccessSalesUser,
   applySalesUserFilter,
 };

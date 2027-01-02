@@ -5,6 +5,7 @@
 const axios = require('axios');
 const jwt = require('jsonwebtoken');
 const { MESSAGE_SERVICE_URL, JWT_SECRET } = require('../../../config/env');
+const { getServiceClients } = require('../../../grpc/serviceClients');
 const { logger } = require('../../../utils/logger');
 
 function getServiceToken() {
@@ -19,6 +20,25 @@ function getServiceToken() {
 }
 
 async function sendEmail(recipient, subject, textBody, htmlBody, attachments = [], cc = [], from = null) {
+  const { message } = getServiceClients();
+  if (message && (!Array.isArray(attachments) || attachments.length === 0) && (!Array.isArray(cc) || cc.length === 0)) {
+    try {
+      const ack = await message.sendMessage({
+        channel: 'email',
+        recipient: String(recipient || ''),
+        subject: String(subject || ''),
+        body: String(htmlBody || textBody || ''),
+        metadata_json: from ? JSON.stringify({ from }) : '',
+      });
+      if (ack?.ok) {
+        logger.info(`[Email Helper] Queued email to ${recipient} via message-service gRPC`);
+        return { success: true, id: ack.id, status: ack.status };
+      }
+    } catch (_grpcErr) {
+      // Fall back to HTTP message-service
+    }
+  }
+
   try {
     const token = getServiceToken();
     const url = `${MESSAGE_SERVICE_URL.replace(/\/$/, '')}/api/emails`;
@@ -49,6 +69,26 @@ async function sendEmail(recipient, subject, textBody, htmlBody, attachments = [
 }
 
 async function sendTemplateEmail(recipient, templateName, templateData = {}, attachments = [], cc = [], from = null) {
+  const { message } = getServiceClients();
+  if (message && (!Array.isArray(attachments) || attachments.length === 0) && (!Array.isArray(cc) || cc.length === 0)) {
+    try {
+      const ack = await message.sendMessage({
+        channel: 'email',
+        recipient: String(recipient || ''),
+        subject: String(templateData?.subject || ''),
+        body: String(templateData?.body || templateData?.messageBody || ''),
+        template_key: String(templateName || 'default'),
+        metadata_json: JSON.stringify({ from, templateParams: templateData }),
+      });
+      if (ack?.ok) {
+        logger.info(`[Email Helper] Queued template email (${templateName}) to ${recipient} via message-service gRPC`);
+        return { success: true, id: ack.id, status: ack.status };
+      }
+    } catch (_grpcErr) {
+      // Fall back to HTTP message-service
+    }
+  }
+
   try {
     const token = getServiceToken();
     const url = `${MESSAGE_SERVICE_URL.replace(/\/$/, '')}/api/emails`;

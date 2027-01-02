@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package opms.socket.v1;
+
+service SocketService {
+  rpc EmitToUser (SocketEmitUserRequest) returns (SocketAck);
+  rpc EmitToRoom (SocketEmitRoomRequest) returns (SocketAck);
+  rpc GetOnlineUsers (OnlineUsersRequest) returns (OnlineUsersResponse);
+}
+
+message SocketEmitUserRequest {
+  string user_id = 1;
+  string event = 2;
+  string payload_json = 3;
+}
+
+message SocketEmitRoomRequest {
+  string room = 1;
+  string event = 2;
+  string payload_json = 3;
+}
+
+message SocketAck {
+  bool ok = 1;
+}
+
+message OnlineUsersRequest {
+  repeated string user_ids = 1;
+}
+
+message OnlineUsersResponse {
+  repeated string online_user_ids = 1;
+}

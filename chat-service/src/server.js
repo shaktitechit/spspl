@@ -3,6 +3,7 @@ const app = require('./app');
 const { PORT, MONGODB_URI, MONGODB_LOOKUP_FAMILY } = require('./config/env');
 const { getRedisClient, closeRedis } = require('./config/redis');
 const { logger } = require('./config/logger');
+const { startChatGrpc } = require('./grpc/chatGrpcServer');
 
 async function startServer() {
   try {
@@ -22,6 +23,8 @@ async function startServer() {
     const server = app.listen(serverPort, () => {
       logger.info(`chat-service running on port ${serverPort}`);
     });
+
+    await startChatGrpc();
 
     const gracefulShutdown = (signal) => {
       logger.info(`Received ${signal}, shutting down chat-service gracefully...`);

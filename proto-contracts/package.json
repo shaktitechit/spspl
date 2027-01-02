@@ -1,0 +1,10 @@
+{
+  "name": "@opms/proto-contracts",
+  "version": "0.1.0",
+  "private": true,
+  "main": "src/index.js",
+  "dependencies": {
+    "@grpc/grpc-js": "^1.12.6",
+    "@grpc/proto-loader": "^0.7.15"
+  }
+}

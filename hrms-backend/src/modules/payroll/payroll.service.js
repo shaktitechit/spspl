@@ -161,9 +161,29 @@ async function updatePayrollStatus(workspaceId, runId, status) {
   return run;
 }
 
+const { getHrmsCache, withInvalidation } = require('../../utils/hrmsCache');
+
+const invPayroll = (fn) => withInvalidation(fn, { prefixes: ['payroll:', 'salary:'] });
+
 module.exports = {
-  listPayrollRuns,
-  generatePayrollRun,
-  getRunPayslips,
-  updatePayrollStatus,
+  listPayrollRuns: (...args) => {
+    const cache = getHrmsCache();
+    const wsId = String(args[0] || 'default');
+    return cache.getOrSet(
+      `payroll:runs:${wsId}:${cache.hashQuery(args[1])}`,
+      () => listPayrollRuns(...args),
+      60
+    );
+  },
+  generatePayrollRun: invPayroll(generatePayrollRun),
+  getRunPayslips: (...args) => {
+    const wsId = String(args[0] || 'default');
+    const runId = String(args[1] || '');
+    return getHrmsCache().getOrSet(
+      `payroll:payslips:${wsId}:${runId}`,
+      () => getRunPayslips(...args),
+      60
+    );
+  },
+  updatePayrollStatus: invPayroll(updatePayrollStatus),
 };

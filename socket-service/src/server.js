@@ -13,6 +13,7 @@ const { socketAuthMiddleware } = require('./middleware/socketAuth');
 const { handleConnection } = require('./handlers/connection');
 const healthRoutes = require('./routes/health');
 const { logger } = require('./config/logger');
+const { startSocketGrpc } = require('./grpc/socketGrpcServer');
 
 async function startServer() {
   try {
@@ -44,6 +45,8 @@ async function startServer() {
     httpServer.listen(serverPort, () => {
       logger.info(`socket-service listening on port ${serverPort}`);
     });
+
+    await startSocketGrpc(io);
 
     const gracefulShutdown = (signal) => {
       logger.info(`Received ${signal}, shutting down socket-service gracefully...`);

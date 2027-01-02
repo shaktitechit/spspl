@@ -201,10 +201,24 @@ async function filterAllowedCcEmails(ccEmails = [], emailTypeKey) {
   return allowedList;
 }
 
+const { getWpCache, withInvalidation } = require('../utils/wpCache');
+
 module.exports = {
-  getUserEmailPreferences,
-  updateUserEmailPreferences,
-  resetUserEmailPreferences,
+  getUserEmailPreferences: (userId) => {
+    const uid = String(userId || '');
+    if (!uid) return getUserEmailPreferences(userId);
+    return getWpCache().getOrSet(
+      `emailpref:${uid}`,
+      () => getUserEmailPreferences(userId),
+      300
+    );
+  },
+  updateUserEmailPreferences: withInvalidation(updateUserEmailPreferences, ([userId]) => ({
+    keys: userId ? [`emailpref:${String(userId)}`] : [],
+  })),
+  resetUserEmailPreferences: withInvalidation(resetUserEmailPreferences, ([userId]) => ({
+    keys: userId ? [`emailpref:${String(userId)}`] : [],
+  })),
   isEmailAllowedForUser,
   filterAllowedCcEmails,
   DEFAULT_PREFERENCES,

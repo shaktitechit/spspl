@@ -6,6 +6,7 @@ const User = require('./models/User');
 const departmentService = require('./modules/departments/department.service');
 const userService = require('./modules/users/user.service');
 const portalService = require('./modules/portals/portal.service');
+const { startAuthGrpc } = require('./grpc/authGrpcServer');
 
 async function syncUserIndexes() {
   try {
@@ -55,6 +56,8 @@ async function startServer() {
     app.listen(PORT, () => {
       logger.info({ event: 'startup.listening', port: PORT }, `Server running on port ${PORT}`);
     });
+
+    await startAuthGrpc();
   } catch (err) {
     logger.error({ event: 'startup.failed', err }, 'Failed to start server');
     process.exit(1);

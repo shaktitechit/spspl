@@ -65,7 +65,23 @@ async function fetchAuthDepartments(req, query = {}) {
   }
 }
 
+const { getHrmsCache } = require('../../utils/hrmsCache');
+
 module.exports = {
-  fetchAuthUsers,
-  fetchAuthDepartments,
+  fetchAuthUsers: (...args) => {
+    const cache = getHrmsCache();
+    return cache.getOrSet(
+      `dir:users:${cache.hashQuery(args[1])}`,
+      () => fetchAuthUsers(...args),
+      180
+    );
+  },
+  fetchAuthDepartments: (...args) => {
+    const cache = getHrmsCache();
+    return cache.getOrSet(
+      `dir:depts:${cache.hashQuery(args[1])}`,
+      () => fetchAuthDepartments(...args),
+      180
+    );
+  },
 };

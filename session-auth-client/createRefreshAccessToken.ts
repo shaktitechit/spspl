@@ -36,6 +36,15 @@ export type RefreshAccessTokenController = {
 };
 
 const REFRESH_LOCK_NAME = "shakti_auth_refresh_lock";
+const GLOBAL_INFLIGHT_KEY = "__opms_auth_refresh_inflight__";
+
+function getGlobalInFlightMap(): Map<string, Promise<RefreshAccessTokenResult>> {
+  const g = globalThis as Record<string, unknown>;
+  if (!(g[GLOBAL_INFLIGHT_KEY] instanceof Map)) {
+    g[GLOBAL_INFLIGHT_KEY] = new Map<string, Promise<RefreshAccessTokenResult>>();
+  }
+  return g[GLOBAL_INFLIGHT_KEY] as Map<string, Promise<RefreshAccessTokenResult>>;
+}
 
 function parseRefreshResponse(
   data: unknown,
@@ -156,11 +165,23 @@ export function createRefreshAccessTokenController(
     if (isSessionTerminated()) return "invalid";
     if (refreshInFlight) return refreshInFlight;
 
-    refreshInFlight = executeRefresh().finally(() => {
-      refreshInFlight = null;
-    });
+    const globalMap = getGlobalInFlightMap();
+    const existingGlobal = globalMap.get(deps.authRefreshUrl);
+    if (existingGlobal) {
+      refreshInFlight = existingGlobal;
+      return existingGlobal;
+    }
 
-    return refreshInFlight;
+    const promise = executeRefresh().finally(() => {
+      refreshInFlight = null;
+      if (globalMap.get(deps.authRefreshUrl) === promise) {
+        globalMap.delete(deps.authRefreshUrl);
+      }
+    });
+    refreshInFlight = promise;
+    globalMap.set(deps.authRefreshUrl, promise);
+
+    return promise;
   }
 
   async function refreshAccessToken(): Promise<boolean> {

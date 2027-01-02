@@ -6354,71 +6354,151 @@ async function updateSeniorRemarkStatus(body, user) {
   return { success: true, remark };
 }
 
+const { getWpCache, withInvalidation } = require('../../utils/wpCache');
+
+const invPlanAll = (fn) =>
+  withInvalidation(fn, ([planId]) => ({
+    keys: planId && typeof planId === 'string' ? [`plan:item:${planId}`] : [],
+    prefixes: ['plan:list:', 'plan:stats:', 'analytics:', 'reporting:'],
+  }));
+
+const invPlanPrefix = (fn) =>
+  withInvalidation(fn, {
+    prefixes: ['plan:item:', 'plan:list:', 'plan:stats:', 'analytics:', 'reporting:'],
+  });
+
+const invExpenseCross = (fn) =>
+  withInvalidation(
+    fn,
+    {
+      prefixes: ['plan:item:', 'plan:list:', 'plan:stats:', 'analytics:', 'reporting:'],
+      cross: [{ namespace: 'exp', prefixes: ['claim:', 'passbook:', 'dir:users:'] }],
+    },
+    { event: 'expense:sync' }
+  );
+
 module.exports = {
-  list,
-  get,
-  create,
-  update,
-  remove,
-  submit,
-  approve,
-  reject,
-  completePlan,
+  list: (...args) => {
+    const [query, actor] = args;
+    const cache = getWpCache();
+    const uid = userId(actor) || 'anon';
+    return cache.getOrSet(
+      `plan:list:${uid}:${cache.hashQuery(query)}`,
+      () => list(...args),
+      45
+    );
+  },
+  get: (...args) => {
+    const [id, actor] = args;
+    const cache = getWpCache();
+    const uid = userId(actor) || 'anon';
+    return cache.getOrSet(`plan:item:${id}:${uid}`, () => get(...args), 120);
+  },
+  create: invPlanPrefix(create),
+  update: invPlanPrefix(update),
+  remove: invPlanPrefix(remove),
+  submit: invPlanPrefix(submit),
+  approve: invPlanPrefix(approve),
+  reject: invPlanPrefix(reject),
+  completePlan: invPlanPrefix(completePlan),
   loadVisits,
-  addVisit,
-  updateVisit,
-  removeVisit,
-  addStandaloneVisit,
-  updateStandaloneVisit,
-  removeStandaloneVisit,
-  checkIn,
-  checkOut,
-  completeVisit,
+  addVisit: invPlanAll(addVisit),
+  updateVisit: invPlanPrefix(updateVisit),
+  removeVisit: invPlanPrefix(removeVisit),
+  addStandaloneVisit: invPlanPrefix(addStandaloneVisit),
+  updateStandaloneVisit: invPlanPrefix(updateStandaloneVisit),
+  removeStandaloneVisit: invPlanPrefix(removeStandaloneVisit),
+  checkIn: invPlanPrefix(checkIn),
+  checkOut: invPlanPrefix(checkOut),
+  completeVisit: invPlanPrefix(completeVisit),
   listAllExpenses,
   listExpenses,
-  addExpense,
-  updateExpense,
-  removeExpense,
-  submitExpense,
-  createDirectExpense,
-  updateDirectExpense,
-  removeDirectExpense,
-  submitDirectExpense,
-  approveExpense,
-  rejectExpense,
-  submitAllExpenses,
-  approveAllExpenses,
-  rejectAllExpenses,
-  stats,
+  addExpense: invExpenseCross(addExpense),
+  updateExpense: invExpenseCross(updateExpense),
+  removeExpense: invExpenseCross(removeExpense),
+  submitExpense: invExpenseCross(submitExpense),
+  createDirectExpense: invExpenseCross(createDirectExpense),
+  updateDirectExpense: invExpenseCross(updateDirectExpense),
+  removeDirectExpense: invExpenseCross(removeDirectExpense),
+  submitDirectExpense: invExpenseCross(submitDirectExpense),
+  approveExpense: invExpenseCross(approveExpense),
+  rejectExpense: invExpenseCross(rejectExpense),
+  submitAllExpenses: invExpenseCross(submitAllExpenses),
+  approveAllExpenses: invExpenseCross(approveAllExpenses),
+  rejectAllExpenses: invExpenseCross(rejectAllExpenses),
+  stats: (...args) => {
+    const [query, actor] = args;
+    const cache = getWpCache();
+    const uid = userId(actor) || 'anon';
+    return cache.getOrSet(
+      `plan:stats:${uid}:${cache.hashQuery(query)}`,
+      () => stats(...args),
+      60
+    );
+  },
   loadWorks,
-  addWork,
-  updateWork,
-  removeWork,
-  rollbackWork,
-  addStandaloneWork,
-  updateStandaloneWork,
-  removeStandaloneWork,
+  addWork: invPlanAll(addWork),
+  updateWork: invPlanPrefix(updateWork),
+  removeWork: invPlanPrefix(removeWork),
+  rollbackWork: invPlanPrefix(rollbackWork),
+  addStandaloneWork: invPlanPrefix(addStandaloneWork),
+  updateStandaloneWork: invPlanPrefix(updateStandaloneWork),
+  removeStandaloneWork: invPlanPrefix(removeStandaloneWork),
   getDayEndDraft,
-  getUserSettings,
-  updateUserSettings,
-  listVisitQuestionTemplates,
-  createVisitQuestionTemplate,
-  updateVisitQuestionTemplate,
-  deleteVisitQuestionTemplate,
-  listExpenseTemplates,
-  createExpenseTemplate,
-  updateExpenseTemplate,
-  deleteExpenseTemplate,
-  getEligibleManagers,
-  addWorkPlanAuthorityRemark,
-  addVisitAuthorityRemark,
-  addWorkAuthorityRemark,
-  addExpenseAuthorityRemark,
+  getUserSettings: (...args) => {
+    const [targetUserId, currentUser] = args;
+    const tid = String(targetUserId || '');
+    const uid = userId(currentUser) || 'anon';
+    if (!tid) return getUserSettings(...args);
+    return getWpCache().getOrSet(
+      `plan:usersettings:${tid}:${uid}`,
+      () => getUserSettings(...args),
+      180
+    );
+  },
+  updateUserSettings: withInvalidation(updateUserSettings, ([targetUserId]) => ({
+    prefixes: [targetUserId ? `plan:usersettings:${String(targetUserId)}` : 'plan:usersettings:'],
+  })),
+  listVisitQuestionTemplates: (query) => {
+    const cache = getWpCache();
+    return cache.getOrSet(
+      `tpl:vq:${cache.hashQuery(query)}`,
+      () => listVisitQuestionTemplates(query),
+      300
+    );
+  },
+  createVisitQuestionTemplate: withInvalidation(createVisitQuestionTemplate, { prefixes: ['tpl:vq:'] }),
+  updateVisitQuestionTemplate: withInvalidation(updateVisitQuestionTemplate, { prefixes: ['tpl:vq:'] }),
+  deleteVisitQuestionTemplate: withInvalidation(deleteVisitQuestionTemplate, { prefixes: ['tpl:vq:'] }),
+  listExpenseTemplates: (query) => {
+    const cache = getWpCache();
+    return cache.getOrSet(
+      `tpl:exp:${cache.hashQuery(query)}`,
+      () => listExpenseTemplates(query),
+      300
+    );
+  },
+  createExpenseTemplate: withInvalidation(createExpenseTemplate, { prefixes: ['tpl:exp:'] }),
+  updateExpenseTemplate: withInvalidation(updateExpenseTemplate, { prefixes: ['tpl:exp:'] }),
+  deleteExpenseTemplate: withInvalidation(deleteExpenseTemplate, { prefixes: ['tpl:exp:'] }),
+  getEligibleManagers: (...args) => {
+    const actor = args[0];
+    const uid = userId(actor) || 'anon';
+    return getWpCache().getOrSet(
+      `team:managers:${uid}`,
+      () => getEligibleManagers(...args),
+      180
+    );
+  },
+  addWorkPlanAuthorityRemark: invPlanPrefix(addWorkPlanAuthorityRemark),
+  addVisitAuthorityRemark: invPlanPrefix(addVisitAuthorityRemark),
+  addWorkAuthorityRemark: invPlanPrefix(addWorkAuthorityRemark),
+  addExpenseAuthorityRemark: invExpenseCross(addExpenseAuthorityRemark),
   getWorkPlanDraft,
   saveWorkPlanDraft,
   deleteWorkPlanDraft,
   getSeniorRemarksFeed,
-  addJuniorFollowup,
-  updateSeniorRemarkStatus,
+  addJuniorFollowup: invPlanPrefix(addJuniorFollowup),
+  updateSeniorRemarkStatus: invPlanPrefix(updateSeniorRemarkStatus),
   userId,
 };

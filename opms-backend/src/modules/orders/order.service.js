@@ -2557,34 +2557,61 @@ async function shootPostAdminApprovalEmails(orderId, emailOptions = {}) {
   });
 }
 
+const { getOpmsCache, withInvalidation } = require('../../utils/opmsCache');
+
+const invOrder = (fn) =>
+  withInvalidation(fn, {
+    prefixes: ['order:', 'orderlist:', 'dash:', 'finance:'],
+  });
+
 module.exports = {
   buildBaseQuery,
-  list,
+  list: (...args) => {
+    const cache = getOpmsCache();
+    const uid = String(args[1]?._id || args[1]?.id || 'anon');
+    return cache.getOrSet(
+      `order:list:${uid}:${cache.hashQuery(args[0])}`,
+      () => list(...args),
+      45
+    );
+  },
   getWorkflowContext,
-  getWorkflowStats,
-  getById,
-  create,
-  update,
-  transition,
-  rollback,
-  submitOrder,
+  getWorkflowStats: (...args) => {
+    const cache = getOpmsCache();
+    const uid = String(args[1]?._id || args[1]?.id || 'anon');
+    return cache.getOrSet(
+      `order:wfstats:${uid}:${cache.hashQuery(args[0])}`,
+      () => getWorkflowStats(...args),
+      45
+    );
+  },
+  getById: (...args) => {
+    const id = String(args[0] || '');
+    const uid = String(args[1]?._id || args[1]?.id || 'anon');
+    return getOpmsCache().getOrSet(`order:item:${id}:${uid}`, () => getById(...args), 120);
+  },
+  create: invOrder(create),
+  update: invOrder(update),
+  transition: invOrder(transition),
+  rollback: invOrder(rollback),
+  submitOrder: invOrder(submitOrder),
   history,
   fulfillment,
   assignees,
-  closeAfterFullDelivery,
-  recalcCommercials,
+  closeAfterFullDelivery: invOrder(closeAfterFullDelivery),
+  recalcCommercials: invOrder(recalcCommercials),
   normalizeItems,
   listDeleted,
-  softDelete,
-  restore,
+  softDelete: invOrder(softDelete),
+  restore: invOrder(restore),
   resolveWorkflowAssigneeUserId,
-  applyReturnSettlementToLine,
+  applyReturnSettlementToLine: invOrder(applyReturnSettlementToLine),
   grossAcceptedQty,
-  syncDispatchDeliveredAfterSettlement,
-  syncOrderPrioritiesFromEdd,
-  processOrderJob,
-  syncFromGoogleSheet,
-  superSheetUpdate,
-  bulkTransferSales,
+  syncDispatchDeliveredAfterSettlement: invOrder(syncDispatchDeliveredAfterSettlement),
+  syncOrderPrioritiesFromEdd: invOrder(syncOrderPrioritiesFromEdd),
+  processOrderJob: invOrder(processOrderJob),
+  syncFromGoogleSheet: invOrder(syncFromGoogleSheet),
+  superSheetUpdate: invOrder(superSheetUpdate),
+  bulkTransferSales: invOrder(bulkTransferSales),
   shootPostAdminApprovalEmails,
 };

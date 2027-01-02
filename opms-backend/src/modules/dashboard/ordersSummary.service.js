@@ -495,4 +495,16 @@ async function computeOrdersSummary(query, user, buildBaseQuery, cacheKey) {
   return value;
 }
 
-module.exports = { ordersSummary };
+const { getOpmsCache } = require('../../utils/opmsCache');
+
+module.exports = {
+  ordersSummary: (...args) => {
+    const cache = getOpmsCache();
+    const uid = String(args[1]?._id || args[1]?.id || 'anon');
+    return cache.getOrSet(
+      `dash:summary:${uid}:${cache.hashQuery(args[0])}`,
+      () => ordersSummary(...args),
+      60
+    );
+  },
+};

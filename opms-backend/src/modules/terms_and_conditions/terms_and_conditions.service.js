@@ -343,14 +343,27 @@ async function getDefaultTermsByType(type = 'quotation') {
   };
 }
 
+const { getOpmsCache, withInvalidation } = require('../../utils/opmsCache');
+
+const invTc = (fn) => withInvalidation(fn, { prefixes: ['tc:'] });
+
 module.exports = {
-  createTermsAndConditions,
-  listTermsAndConditions,
-  getTermsAndConditionsById,
-  updateTermsAndConditions,
-  deleteTermsAndConditions,
-  addTermsText,
-  updateTermsText,
-  deleteTermsText,
-  getDefaultTermsByType,
+  createTermsAndConditions: invTc(createTermsAndConditions),
+  listTermsAndConditions: (...args) => {
+    const cache = getOpmsCache();
+    return cache.getOrSet(
+      `tc:list:${cache.hashQuery(args[0])}`,
+      () => listTermsAndConditions(...args),
+      300
+    );
+  },
+  getTermsAndConditionsById: (...args) =>
+    getOpmsCache().getOrSet(`tc:item:${String(args[0] || '')}`, () => getTermsAndConditionsById(...args), 300),
+  updateTermsAndConditions: invTc(updateTermsAndConditions),
+  deleteTermsAndConditions: invTc(deleteTermsAndConditions),
+  addTermsText: invTc(addTermsText),
+  updateTermsText: invTc(updateTermsText),
+  deleteTermsText: invTc(deleteTermsText),
+  getDefaultTermsByType: (...args) =>
+    getOpmsCache().getOrSet(`tc:default:${String(args[0] || 'all')}`, () => getDefaultTermsByType(...args), 300),
 };

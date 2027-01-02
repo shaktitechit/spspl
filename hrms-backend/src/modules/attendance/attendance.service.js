@@ -1353,29 +1353,68 @@ async function getMonthlySummary(workspaceId, month, year) {
   return { month: m, year: y, holidays, summary };
 }
 
+const { getHrmsCache, withInvalidation } = require('../../utils/hrmsCache');
+
+const invAtt = (fn) => withInvalidation(fn, { prefixes: ['att:', 'empatt:'] });
+
 module.exports = {
-  listShifts,
-  createShift,
-  updateShift,
-  deleteShift,
-  listHolidays,
-  createHoliday,
-  updateHoliday,
-  bulkCreateHolidays,
-  deleteHoliday,
-  getRosterGrid,
-  assignRosterCell,
-  bulkAssignRoster,
-  copyRosterWeek,
-  getDailyAttendance,
-  markAttendance,
-  bulkMarkAttendance,
-  bulkUploadAttendance,
+  listShifts: (...args) => {
+    const wsId = String(args[0] || 'default');
+    return getHrmsCache().getOrSet(`att:shifts:${wsId}`, () => listShifts(...args), 180);
+  },
+  createShift: invAtt(createShift),
+  updateShift: invAtt(updateShift),
+  deleteShift: invAtt(deleteShift),
+  listHolidays: (...args) => {
+    const cache = getHrmsCache();
+    const wsId = String(args[0] || 'default');
+    return cache.getOrSet(
+      `att:holidays:${wsId}:${cache.hashQuery(args[1])}`,
+      () => listHolidays(...args),
+      180
+    );
+  },
+  createHoliday: invAtt(createHoliday),
+  updateHoliday: invAtt(updateHoliday),
+  bulkCreateHolidays: invAtt(bulkCreateHolidays),
+  deleteHoliday: invAtt(deleteHoliday),
+  getRosterGrid: (...args) => {
+    const cache = getHrmsCache();
+    const wsId = String(args[0] || 'default');
+    return cache.getOrSet(
+      `att:roster:${wsId}:${cache.hashQuery(args[1])}`,
+      () => getRosterGrid(...args),
+      45
+    );
+  },
+  assignRosterCell: invAtt(assignRosterCell),
+  bulkAssignRoster: invAtt(bulkAssignRoster),
+  copyRosterWeek: invAtt(copyRosterWeek),
+  getDailyAttendance: (...args) => {
+    const cache = getHrmsCache();
+    const wsId = String(args[0] || 'default');
+    return cache.getOrSet(
+      `att:daily:${wsId}:${cache.hashQuery(args[1])}`,
+      () => getDailyAttendance(...args),
+      45
+    );
+  },
+  markAttendance: invAtt(markAttendance),
+  bulkMarkAttendance: invAtt(bulkMarkAttendance),
+  bulkUploadAttendance: invAtt(bulkUploadAttendance),
   getPendingApprovals,
-  updateAttendanceApproval,
+  updateAttendanceApproval: invAtt(updateAttendanceApproval),
   listRegularisationRequests,
-  createRegularisationRequest,
-  updateRegularisationStatus,
+  createRegularisationRequest: invAtt(createRegularisationRequest),
+  updateRegularisationStatus: invAtt(updateRegularisationStatus),
   exportDailyCsv,
-  getMonthlySummary,
+  getMonthlySummary: (...args) => {
+    const cache = getHrmsCache();
+    const wsId = String(args[0] || 'default');
+    return cache.getOrSet(
+      `att:monthly:${wsId}:${cache.hashQuery(args[1])}`,
+      () => getMonthlySummary(...args),
+      60
+    );
+  },
 };

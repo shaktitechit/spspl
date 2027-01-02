@@ -415,12 +415,33 @@ async function getMembers(actor) {
   };
 }
 
+const { getWpCache, withInvalidation } = require('../../utils/wpCache');
+
+const invTeamCross = (fn) =>
+  withInvalidation(
+    fn,
+    {
+      prefixes: ['team:', 'analytics:', 'reporting:'],
+      cross: [{ namespace: 'exp', prefixes: ['team:', 'claim:', 'adv:', 'settle:', 'passbook:'] }],
+    },
+    { event: 'team:sync' }
+  );
+
 module.exports = {
-  upsertEdge,
-  removeEdge,
+  upsertEdge: invTeamCross(upsertEdge),
+  removeEdge: invTeamCross(removeEdge),
   listEdges,
-  getTree,
-  getMyTeam,
+  getTree: (...args) => {
+    const actor = args[0];
+    const uid = String(actor?._id || actor?.id || actor || 'anon');
+    return getWpCache().getOrSet(`team:tree:${uid}`, () => getTree(...args), 180);
+  },
+  getMyTeam: (...args) => {
+    const actor = args[0];
+    const uid = String(actor?._id || actor?.id || actor || '');
+    if (!uid) return getMyTeam(...args);
+    return getWpCache().getOrSet(`team:my:${uid}`, () => getMyTeam(...args), 180);
+  },
   getMembers,
   primaryWpRole,
   ALLOWED_PAIRS,

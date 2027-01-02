@@ -1,13 +1,33 @@
 /**
- * @fileoverview Central Redis Cache Service for lead-manager-backend.
- * Implements Two-Tier Lookaside caching, chunked differential DB fetching (mgetWithDbFallback),
- * and automatic cache invalidation helpers with fail-open resilience.
+ * @fileoverview Central Cache Service for lead-manager-backend.
+ * Routes caching operations to the dedicated `cache-service` over gRPC (`CACHE_GRPC_ADDR`),
+ * with fail-open resilience and direct-Redis fallback when `CACHE_GRPC_ADDR` is unset.
  * @module services/cache.service
  */
 const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
 const { redisClient, isRedisReady } = require('../config/redis');
-const { REDIS_DEFAULT_TTL_SEC } = require('../config/env');
+const { REDIS_DEFAULT_TTL_SEC, CACHE_GRPC_ADDR } = require('../config/env');
 const { logger } = require('../utils/logger');
+
+const CACHE_NAMESPACE = 'lm';
+
+function resolveProtoContracts() {
+  const dockerPath = '/proto-contracts';
+  return require(
+    fs.existsSync(dockerPath) ? dockerPath : path.resolve(__dirname, '../../../proto-contracts')
+  );
+}
+
+function getGrpcCacheClient() {
+  if (!CACHE_GRPC_ADDR) return null;
+  try {
+    return resolveProtoContracts().getCacheClient(CACHE_GRPC_ADDR);
+  } catch {
+    return null;
+  }
+}
 
 /**
  * Resolve a deployment/database-specific namespace so co-located stacks (e.g. SPSPL & Medica)
@@ -29,45 +49,61 @@ function resolveCacheNamespace() {
   return 'default';
 }
 
-/**
- * Prefix constant for all Lead Manager cache keys (scoped per COMPOSE_PROJECT_NAME / deployment).
- */
 const PREFIX = `${resolveCacheNamespace()}:lm`;
 
-/**
- * Check if caching is currently available.
- * @returns {boolean}
- */
+function toCacheSubKey(key) {
+  const s = String(key || '');
+  const prefixWithColon = `${PREFIX}:`;
+  return s.startsWith(prefixWithColon) ? s.slice(prefixWithColon.length) : s;
+}
+
 function isReady() {
+  if (CACHE_GRPC_ADDR) return Boolean(getGrpcCacheClient());
   return isRedisReady();
 }
 
-/**
- * Retrieve and parse JSON from Redis. Returns null on miss or error.
- * @param {string} key
- * @returns {Promise<any|null>}
- */
 async function get(key) {
-  if (!isReady()) return null;
+  const grpcClient = getGrpcCacheClient();
+  if (grpcClient) {
+    try {
+      const resp = await grpcClient.get(CACHE_NAMESPACE, toCacheSubKey(key));
+      if (!resp?.hit || !resp.value_json) return null;
+      return JSON.parse(resp.value_json);
+    } catch (err) {
+      logger.warn(`[Cache GET gRPC] Failed for key ${key}: ${err.message}`);
+      return null;
+    }
+  }
+
+  if (!isRedisReady()) return null;
   try {
     const raw = await redisClient.get(key);
-    if (!raw) return null;
-    return JSON.parse(raw);
+    return raw ? JSON.parse(raw) : null;
   } catch (err) {
     logger.warn(`[Cache GET] Failed for key ${key}: ${err.message}`);
     return null;
   }
 }
 
-/**
- * Serialize and store value in Redis with TTL.
- * @param {string} key
- * @param {any} value
- * @param {number} [ttlSec]
- * @returns {Promise<boolean>}
- */
 async function set(key, value, ttlSec = REDIS_DEFAULT_TTL_SEC) {
-  if (!isReady() || value === undefined) return false;
+  if (value === undefined) return false;
+  const grpcClient = getGrpcCacheClient();
+  if (grpcClient) {
+    try {
+      const resp = await grpcClient.set(
+        CACHE_NAMESPACE,
+        toCacheSubKey(key),
+        JSON.stringify(value),
+        Number(ttlSec) || 0
+      );
+      return Boolean(resp?.ok);
+    } catch (err) {
+      logger.warn(`[Cache SET gRPC] Failed for key ${key}: ${err.message}`);
+      return false;
+    }
+  }
+
+  if (!isRedisReady()) return false;
   try {
     const serialized = JSON.stringify(value);
     if (ttlSec && ttlSec > 0) {
@@ -82,16 +118,23 @@ async function set(key, value, ttlSec = REDIS_DEFAULT_TTL_SEC) {
   }
 }
 
-/**
- * Delete one or more specific keys from Redis.
- * @param {...string|string[]} keys
- * @returns {Promise<number>}
- */
 async function del(...keys) {
-  if (!isReady()) return 0;
   const flatKeys = keys.flat().filter(Boolean);
   if (flatKeys.length === 0) return 0;
 
+  const grpcClient = getGrpcCacheClient();
+  if (grpcClient) {
+    try {
+      const subKeys = flatKeys.map(toCacheSubKey);
+      const resp = await grpcClient.delMany(CACHE_NAMESPACE, subKeys);
+      return Number(resp?.deleted_count || 0);
+    } catch (err) {
+      logger.warn(`[Cache DEL gRPC] Failed for keys: ${err.message}`);
+      return 0;
+    }
+  }
+
+  if (!isRedisReady()) return 0;
   try {
     return await redisClient.del(flatKeys);
   } catch (err) {
@@ -100,19 +143,22 @@ async function del(...keys) {
   }
 }
 
-/**
- * Delete keys matching a pattern without blocking Redis (using SCAN).
- * @param {string} pattern
- * @returns {Promise<number>}
- */
 async function delByPattern(pattern) {
-  if (!isReady()) return 0;
-  try {
-    const stream = redisClient.scanStream({
-      match: pattern,
-      count: 100,
-    });
+  const grpcClient = getGrpcCacheClient();
+  if (grpcClient) {
+    try {
+      const prefix = toCacheSubKey(String(pattern || '')).replace(/\*+$/, '');
+      const resp = await grpcClient.invalidatePrefix(CACHE_NAMESPACE, prefix);
+      return Number(resp?.deleted_count || 0);
+    } catch (err) {
+      logger.warn(`[Cache DEL_PATTERN gRPC] Failed for pattern ${pattern}: ${err.message}`);
+      return 0;
+    }
+  }
 
+  if (!isRedisReady()) return 0;
+  try {
+    const stream = redisClient.scanStream({ match: pattern, count: 100 });
     let totalDeleted = 0;
     for await (const resultKeys of stream) {
       if (resultKeys.length > 0) {
@@ -127,13 +173,6 @@ async function delByPattern(pattern) {
   }
 }
 
-/**
- * Cache-aside single item wrapper: return cached or fetch from DB and cache.
- * @param {string} key
- * @param {Function} fetchFromDbFn - async () => data
- * @param {number} [ttlSec]
- * @returns {Promise<any>}
- */
 async function getOrSet(key, fetchFromDbFn, ttlSec = REDIS_DEFAULT_TTL_SEC) {
   const cached = await get(key);
   if (cached !== null) return cached;
@@ -145,65 +184,91 @@ async function getOrSet(key, fetchFromDbFn, ttlSec = REDIS_DEFAULT_TTL_SEC) {
   return fresh;
 }
 
-/**
- * Two-Tier Lookaside with Chunked Entity Caching:
- * 1. Checks Redis via MGET for all IDs.
- * 2. Identifies cache misses.
- * 3. Queries DB *strictly* for missing IDs via `fetchMissingFromDbFn(missingIds)`.
- * 4. Backfills Redis with newly fetched items using a pipeline.
- * 5. Returns all entities merged in the exact sort order of input `ids`.
- *
- * @param {Array<string|import('mongoose').Types.ObjectId>} ids - Array of document IDs in original sort order
- * @param {string} keyPrefix - Redis key prefix (e.g. 'lm:lead:view:' or 'lm:quot:list:')
- * @param {Function} fetchMissingFromDbFn - async (missingIds: string[]) => Array<doc>
- * @param {number} [ttlSec] - Expiration in seconds
- * @returns {Promise<Array<any>>}
- */
 async function mgetWithDbFallback(ids, keyPrefix, fetchMissingFromDbFn, ttlSec = REDIS_DEFAULT_TTL_SEC) {
   if (!Array.isArray(ids) || ids.length === 0) return [];
   const stringIds = ids.map((id) => (id?._id ? String(id._id) : String(id))).filter(Boolean);
   if (stringIds.length === 0) return [];
 
-  // If Redis is down, fail open: query DB directly for all IDs
-  if (!isReady()) {
+  const grpcClient = getGrpcCacheClient();
+  if (!grpcClient && !isRedisReady()) {
     return await fetchMissingFromDbFn(stringIds);
   }
 
   const keys = stringIds.map((id) => `${keyPrefix}${id}`);
-  let cachedJsonList = null;
-
-  try {
-    cachedJsonList = await redisClient.mget(keys);
-  } catch (err) {
-    logger.warn(`[Cache MGET] Error reading keys with prefix ${keyPrefix}: ${err.message}`);
-  }
-
   const resultMap = new Map();
   const missingIds = [];
 
-  if (Array.isArray(cachedJsonList)) {
-    for (let i = 0; i < stringIds.length; i++) {
-      const id = stringIds[i];
-      const cached = cachedJsonList[i];
-      if (cached) {
-        try {
-          resultMap.set(id, JSON.parse(cached));
-        } catch {
+  if (grpcClient) {
+    try {
+      const subKeys = keys.map(toCacheSubKey);
+      const resp = await grpcClient.mget(CACHE_NAMESPACE, subKeys);
+      const entries = resp?.entries || {};
+      for (let i = 0; i < stringIds.length; i++) {
+        const id = stringIds[i];
+        const raw = entries[subKeys[i]];
+        if (raw) {
+          try {
+            resultMap.set(id, JSON.parse(raw));
+          } catch {
+            missingIds.push(id);
+          }
+        } else {
           missingIds.push(id);
         }
-      } else {
-        missingIds.push(id);
       }
+    } catch (err) {
+      logger.warn(`[Cache MGET gRPC] Error reading prefix ${keyPrefix}: ${err.message}`);
+      missingIds.push(...stringIds);
     }
   } else {
-    missingIds.push(...stringIds);
+    let cachedJsonList = null;
+    try {
+      cachedJsonList = await redisClient.mget(keys);
+    } catch (err) {
+      logger.warn(`[Cache MGET] Error reading keys with prefix ${keyPrefix}: ${err.message}`);
+    }
+    if (Array.isArray(cachedJsonList)) {
+      for (let i = 0; i < stringIds.length; i++) {
+        const id = stringIds[i];
+        const cached = cachedJsonList[i];
+        if (cached) {
+          try {
+            resultMap.set(id, JSON.parse(cached));
+          } catch {
+            missingIds.push(id);
+          }
+        } else {
+          missingIds.push(id);
+        }
+      }
+    } else {
+      missingIds.push(...stringIds);
+    }
   }
 
-  // Differential fetch: Query DB ONLY for missing records
   if (missingIds.length > 0) {
-    try {
-      const freshDocs = await fetchMissingFromDbFn(missingIds);
-      if (Array.isArray(freshDocs) && freshDocs.length > 0) {
+    const freshDocs = await fetchMissingFromDbFn(missingIds);
+    if (Array.isArray(freshDocs) && freshDocs.length > 0) {
+      if (grpcClient) {
+        const entriesToSet = [];
+        for (const doc of freshDocs) {
+          if (!doc) continue;
+          const docId = String(doc._id || doc.id);
+          if (!docId) continue;
+          resultMap.set(docId, doc);
+          entriesToSet.push({
+            key: toCacheSubKey(`${keyPrefix}${docId}`),
+            value_json: JSON.stringify(doc),
+          });
+        }
+        if (entriesToSet.length > 0) {
+          void grpcClient
+            .mset(CACHE_NAMESPACE, entriesToSet, Number(ttlSec) || 0)
+            .catch((err) => {
+              logger.warn(`[Cache BACKFILL gRPC] MSet failed for ${keyPrefix}: ${err.message}`);
+            });
+        }
+      } else {
         const pipeline = redisClient.pipeline();
         for (const doc of freshDocs) {
           if (!doc) continue;
@@ -216,13 +281,9 @@ async function mgetWithDbFallback(ids, keyPrefix, fetchMissingFromDbFn, ttlSec =
           logger.warn(`[Cache BACKFILL] Pipeline failed for ${keyPrefix}: ${err.message}`);
         });
       }
-    } catch (dbErr) {
-      logger.error(`[Cache DB Fallback] Error fetching missing IDs for ${keyPrefix}:`, dbErr);
-      throw dbErr;
     }
   }
 
-  // Preserve the exact original ordering of input IDs
   return stringIds.map((id) => resultMap.get(id)).filter(Boolean);
 }
 
@@ -230,10 +291,6 @@ async function mgetWithDbFallback(ids, keyPrefix, fetchMissingFromDbFn, ttlSec =
  * DOMAIN-SPECIFIC INVALIDATION HELPERS
  * ========================================================================= */
 
-/**
- * Invalidate a lead entity and its related caches.
- * @param {string|import('mongoose').Types.ObjectId} leadId
- */
 async function invalidateLead(leadId) {
   if (!leadId) return;
   const id = String(leadId);
@@ -244,14 +301,9 @@ async function invalidateLead(leadId) {
     `${PREFIX}:quot:by_lead:${id}`
   );
   await delByPattern(`${PREFIX}:quot:by_lead:${id}*`);
-  // Invalidate lead analytics reports
   await delByPattern(`${PREFIX}:reports:lead:*`);
 }
 
-/**
- * Invalidate multiple leads in bulk.
- * @param {Array<string|import('mongoose').Types.ObjectId>} leadIds
- */
 async function invalidateLeads(leadIds) {
   if (!Array.isArray(leadIds) || leadIds.length === 0) return;
   const keys = [];
@@ -271,39 +323,23 @@ async function invalidateLeads(leadIds) {
   await delByPattern(`${PREFIX}:reports:lead:*`);
 }
 
-/**
- * Invalidate a quotation entity and its parent lead cache if linked.
- * @param {string|import('mongoose').Types.ObjectId} quotationId
- * @param {string|import('mongoose').Types.ObjectId} [leadId]
- */
 async function invalidateQuotation(quotationId, leadId = null) {
   if (!quotationId) return;
   const qId = String(quotationId);
-  const keys = [
-    `${PREFIX}:quot:list:${qId}`,
-    `${PREFIX}:quot:detail:${qId}`,
-  ];
+  const keys = [`${PREFIX}:quot:list:${qId}`, `${PREFIX}:quot:detail:${qId}`];
 
   if (leadId) {
     const lId = String(leadId);
-    keys.push(
-      `${PREFIX}:quot:by_lead:${lId}`,
-      `${PREFIX}:lead:view:${lId}`
-    );
+    keys.push(`${PREFIX}:quot:by_lead:${lId}`, `${PREFIX}:lead:view:${lId}`);
   }
 
   await del(keys);
   if (leadId) {
     await delByPattern(`${PREFIX}:quot:by_lead:${String(leadId)}*`);
   }
-  // Invalidate quotation reports
   await delByPattern(`${PREFIX}:reports:quot:*`);
 }
 
-/**
- * Invalidate multiple quotations in bulk.
- * @param {Array<string|import('mongoose').Types.ObjectId>} quotationIds
- */
 async function invalidateQuotations(quotationIds) {
   if (!Array.isArray(quotationIds) || quotationIds.length === 0) return;
   const keys = [];
@@ -315,14 +351,8 @@ async function invalidateQuotations(quotationIds) {
   await delByPattern(`${PREFIX}:reports:quot:*`);
 }
 
-/**
- * Invalidate terms and conditions cache (default terms, list queries, and entity view).
- * @param {string|import('mongoose').Types.ObjectId} [id]
- */
 async function invalidateTermsAndConditions(id = null) {
-  const keys = [
-    `${PREFIX}:quot:default_terms`,
-  ];
+  const keys = [`${PREFIX}:quot:default_terms`];
   if (id) {
     keys.push(`${PREFIX}:tc:view:${id}`);
   }
@@ -330,10 +360,6 @@ async function invalidateTermsAndConditions(id = null) {
   await delByPattern(`${PREFIX}:tc:*`);
 }
 
-/**
- * Invalidate catalog documents cache (lists and single document views).
- * @param {string|import('mongoose').Types.ObjectId} [id]
- */
 async function invalidateCatalogs(id = null) {
   const keys = [];
   if (id) {
@@ -345,10 +371,6 @@ async function invalidateCatalogs(id = null) {
   await delByPattern(`${PREFIX}:catalog:*`);
 }
 
-/**
- * Invalidate master data cache by domain.
- * @param {'sources'|'departments'|'lost_reasons'|'terms_and_conditions'|'catalogs'|'all'} domain
- */
 async function invalidateMasterData(domain = 'all') {
   if (domain === 'all') {
     await del(
@@ -368,10 +390,6 @@ async function invalidateMasterData(domain = 'all') {
   }
 }
 
-/**
- * Invalidate team visibility cache for a specific user or all users.
- * @param {string} [userId]
- */
 async function invalidateTeamVisibility(userId = null) {
   if (userId) {
     await del(`${PREFIX}:team:visible:${userId}`, `${PREFIX}:team:downline:${userId}`);
@@ -381,10 +399,6 @@ async function invalidateTeamVisibility(userId = null) {
   }
 }
 
-/**
- * Invalidate report summaries.
- * @param {'lead'|'quot'|'all'} [type]
- */
 async function invalidateReports(type = 'all') {
   if (type === 'all') {
     await delByPattern(`${PREFIX}:reports:*`);

@@ -14,6 +14,7 @@ const {
   JWT_SECRET,
   FRONTEND_URL,
 } = require('../../config/env');
+const { getServiceClients } = require('../../grpc/serviceClients');
 const { resolveEmailAttachments } = require('../../services/fileManagement');
 const {
   resolveDirectReportingManager,
@@ -135,8 +136,27 @@ async function sendInAppNotification(userId, { title, message, type = 'info', en
     logger.warn(`[AutoNotification] Local notification write failed: ${err.message}`);
   }
 
-  // 2. Broadcast via notification-service for real-time SSE & Web Push
-  if (NOTIFICATION_SERVICE_URL) {
+  // 2. Broadcast via notification-service (gRPC primary, HTTP fallback)
+  let sentViaGrpc = false;
+  const { notification } = getServiceClients();
+  if (notification) {
+    try {
+      const ack = await notification.createForUser({
+        user_id: strUserId,
+        title: String(title || ''),
+        message: String(message || ''),
+        type: String(type || 'info'),
+        module: 'work_planner',
+        entity_type: String(entity_type || ''),
+        entity_id: entity_id ? String(entity_id) : '',
+      });
+      sentViaGrpc = Boolean(ack?.ok);
+    } catch {
+      // Fall back to HTTP
+    }
+  }
+
+  if (!sentViaGrpc && NOTIFICATION_SERVICE_URL) {
     try {
       const url = `${NOTIFICATION_SERVICE_URL.replace(/\/$/, '')}/api/notifications/internal/create`;
       await axios.post(

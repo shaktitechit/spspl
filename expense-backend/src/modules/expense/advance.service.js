@@ -389,13 +389,41 @@ async function getActiveAdvances(targetUserId) {
   return advances.map(toPlain);
 }
 
+const { getExpCache, withInvalidation } = require('../../utils/expCache');
+
+const invAdv = (fn) =>
+  withInvalidation(
+    fn,
+    {
+      prefixes: ['adv:', 'passbook:', 'dir:users:'],
+      cross: [{ namespace: 'wp', prefixes: ['plan:item:', 'plan:list:', 'plan:stats:', 'analytics:'] }],
+    },
+    { event: 'expense:sync' }
+  );
+
 module.exports = {
-  listAdvances,
-  createAdvance,
-  approveAdvance,
-  rejectAdvance,
-  disburseAdvance,
-  refundAdvance,
-  getActiveAdvances,
+  listAdvances: (...args) => {
+    const [query, actor] = args;
+    const cache = getExpCache();
+    const uid = String(actor?._id || actor?.id || 'anon');
+    return cache.getOrSet(
+      `adv:list:${uid}:${cache.hashQuery(query)}`,
+      () => listAdvances(...args),
+      45
+    );
+  },
+  createAdvance: invAdv(createAdvance),
+  approveAdvance: invAdv(approveAdvance),
+  rejectAdvance: invAdv(rejectAdvance),
+  disburseAdvance: invAdv(disburseAdvance),
+  refundAdvance: invAdv(refundAdvance),
+  getActiveAdvances: (...args) => {
+    const uid = String(args[0] || 'all');
+    return getExpCache().getOrSet(
+      `adv:active:${uid}`,
+      () => getActiveAdvances(...args),
+      60
+    );
+  },
 };
 

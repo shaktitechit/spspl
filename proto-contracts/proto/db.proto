@@ -1,0 +1,151 @@
+syntax = "proto3";
+
+package opms.db.v1;
+
+service DatabaseService {
+  rpc ListConnections (ListConnectionsRequest) returns (ListConnectionsResponse);
+  rpc Ping (PingRequest) returns (PingResponse);
+
+  rpc FindOne (FindOneRequest) returns (FindOneResponse);
+  rpc FindMany (FindManyRequest) returns (FindManyResponse);
+  rpc InsertOne (InsertOneRequest) returns (InsertOneResponse);
+  rpc UpdateOne (UpdateOneRequest) returns (UpdateOneResponse);
+  rpc DeleteOne (DeleteOneRequest) returns (DeleteOneResponse);
+  rpc Aggregate (AggregateRequest) returns (AggregateResponse);
+
+  rpc QuerySql (SqlRequest) returns (SqlQueryResponse);
+  rpc ExecSql (SqlRequest) returns (SqlExecResponse);
+  rpc RunTransaction (TransactionRequest) returns (TransactionResponse);
+}
+
+message ListConnectionsRequest {}
+
+message ConnectionInfo {
+  string name = 1;
+  string engine = 2;
+  bool ready = 3;
+}
+
+message ListConnectionsResponse {
+  repeated ConnectionInfo connections = 1;
+}
+
+message PingRequest {
+  string connection = 1;
+}
+
+message PingResponse {
+  bool ok = 1;
+  int32 latency_ms = 2;
+  string error = 3;
+}
+
+message FindOneRequest {
+  string connection = 1;
+  string collection = 2;
+  string filter_json = 3;
+  string projection_json = 4;
+}
+
+message FindOneResponse {
+  bool found = 1;
+  string doc_json = 2;
+  string error = 3;
+}
+
+message FindManyRequest {
+  string connection = 1;
+  string collection = 2;
+  string filter_json = 3;
+  string sort_json = 4;
+  int32 limit = 5;
+  int32 skip = 6;
+}
+
+message FindManyResponse {
+  string docs_json = 1;
+  int32 total = 2;
+  string error = 3;
+}
+
+message InsertOneRequest {
+  string connection = 1;
+  string collection = 2;
+  string doc_json = 3;
+}
+
+message InsertOneResponse {
+  bool ok = 1;
+  string inserted_id = 2;
+  string doc_json = 3;
+  string error = 4;
+}
+
+message UpdateOneRequest {
+  string connection = 1;
+  string collection = 2;
+  string filter_json = 3;
+  string update_json = 4;
+  bool upsert = 5;
+}
+
+message UpdateOneResponse {
+  bool ok = 1;
+  int32 matched_count = 2;
+  int32 modified_count = 3;
+  string doc_json = 4;
+  string error = 5;
+}
+
+message DeleteOneRequest {
+  string connection = 1;
+  string collection = 2;
+  string filter_json = 3;
+}
+
+message DeleteOneResponse {
+  bool ok = 1;
+  int32 deleted_count = 2;
+  string error = 3;
+}
+
+message AggregateRequest {
+  string connection = 1;
+  string collection = 2;
+  string pipeline_json = 3;
+}
+
+message AggregateResponse {
+  string rows_json = 1;
+  string error = 2;
+}
+
+message SqlRequest {
+  string connection = 1;
+  string sql = 2;
+  string params_json = 3;
+}
+
+message SqlQueryResponse {
+  bool ok = 1;
+  string rows_json = 2;
+  int32 row_count = 3;
+  string error = 4;
+}
+
+message SqlExecResponse {
+  bool ok = 1;
+  int32 affected_rows = 2;
+  string error = 3;
+}
+
+message TransactionRequest {
+  string connection = 1;
+  repeated SqlRequest statements = 2;
+}
+
+message TransactionResponse {
+  bool ok = 1;
+  string results_json = 2;
+  string error = 3;
+}

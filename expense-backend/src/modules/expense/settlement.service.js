@@ -437,11 +437,47 @@ async function getActivePaymentEntries(targetUserId) {
     .filter((p) => p.remaining_balance > 0);
 }
 
+const { getExpCache, withInvalidation } = require('../../utils/expCache');
+
+const invSettle = (fn) =>
+  withInvalidation(
+    fn,
+    {
+      prefixes: ['settle:', 'passbook:', 'dir:users:'],
+      cross: [{ namespace: 'wp', prefixes: ['plan:item:', 'plan:list:', 'plan:stats:', 'analytics:'] }],
+    },
+    { event: 'expense:sync' }
+  );
+
 module.exports = {
-  listSettlements,
-  getSettlement,
-  createSettlement,
-  recordPaymentEntry,
-  getActivePaymentEntries,
+  listSettlements: (...args) => {
+    const [query, actor] = args;
+    const cache = getExpCache();
+    const uid = String(actor?._id || actor?.id || 'anon');
+    return cache.getOrSet(
+      `settle:list:${uid}:${cache.hashQuery(query)}`,
+      () => listSettlements(...args),
+      45
+    );
+  },
+  getSettlement: (...args) => {
+    const [id, actor] = args;
+    const uid = String(actor?._id || actor?.id || 'anon');
+    return getExpCache().getOrSet(
+      `settle:item:${id}:${uid}`,
+      () => getSettlement(...args),
+      120
+    );
+  },
+  createSettlement: invSettle(createSettlement),
+  recordPaymentEntry: invSettle(recordPaymentEntry),
+  getActivePaymentEntries: (...args) => {
+    const cache = getExpCache();
+    return cache.getOrSet(
+      `settle:active:${cache.hashQuery(args[0])}`,
+      () => getActivePaymentEntries(...args),
+      60
+    );
+  },
 };
 

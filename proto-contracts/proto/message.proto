@@ -1,0 +1,24 @@
+syntax = "proto3";
+
+package opms.message.v1;
+
+service MessageService {
+  rpc SendMessage (SendMessageRequest) returns (SendMessageAck);
+}
+
+message SendMessageRequest {
+  string channel = 1;
+  string recipient = 2;
+  string subject = 3;
+  string body = 4;
+  string order_id = 5;
+  string template_key = 6;
+  string metadata_json = 7;
+}
+
+message SendMessageAck {
+  bool ok = 1;
+  string id = 2;
+  string status = 3;
+  string error = 4;
+}

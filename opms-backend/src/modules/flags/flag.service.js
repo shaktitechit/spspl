@@ -10,6 +10,7 @@ const { ApiError } = require('../../utils/ApiError');
 const activityService = require('../activity/activity.service');
 const { hasOpmsAccess, getOpmsAccessRole, primaryOpmsRole } = require('../../middlewares/opmsAuth.middleware');
 const { AUTH_SERVICE_URL, NOTIFICATION_SERVICE_URL, JWT_SECRET } = require('../../config/env');
+const { getServiceClients } = require('../../grpc/serviceClients');
 const { uploadMulterFile, getFileMeta } = require('../../services/fileManagement/index');
 const attachmentService = require('../attachments/attachment.service');
 const flagNotificationService = require('./flagNotification.service');
@@ -21,6 +22,24 @@ const SEVERITY_RANK = { none: 0, low: 1, medium: 2, high: 3, critical: 4 };
  */
 async function sendFlagNotification(userId, payload) {
   if (!userId) return;
+  const { notification } = getServiceClients();
+  if (notification) {
+    try {
+      const ack = await notification.createForUser({
+        user_id: String(userId),
+        title: String(payload.title || 'Flag Alert'),
+        message: String(payload.message || ''),
+        type: String(payload.type || 'flag_alert'),
+        module: 'flags',
+        entity_type: String(payload.entity_type || 'flag'),
+        entity_id: payload.entity_id ? String(payload.entity_id) : '',
+        link: payload.order_id ? `/order/${payload.order_id}` : '',
+      });
+      if (ack?.ok) return;
+    } catch (_grpcErr) {
+      // Fall back to HTTP notification-service
+    }
+  }
   try {
     const serviceToken = jwt.sign(
       { sub: 'backend-service', name: 'OPMS Backend' },

@@ -1,0 +1,37 @@
+syntax = "proto3";
+
+package opms.product.v1;
+
+service ProductService {
+  rpc GetProduct (GetProductRequest) returns (ProductResponse);
+  rpc ListProductsByIds (ListProductsByIdsRequest) returns (ListProductsResponse);
+}
+
+message GetProductRequest {
+  string id = 1;
+}
+
+message ListProductsByIdsRequest {
+  repeated string ids = 1;
+}
+
+message ProductItem {
+  string id = 1;
+  string name = 2;
+  string sku = 3;
+  string category = 4;
+  string unit = 5;
+  double price = 6;
+  bool is_active = 7;
+  string json_payload = 8;
+}
+
+message ProductResponse {
+  bool found = 1;
+  ProductItem product = 2;
+  string error = 3;
+}
+
+message ListProductsResponse {
+  repeated ProductItem products = 1;
+}

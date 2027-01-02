@@ -1,5 +1,14 @@
+const fs = require('fs');
+const path = require('path');
 const jwt = require('jsonwebtoken');
 const { JWT_SECRET } = require('../config/env');
+
+function resolveProtoContracts() {
+  const dockerPath = '/proto-contracts';
+  return require(
+    fs.existsSync(dockerPath) ? dockerPath : path.resolve(__dirname, '../../../proto-contracts')
+  );
+}
 
 function extractToken(socket) {
   if (socket.handshake.auth && typeof socket.handshake.auth.token === 'string' && socket.handshake.auth.token.trim()) {
@@ -24,10 +33,26 @@ function extractToken(socket) {
   return null;
 }
 
-function socketAuthMiddleware(socket, next) {
+async function socketAuthMiddleware(socket, next) {
   const token = extractToken(socket);
   if (!token) {
     return next(new Error('Authentication token required'));
+  }
+
+  const authGrpcAddr = process.env.AUTH_GRPC_ADDR || '';
+  if (authGrpcAddr) {
+    try {
+      const result = await resolveProtoContracts().verifyAuthTokenWithAddr(authGrpcAddr, token);
+      if (result) {
+        if (result.valid && result.user) {
+          socket.user = result.user;
+          return next();
+        }
+        return next(new Error('Invalid or expired token'));
+      }
+    } catch {
+      // gRPC transport error — fall back to local JWT verification
+    }
   }
 
   try {

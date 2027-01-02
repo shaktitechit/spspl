@@ -1,0 +1,33 @@
+syntax = "proto3";
+
+package opms.notification.v1;
+
+service NotificationService {
+  rpc CreateForUser (CreateNotificationRequest) returns (NotificationAck);
+  rpc NotifyOrderTransition (OrderTransitionRequest) returns (NotificationAck);
+}
+
+message CreateNotificationRequest {
+  string user_id = 1;
+  string title = 2;
+  string message = 3;
+  string type = 4;
+  string module = 5;
+  string entity_type = 6;
+  string entity_id = 7;
+  string link = 8;
+  string metadata_json = 9;
+}
+
+message OrderTransitionRequest {
+  string order_json = 1;
+  string from_status = 2;
+  string next_status = 3;
+  string actor_id = 4;
+}
+
+message NotificationAck {
+  bool ok = 1;
+  string id = 2;
+  string error = 3;
+}

@@ -1,10 +1,22 @@
 const axios = require('axios');
 const { GEOLOCATION_SERVICE_URL } = require('../config/env');
+const { getServiceClients } = require('../grpc/serviceClients');
 
 async function reverseGeocodeQuiet(lat, lon, authHeader) {
   if (!Number.isFinite(lat) || !Number.isFinite(lon)) return '';
 
-  // 1. Try internal geolocation-service first
+  // 1. Try internal geolocation-service over gRPC first
+  const { geolocation } = getServiceClients();
+  if (geolocation) {
+    try {
+      const res = await geolocation.reverseGeocode(lat, lon);
+      if (res?.ok && res.formatted_address) return res.formatted_address;
+    } catch {
+      // fall through to HTTP geolocation-service
+    }
+  }
+
+  // 2. Fallback to internal geolocation-service HTTP
   try {
     const base = (GEOLOCATION_SERVICE_URL || 'http://geolocation-service:7024').replace(/\/$/, '');
     const headers = authHeader ? { Authorization: authHeader } : {};

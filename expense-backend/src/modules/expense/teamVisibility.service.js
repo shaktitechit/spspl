@@ -188,11 +188,21 @@ async function applySalesUserFilter(filter, user, query = {}) {
   filter.sales_user = { $in: oids };
 }
 
+const { getExpCache } = require('../../utils/expCache');
+
 module.exports = {
   userId,
   asObjectId,
   salesUserKey,
-  getVisibleSalesUserIds,
+  getVisibleSalesUserIds: (...args) => {
+    const uid = userId(args[0]);
+    if (!uid) return getVisibleSalesUserIds(...args);
+    return getExpCache().getOrSet(
+      `team:visible:${uid}`,
+      () => getVisibleSalesUserIds(...args),
+      180
+    );
+  },
   canAccessSalesUser,
   applySalesUserFilter,
 };

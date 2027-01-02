@@ -6,6 +6,7 @@
 const axios = require('axios');
 const jwt = require('jsonwebtoken');
 const { MESSAGE_SERVICE_URL, JWT_SECRET } = require('../../../config/env');
+const { getServiceClients } = require('../../../grpc/serviceClients');
 const { logger } = require('../../../utils/logger');
 const {
   isEmailAllowedForUser,
@@ -56,6 +57,25 @@ async function sendEmail(
         }
       } else {
         targetCc = allowedCc;
+      }
+    }
+
+    const { message } = getServiceClients();
+    if (message && (!Array.isArray(attachments) || attachments.length === 0) && targetCc.length === 0) {
+      try {
+        const ack = await message.sendMessage({
+          channel: 'email',
+          recipient: String(targetRecipient || ''),
+          subject: String(subject || ''),
+          body: String(htmlBody || textBody || ''),
+          metadata_json: JSON.stringify({ from, emailType }),
+        });
+        if (ack?.ok) {
+          logger.info(`[Email Helper] Queued email to ${targetRecipient} via message-service gRPC`);
+          return { success: true, id: ack.id, status: ack.status };
+        }
+      } catch (_grpcErr) {
+        // Fall back to HTTP message-service
       }
     }
 
@@ -125,6 +145,26 @@ async function sendTemplateEmail(
         }
       } else {
         targetCc = allowedCc;
+      }
+    }
+
+    const { message } = getServiceClients();
+    if (message && (!Array.isArray(attachments) || attachments.length === 0) && targetCc.length === 0) {
+      try {
+        const ack = await message.sendMessage({
+          channel: 'email',
+          recipient: String(targetRecipient || ''),
+          subject: String(templateData?.subject || ''),
+          body: String(templateData?.body || templateData?.messageBody || ''),
+          template_key: String(templateName || 'default'),
+          metadata_json: JSON.stringify({ from, emailType, templateParams: templateData }),
+        });
+        if (ack?.ok) {
+          logger.info(`[Email Helper] Queued template email (${templateName}) to ${targetRecipient} via message-service gRPC`);
+          return { success: true, id: ack.id, status: ack.status };
+        }
+      } catch (_grpcErr) {
+        // Fall back to HTTP message-service
       }
     }
 

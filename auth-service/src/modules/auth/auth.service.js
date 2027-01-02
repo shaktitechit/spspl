@@ -28,6 +28,7 @@ const REUSE_GRACE_MS = 30 * 1000;
 /** L1 in-memory fallback when Redis is unavailable; Redis is primary when connected. */
 const refreshGraceCache = new Map();
 const revokedFamiliesLocal = new Map();
+const inFlightRefreshes = new Map();
 
 async function setRefreshGraceCache(tokenHash, familyId, payload) {
   const expiresAt = Date.now() + REUSE_GRACE_MS;
@@ -333,6 +334,33 @@ async function refresh(rawToken) {
   if (!raw) throw new ApiError(401, 'Refresh token invalid or expired');
 
   const tokenHash = hashToken(raw);
+  const inFlight = inFlightRefreshes.get(tokenHash);
+  if (inFlight) {
+    return inFlight;
+  }
+
+  const work = executeRefresh(tokenHash).finally(() => {
+    inFlightRefreshes.delete(tokenHash);
+  });
+  inFlightRefreshes.set(tokenHash, work);
+  return work;
+}
+
+async function waitForGracePayload(tokenHash, familyId, ageMs) {
+  let cached = await getRefreshGraceCache(tokenHash, familyId);
+  if (cached) return cached;
+
+  if (ageMs < 2000) {
+    for (let attempt = 0; attempt < 4; attempt += 1) {
+      await new Promise((r) => setTimeout(r, 100));
+      cached = await getRefreshGraceCache(tokenHash, familyId);
+      if (cached) return cached;
+    }
+  }
+  return null;
+}
+
+async function executeRefresh(tokenHash) {
   const now = new Date();
   const claimed = await RefreshToken.findOneAndUpdate(
     { token_hash: tokenHash, revoked_at: null, expires_at: { $gt: now } },
@@ -354,7 +382,7 @@ async function refresh(rawToken) {
           metadata: { family_id: existing.family_id },
         });
       } else {
-        const cached = await getRefreshGraceCache(tokenHash, existing.family_id);
+        const cached = await waitForGracePayload(tokenHash, existing.family_id, age);
         if (cached) {
           await recordAuditEvent({
             event: 'auth.refresh.grace_hit',
@@ -436,7 +464,7 @@ async function logout(rawToken) {
   }
   const existing = await RefreshToken.findOne({ token_hash: hashToken(raw) });
   if (existing) {
-    clearRefreshGraceCacheForFamily(existing.family_id);
+    await clearRefreshGraceCacheForFamily(existing.family_id);
     await revokeFamily(existing.family_id);
   }
   await recordAuditEvent({

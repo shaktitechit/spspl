@@ -196,12 +196,27 @@ async function updateLeaveStatus(workspaceId, requestId, payload, user) {
     .lean();
 }
 
+const { getHrmsCache, withInvalidation } = require('../../utils/hrmsCache');
+
+const invLeave = (fn) => withInvalidation(fn, { prefixes: ['leave:', 'att:', 'empatt:'] });
+
 module.exports = {
-  listLeaveTypes,
-  createLeaveType,
-  updateLeaveType,
-  deleteLeaveType,
-  listLeaveRequests,
-  createLeaveRequest,
-  updateLeaveStatus,
+  listLeaveTypes: (...args) => {
+    const wsId = String(args[0] || 'default');
+    return getHrmsCache().getOrSet(`leave:types:${wsId}`, () => listLeaveTypes(...args), 180);
+  },
+  createLeaveType: invLeave(createLeaveType),
+  updateLeaveType: invLeave(updateLeaveType),
+  deleteLeaveType: invLeave(deleteLeaveType),
+  listLeaveRequests: (...args) => {
+    const cache = getHrmsCache();
+    const wsId = String(args[0] || 'default');
+    return cache.getOrSet(
+      `leave:reqs:${wsId}:${cache.hashQuery(args[1])}`,
+      () => listLeaveRequests(...args),
+      45
+    );
+  },
+  createLeaveRequest: invLeave(createLeaveRequest),
+  updateLeaveStatus: invLeave(updateLeaveStatus),
 };

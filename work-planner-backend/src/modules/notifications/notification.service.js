@@ -9,6 +9,7 @@ const jwt = require('jsonwebtoken');
 const { getModels } = require('../../data/mongoRegistry');
 const { toPlain } = require('../../utils/mongoJson');
 const { NOTIFICATION_SERVICE_URL, JWT_SECRET } = require('../../config/env');
+const { getServiceClients } = require('../../grpc/serviceClients');
 
 function asUserId(userId) {
   if (!userId) return '';
@@ -17,6 +18,25 @@ function asUserId(userId) {
 }
 
 async function publish(userId, payload) {
+  const { notification } = getServiceClients();
+  if (notification) {
+    try {
+      const ack = await notification.createForUser({
+        user_id: String(userId),
+        title: String(payload?.title || ''),
+        message: String(payload?.message || ''),
+        type: String(payload?.type || 'info'),
+        module: String(payload?.module || 'work_planner'),
+        entity_type: String(payload?.entity_type || ''),
+        entity_id: payload?.entity_id ? String(payload.entity_id) : '',
+        link: String(payload?.link || ''),
+        metadata_json: payload?.metadata ? JSON.stringify(payload.metadata) : '',
+      });
+      if (ack?.ok) return { _id: ack.id || undefined, ...payload, user: userId };
+    } catch (_grpcErr) {
+      // Fall back to HTTP notification-service
+    }
+  }
   if (!NOTIFICATION_SERVICE_URL || !JWT_SECRET) return null;
   const token = jwt.sign(
     { sub: 'work-planner-service', name: 'Work Planner' },

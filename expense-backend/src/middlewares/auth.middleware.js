@@ -2,10 +2,17 @@
  * @fileoverview Express middleware (auth.middleware) for JWT + auth-service identity.
  * @module middlewares/auth.middleware
  */
+const fs = require('fs');
+const path = require('path');
 const axios = require('axios');
 const jwt = require('jsonwebtoken');
-const { JWT_SECRET, AUTH_SERVICE_URL } = require('../config/env');
+const { JWT_SECRET, AUTH_SERVICE_URL, AUTH_GRPC_ADDR } = require('../config/env');
 const { ApiError } = require('../utils/ApiError');
+
+function getProtoContracts() {
+  const dockerPath = '/proto-contracts';
+  return require(fs.existsSync(dockerPath) ? dockerPath : path.resolve(__dirname, '../../../proto-contracts'));
+}
 
 /**
  * Verifies the JWT signature, then loads the live user from auth-service (/me).
@@ -35,6 +42,21 @@ async function authMiddleware(req, res, next) {
 
   try {
     const payload = jwt.verify(rawToken, JWT_SECRET);
+
+    if (AUTH_GRPC_ADDR) {
+      try {
+        const grpcResult = await getProtoContracts().verifyAuthTokenWithAddr(AUTH_GRPC_ADDR, rawToken);
+        if (grpcResult) {
+          if (grpcResult.valid && grpcResult.user) {
+            req.user = grpcResult.user;
+            return next();
+          }
+          return next();
+        }
+      } catch (_grpcErr) {
+        // gRPC transport error — fall through to HTTP /api/auth/me
+      }
+    }
 
     try {
       const resp = await axios.get(`${AUTH_SERVICE_URL.replace(/\/$/, '')}/api/auth/me`, {

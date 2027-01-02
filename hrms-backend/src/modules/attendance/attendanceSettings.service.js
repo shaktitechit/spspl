@@ -243,11 +243,23 @@ async function unassignTemplateFromEmployees(workspaceId, templateId, employeeId
   return { updatedCount: res.modifiedCount ?? res.nModified ?? 0 };
 }
 
+const { getHrmsCache, withInvalidation } = require('../../utils/hrmsCache');
+
+const invAttSettings = (fn) =>
+  withInvalidation(fn, { prefixes: ['attsettings:', 'emp:', 'att:', 'empatt:'] });
+
 module.exports = {
   getOrCreateSettings,
-  getAttendanceSettings,
-  updateAttendanceSettings,
-  assignTemplateToEmployees,
-  shiftAttendanceTemplate,
-  unassignTemplateFromEmployees,
+  getAttendanceSettings: (...args) => {
+    const wsId = String(args[0] || 'default');
+    return getHrmsCache().getOrSet(
+      `attsettings:${wsId}`,
+      () => getAttendanceSettings(...args),
+      300
+    );
+  },
+  updateAttendanceSettings: invAttSettings(updateAttendanceSettings),
+  assignTemplateToEmployees: invAttSettings(assignTemplateToEmployees),
+  shiftAttendanceTemplate: invAttSettings(shiftAttendanceTemplate),
+  unassignTemplateFromEmployees: invAttSettings(unassignTemplateFromEmployees),
 };

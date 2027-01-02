@@ -6,6 +6,7 @@
 const axios = require('axios');
 const jwt = require('jsonwebtoken');
 const { MESSAGE_SERVICE_URL, JWT_SECRET } = require('../../../config/env');
+const { getServiceClients } = require('../../../grpc/serviceClients');
 const { logger } = require('../../../utils/logger');
 const {
   isEmailAllowedForUser,
@@ -56,6 +57,22 @@ async function sendEmail(
         }
       } else {
         targetCc = allowedCc;
+      }
+    }
+
+    const { message } = getServiceClients();
+    if (message && (!Array.isArray(attachments) || attachments.length === 0) && (!targetCc || targetCc.length === 0)) {
+      try {
+        const ack = await message.sendMessage({
+          channel: 'email',
+          recipient: String(targetRecipient || ''),
+          subject: String(subject || ''),
+          body: String(htmlBody || textBody || ''),
+          metadata_json: from ? JSON.stringify({ from }) : '',
+        });
+        if (ack?.ok) return { _id: ack.id || undefined, status: ack.status || 'queued' };
+      } catch (_grpcErr) {
+        // Fall back to HTTP message-service
       }
     }
 
@@ -123,6 +140,22 @@ async function sendTemplateEmail(
         }
       } else {
         targetCc = allowedCc;
+      }
+    }
+
+    const { message } = getServiceClients();
+    if (message && (!Array.isArray(attachments) || attachments.length === 0) && (!targetCc || targetCc.length === 0)) {
+      try {
+        const ack = await message.sendMessage({
+          channel: 'email',
+          recipient: String(targetRecipient || ''),
+          subject: String(subject || ''),
+          body: String(htmlBody || textBody || ''),
+          metadata_json: from ? JSON.stringify({ from }) : '',
+        });
+        if (ack?.ok) return { _id: ack.id || undefined, status: ack.status || 'queued' };
+      } catch (_grpcErr) {
+        // Fall back to HTTP message-service
       }
     }
 

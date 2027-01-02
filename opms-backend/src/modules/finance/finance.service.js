@@ -36,4 +36,13 @@ async function summary() {
   };
 }
 
-module.exports = { financeQueue, summary };
+const { getOpmsCache } = require('../../utils/opmsCache');
+
+module.exports = {
+  financeQueue: (...args) => {
+    const cache = getOpmsCache();
+    return cache.getOrSet(`finance:queue:${cache.hashQuery(args[0])}`, () => financeQueue(...args), 45);
+  },
+  summary: (...args) =>
+    getOpmsCache().getOrSet('finance:summary', () => summary(...args), 45),
+};

@@ -1157,20 +1157,46 @@ async function listUsers(actor) {
   return docs;
 }
 
+const { getWpCache, withInvalidation } = require('../../utils/wpCache');
+
+const invHd = (fn) =>
+  withInvalidation(fn, { prefixes: ['hd:item:', 'hd:list:', 'hd:stats:'] });
+
 module.exports = {
   generateTicketNumber,
-  createTicket,
-  listTickets,
-  getTicketById,
-  markTicketAsRead,
-  addReply,
-  tagUsers,
-  removeTaggedUser,
-  acknowledgeTicket,
-  proposeSolution,
-  resolveTicket,
-  reopenTicket,
-  cancelTicket,
-  getHelpDeskStats,
-  listUsers,
+  createTicket: invHd(createTicket),
+  listTickets: (...args) => {
+    const [user, query] = args;
+    const cache = getWpCache();
+    const uid = String(user?._id || user?.id || 'anon');
+    return cache.getOrSet(
+      `hd:list:${uid}:${cache.hashQuery(query)}`,
+      () => listTickets(...args),
+      45
+    );
+  },
+  getTicketById: (...args) => {
+    const [user, ticketId] = args;
+    const uid = String(user?._id || user?.id || 'anon');
+    return getWpCache().getOrSet(
+      `hd:item:${ticketId}:${uid}`,
+      () => getTicketById(...args),
+      120
+    );
+  },
+  markTicketAsRead: invHd(markTicketAsRead),
+  addReply: invHd(addReply),
+  tagUsers: invHd(tagUsers),
+  removeTaggedUser: invHd(removeTaggedUser),
+  acknowledgeTicket: invHd(acknowledgeTicket),
+  proposeSolution: invHd(proposeSolution),
+  resolveTicket: invHd(resolveTicket),
+  reopenTicket: invHd(reopenTicket),
+  cancelTicket: invHd(cancelTicket),
+  getHelpDeskStats: (...args) => {
+    const user = args[0];
+    const uid = String(user?._id || user?.id || 'anon');
+    return getWpCache().getOrSet(`hd:stats:${uid}`, () => getHelpDeskStats(...args), 60);
+  },
+  listUsers: (...args) => getWpCache().getOrSet('hd:users', () => listUsers(...args), 300),
 };

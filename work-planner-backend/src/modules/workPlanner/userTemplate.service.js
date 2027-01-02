@@ -307,12 +307,54 @@ async function getUserVisitTemplatesSummary(actor) {
   return summary;
 }
 
+const { getWpCache, withInvalidation } = require('../../utils/wpCache');
+
 module.exports = {
   resolveUser,
-  getUserTasks,
-  updateUserTasks,
-  getUserTasksSummary,
-  getUserVisitTemplate,
-  updateUserVisitTemplate,
-  getUserVisitTemplatesSummary,
+  getUserTasks: (...args) => {
+    const [userParam, actor] = args;
+    const uid = String(userParam || '');
+    const actorId = String(actor?._id || actor?.id || 'anon');
+    if (!uid) return getUserTasks(...args);
+    return getWpCache().getOrSet(
+      `tpl:tasks:${uid}:${actorId}`,
+      () => getUserTasks(...args),
+      300
+    );
+  },
+  updateUserTasks: withInvalidation(updateUserTasks, ([userId]) => ({
+    prefixes: [userId ? `tpl:tasks:${String(userId)}` : 'tpl:tasks:', 'tpl:summary:'],
+  })),
+  getUserTasksSummary: (...args) => {
+    const actor = args[0];
+    const actorId = String(actor?._id || actor?.id || 'anon');
+    return getWpCache().getOrSet(
+      `tpl:summary:tasks:${actorId}`,
+      () => getUserTasksSummary(...args),
+      300
+    );
+  },
+  getUserVisitTemplate: (...args) => {
+    const [userParam, actor] = args;
+    const uid = String(userParam || '');
+    const actorId = String(actor?._id || actor?.id || 'anon');
+    if (!uid) return getUserVisitTemplate(...args);
+    return getWpCache().getOrSet(
+      `tpl:visit:${uid}:${actorId}`,
+      () => getUserVisitTemplate(...args),
+      300
+    );
+  },
+  updateUserVisitTemplate: withInvalidation(updateUserVisitTemplate, ([userId]) => ({
+    prefixes: [userId ? `tpl:visit:${String(userId)}` : 'tpl:visit:', 'tpl:summary:'],
+  })),
+  getUserVisitTemplatesSummary: (...args) => {
+    const actor = args[0];
+    const actorId = String(actor?._id || actor?.id || 'anon');
+    return getWpCache().getOrSet(
+      `tpl:summary:visit:${actorId}`,
+      () => getUserVisitTemplatesSummary(...args),
+      300
+    );
+  },
 };

@@ -1143,19 +1143,43 @@ async function listOtherWorkspaceUsers(workspaceId) {
     }));
 }
 
+const { getHrmsCache, withInvalidation } = require('../../utils/hrmsCache');
+
+const invEmp = (fn) =>
+  withInvalidation(fn, { prefixes: ['emp:', 'dir:', 'ws:', 'att:', 'empatt:', 'salary:', 'payroll:'] });
+
 module.exports = {
-  listDepartments,
-  createDepartment,
-  updateDepartment,
-  deleteDepartment,
-  listEmployees,
+  listDepartments: (...args) => {
+    const wsId = String(args[0] || 'default');
+    return getHrmsCache().getOrSet(`emp:depts:${wsId}`, () => listDepartments(...args), 180);
+  },
+  createDepartment: invEmp(createDepartment),
+  updateDepartment: invEmp(updateDepartment),
+  deleteDepartment: invEmp(deleteDepartment),
+  listEmployees: (...args) => {
+    const cache = getHrmsCache();
+    const wsId = String(args[0] || 'default');
+    return cache.getOrSet(
+      `emp:list:${wsId}:${cache.hashQuery(args[1])}`,
+      () => listEmployees(...args),
+      60
+    );
+  },
   listOtherWorkspaceUsers,
-  getEmployeeById,
-  createEmployee,
-  importFromAuthUsers,
-  updateEmployee,
-  deleteEmployee,
-  shiftEmployeeWorkspace,
+  getEmployeeById: (...args) => {
+    const wsId = String(args[0] || 'default');
+    const empId = String(args[1] || '');
+    return getHrmsCache().getOrSet(
+      `emp:item:${wsId}:${empId}`,
+      () => getEmployeeById(...args),
+      180
+    );
+  },
+  createEmployee: invEmp(createEmployee),
+  importFromAuthUsers: invEmp(importFromAuthUsers),
+  updateEmployee: invEmp(updateEmployee),
+  deleteEmployee: invEmp(deleteEmployee),
+  shiftEmployeeWorkspace: invEmp(shiftEmployeeWorkspace),
   recordAudit,
   getEmployeeAttendance,
   getEmployeeSalaryOverview,
@@ -1163,13 +1187,13 @@ module.exports = {
   getEmployeeLeaves,
   uploadEmployeeFile,
   listEmployeeDocuments,
-  addEmployeeDocument,
-  updateEmployeeDocument,
-  deleteEmployeeDocument,
+  addEmployeeDocument: invEmp(addEmployeeDocument),
+  updateEmployeeDocument: invEmp(updateEmployeeDocument),
+  deleteEmployeeDocument: invEmp(deleteEmployeeDocument),
   listEmployeeAssets,
-  addEmployeeAsset,
-  updateEmployeeAsset,
-  deleteEmployeeAsset,
+  addEmployeeAsset: invEmp(addEmployeeAsset),
+  updateEmployeeAsset: invEmp(updateEmployeeAsset),
+  deleteEmployeeAsset: invEmp(deleteEmployeeAsset),
   getEmployeeLiveLocation,
   getEmployeeAuditLogs,
 };

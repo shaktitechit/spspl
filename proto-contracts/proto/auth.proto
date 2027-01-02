@@ -1,0 +1,38 @@
+syntax = "proto3";
+
+package opms.auth.v1;
+
+service AuthService {
+  rpc VerifyToken (VerifyTokenRequest) returns (VerifyTokenResponse);
+}
+
+message VerifyTokenRequest {
+  string token = 1;
+}
+
+message PortalAccess {
+  string portal_id = 1;
+  string portal_code = 2;
+  string portal_name = 3;
+  repeated string access_roles = 4;
+  repeated string allowed_devices = 5;
+}
+
+message AuthUser {
+  string id = 1;
+  string name = 2;
+  string email = 3;
+  string phone = 4;
+  string department = 5;
+  repeated string roles = 6;
+  repeated string role_codes = 7;
+  repeated string role_names = 8;
+  repeated PortalAccess portals = 9;
+  bool is_active = 10;
+}
+
+message VerifyTokenResponse {
+  bool valid = 1;
+  AuthUser user = 2;
+  string error = 3;
+}

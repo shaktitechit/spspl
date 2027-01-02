@@ -6,6 +6,7 @@ function num(v, fallback) {
 module.exports = {
   NODE_ENV: process.env.NODE_ENV || '',
   PORT: num(process.env.PORT, 7006),
+  GRPC_PORT: num(process.env.GRPC_PORT, 50053),
   JWT_SECRET: process.env.JWT_SECRET || '',
   JSON_BODY_LIMIT: process.env.JSON_BODY_LIMIT || '50mb',
   MONGODB_URI:

@@ -1571,9 +1571,43 @@ async function getMonthlyExpenseAnalytics(query = {}, actor) {
   };
 }
 
+const { getExpCache } = require('../../utils/expCache');
+
 module.exports = {
-  getExpenseKpiSummary,
-  getExecutiveBalances,
-  getExecutivePassbook,
-  getMonthlyExpenseAnalytics,
+  getExpenseKpiSummary: (...args) => {
+    const cache = getExpCache();
+    const uid = String(args[1]?._id || args[1]?.id || 'anon');
+    return cache.getOrSet(
+      `passbook:kpi:${uid}:${cache.hashQuery(args[0])}`,
+      () => getExpenseKpiSummary(...args),
+      60
+    );
+  },
+  getExecutiveBalances: (...args) => {
+    const cache = getExpCache();
+    const uid = String(args[1]?._id || args[1]?.id || 'anon');
+    return cache.getOrSet(
+      `passbook:balances:${uid}:${cache.hashQuery(args[0])}`,
+      () => getExecutiveBalances(...args),
+      60
+    );
+  },
+  getExecutivePassbook: (...args) => {
+    const cache = getExpCache();
+    const targetId = String(args[0] || 'anon');
+    return cache.getOrSet(
+      `passbook:ledger:${targetId}:${cache.hashQuery(args[1])}`,
+      () => getExecutivePassbook(...args),
+      60
+    );
+  },
+  getMonthlyExpenseAnalytics: (...args) => {
+    const cache = getExpCache();
+    const uid = String(args[1]?._id || args[1]?.id || 'anon');
+    return cache.getOrSet(
+      `passbook:monthly:${uid}:${cache.hashQuery(args[0])}`,
+      () => getMonthlyExpenseAnalytics(...args),
+      60
+    );
+  },
 };

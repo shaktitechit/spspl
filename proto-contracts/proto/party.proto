@@ -1,0 +1,39 @@
+syntax = "proto3";
+
+package opms.party.v1;
+
+service PartyService {
+  rpc GetParty (GetPartyRequest) returns (PartyResponse);
+  rpc ListPartiesByIds (ListPartiesByIdsRequest) returns (ListPartiesResponse);
+}
+
+message GetPartyRequest {
+  string id = 1;
+}
+
+message ListPartiesByIdsRequest {
+  repeated string ids = 1;
+}
+
+message PartyItem {
+  string id = 1;
+  string name = 2;
+  string party_type = 3;
+  string phone = 4;
+  string email = 5;
+  string gstin = 6;
+  string city = 7;
+  string state = 8;
+  bool is_active = 9;
+  string json_payload = 10;
+}
+
+message PartyResponse {
+  bool found = 1;
+  PartyItem party = 2;
+  string error = 3;
+}
+
+message ListPartiesResponse {
+  repeated PartyItem parties = 1;
+}

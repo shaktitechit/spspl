@@ -8,6 +8,7 @@ const { PORT, MONGODB_URI, MONGODB_LOOKUP_FAMILY } = require('./config/env');
 const { getModels } = require('./data/mongoRegistry');
 const workers = require('./workers');
 const { logger } = require('./config/logger');
+const { startNotificationGrpc } = require('./grpc/notificationGrpcServer');
 
 async function startServer() {
   try {
@@ -28,6 +29,8 @@ async function startServer() {
     const server = app.listen(serverPort, () => {
       logger.info(`notification-service running on port ${serverPort}`);
     });
+
+    await startNotificationGrpc();
 
     const gracefulShutdown = (signal) => {
       logger.info(`Received ${signal}, shutting down notification-service gracefully...`);

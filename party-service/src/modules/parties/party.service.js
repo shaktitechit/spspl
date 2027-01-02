@@ -1175,18 +1175,81 @@ async function bulkAssignUsers({ partyIds, assigned_users = [], mode = 'replace'
   };
 }
 
+const fs = require('fs');
+const path = require('path');
+
+function getPartyCache() {
+  const dockerPath = '/proto-contracts';
+  const contracts = require(
+    fs.existsSync(dockerPath) ? dockerPath : path.resolve(__dirname, '../../../../proto-contracts')
+  );
+  return contracts.createNamespaceCache('party', () => process.env.CACHE_GRPC_ADDR || '');
+}
+
+async function invalidatePartyCache({ id, ids } = {}) {
+  const cache = getPartyCache();
+  const keys = [];
+  if (id) keys.push(`item:${id}`);
+  if (Array.isArray(ids)) {
+    for (const i of ids) if (i) keys.push(`item:${i}`);
+  }
+  await Promise.all([
+    keys.length ? cache.delMany(keys) : Promise.resolve(0),
+    cache.invalidatePrefix('list:'),
+  ]);
+}
+
 module.exports = {
-  list,
-  get,
+  list: async (query = {}) => {
+    const cache = getPartyCache();
+    return cache.getOrSet(`list:${cache.hashQuery(query)}`, () => list(query), 60);
+  },
+  get: async (id) => {
+    const cache = getPartyCache();
+    return cache.getOrSet(`item:${id}`, () => get(id), 300);
+  },
   checkDuplicate,
-  create,
-  update,
+  create: async (body, user) => {
+    const res = await create(body, user);
+    void invalidatePartyCache({ id: res?._id || res?.id });
+    return res;
+  },
+  update: async (id, patch, user) => {
+    const res = await update(id, patch, user);
+    void invalidatePartyCache({ id });
+    return res;
+  },
   listDeleted,
-  softDelete,
-  restore,
-  bulkCreate,
-  bulkDelete,
-  bulkAssignUsers,
-  syncFromGoogleSheet,
+  softDelete: async (id, user) => {
+    const res = await softDelete(id, user);
+    void invalidatePartyCache({ id });
+    return res;
+  },
+  restore: async (id, user) => {
+    const res = await restore(id, user);
+    void invalidatePartyCache({ id });
+    return res;
+  },
+  bulkCreate: async (items, user) => {
+    const res = await bulkCreate(items, user);
+    const createdIds = Array.isArray(res?.created) ? res.created.map((p) => p?._id || p?.id).filter(Boolean) : [];
+    void invalidatePartyCache({ ids: createdIds });
+    return res;
+  },
+  bulkDelete: async (ids, user) => {
+    const res = await bulkDelete(ids, user);
+    void invalidatePartyCache({ ids: Array.isArray(ids) ? ids : [] });
+    return res;
+  },
+  bulkAssignUsers: async (args, user) => {
+    const res = await bulkAssignUsers(args, user);
+    void invalidatePartyCache({ ids: Array.isArray(args?.partyIds) ? args.partyIds : [] });
+    return res;
+  },
+  syncFromGoogleSheet: async (row) => {
+    const res = await syncFromGoogleSheet(row);
+    void invalidatePartyCache({ id: res?._id || res?.id });
+    return res;
+  },
 };
 

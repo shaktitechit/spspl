@@ -5,6 +5,7 @@
 const axios = require('axios');
 const jwt = require('jsonwebtoken');
 const { MESSAGE_SERVICE_URL, JWT_SECRET } = require('../config/env');
+const { getServiceClients } = require('../grpc/serviceClients');
 
 const EMAIL_TEMPLATES = {
   DEFAULT: 'default',
@@ -72,11 +73,32 @@ async function shootAutoEmail({ recipient, templateName, templateParams = {}, cc
     )
   );
 
+  const { message } = getServiceClients();
+  const canUseGrpc = message && (!Array.isArray(attachments) || attachments.length === 0);
+
   const token = getServiceToken();
   const url = `${MESSAGE_SERVICE_URL.replace(/\/$/, '')}/api/auto-emails/trigger`;
 
   const results = await Promise.allSettled(
     recipients.map(async (toEmail) => {
+      if (canUseGrpc) {
+        try {
+          const ack = await message.sendMessage({
+            channel: 'email',
+            recipient: toEmail,
+            subject: String(templateParams?.subject || ''),
+            body: String(templateParams?.body || templateParams?.messageBody || ''),
+            template_key: String(templateName || 'default'),
+            metadata_json: JSON.stringify({
+              cc: normalizedCc,
+              templateParams: { ...templateParams, recipient: toEmail, cc: normalizedCc },
+            }),
+          });
+          if (ack?.ok) return { success: true, id: ack.id, status: ack.status };
+        } catch {
+          // Fall back to HTTP message-service
+        }
+      }
       try {
         const response = await axios.post(
           url,

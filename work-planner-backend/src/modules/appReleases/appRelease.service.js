@@ -489,15 +489,33 @@ function getReleaseFileId(release) {
   );
 }
 
+const { getWpCache, withInvalidation } = require('../../utils/wpCache');
+
+const invRel = (fn) => withInvalidation(fn, { prefixes: ['release:'] });
+
 module.exports = {
   listReleases,
-  listPublicReleases,
-  getLatestRelease,
+  listPublicReleases: (...args) => {
+    const cache = getWpCache();
+    return cache.getOrSet(
+      `release:public:${cache.hashQuery(args[0])}`,
+      () => listPublicReleases(...args),
+      300
+    );
+  },
+  getLatestRelease: (...args) => {
+    const cache = getWpCache();
+    return cache.getOrSet(
+      `release:latest:${cache.hashQuery(args[0])}`,
+      () => getLatestRelease(...args),
+      600
+    );
+  },
   getReleaseById,
   getPublicReleaseById,
   sanitizePublicRelease,
-  createRelease,
-  updateRelease,
-  deleteRelease,
+  createRelease: invRel(createRelease),
+  updateRelease: invRel(updateRelease),
+  deleteRelease: invRel(deleteRelease),
   getReleaseFileId,
 };

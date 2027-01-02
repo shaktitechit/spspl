@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const app = require('./app');
 const { PORT, MONGODB_URI, MONGODB_LOOKUP_FAMILY } = require('./config/env');
 const { getModels } = require('./data/mongoRegistry');
+const { startProductGrpc } = require('./grpc/productGrpcServer');
 
 async function startServer() {
   try {
@@ -20,6 +21,8 @@ async function startServer() {
     app.listen(PORT, () => {
       console.log(`[product-service] Server running on port ${PORT}`);
     });
+
+    await startProductGrpc();
   } catch (err) {
     console.error('[product-service] Failed to start server:', err);
     process.exit(1);

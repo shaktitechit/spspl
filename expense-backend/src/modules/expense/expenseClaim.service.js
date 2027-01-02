@@ -1123,21 +1123,50 @@ async function updateExpenseRemarkStatus(expenseId, body = {}, actor) {
   return getExpenseById(expense._id);
 }
 
+const { getExpCache, withInvalidation } = require('../../utils/expCache');
+
+const invClaim = (fn) =>
+  withInvalidation(
+    fn,
+    {
+      prefixes: ['claim:', 'passbook:', 'dir:users:'],
+      cross: [{ namespace: 'wp', prefixes: ['plan:item:', 'plan:list:', 'plan:stats:', 'analytics:'] }],
+    },
+    { event: 'expense:sync' }
+  );
+
 module.exports = {
-  listExpenses,
-  getExpenseById,
-  authorizeExpenseClaim,
-  amendExpenseAuthorization,
-  approveExpense,
-  amendExpenseApproval,
-  bulkApproveExpenses,
-  bulkAuthorizeExpenses,
-  bulkRejectExpenses,
-  bulkRevertRejectedExpenses,
-  rejectExpense,
-  revertRejectedExpense,
-  createExpense,
-  addExpenseAuthorityRemark,
-  updateExpenseRemarkStatus,
+  listExpenses: (...args) => {
+    const [query, actor] = args;
+    const cache = getExpCache();
+    const uid = String(actor?._id || actor?.id || 'anon');
+    return cache.getOrSet(
+      `claim:list:${uid}:${cache.hashQuery(query)}`,
+      () => listExpenses(...args),
+      45
+    );
+  },
+  getExpenseById: (...args) => {
+    const [id, actor] = args;
+    const uid = String(actor?._id || actor?.id || 'anon');
+    return getExpCache().getOrSet(
+      `claim:item:${id}:${uid}`,
+      () => getExpenseById(...args),
+      120
+    );
+  },
+  authorizeExpenseClaim: invClaim(authorizeExpenseClaim),
+  amendExpenseAuthorization: invClaim(amendExpenseAuthorization),
+  approveExpense: invClaim(approveExpense),
+  amendExpenseApproval: invClaim(amendExpenseApproval),
+  bulkApproveExpenses: invClaim(bulkApproveExpenses),
+  bulkAuthorizeExpenses: invClaim(bulkAuthorizeExpenses),
+  bulkRejectExpenses: invClaim(bulkRejectExpenses),
+  bulkRevertRejectedExpenses: invClaim(bulkRevertRejectedExpenses),
+  rejectExpense: invClaim(rejectExpense),
+  revertRejectedExpense: invClaim(revertRejectedExpense),
+  createExpense: invClaim(createExpense),
+  addExpenseAuthorityRemark: invClaim(addExpenseAuthorityRemark),
+  updateExpenseRemarkStatus: invClaim(updateExpenseRemarkStatus),
 };
 

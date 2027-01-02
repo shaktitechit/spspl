@@ -1,0 +1,28 @@
+syntax = "proto3";
+
+package opms.hrms.v1;
+
+service HrmsService {
+  rpc CheckEligibility (EligibilityRequest) returns (EligibilityResponse);
+  rpc GetEmployeeByUserId (UserLookupRequest) returns (EmployeeLookupResponse);
+}
+
+message EligibilityRequest {
+  string user_id = 1;
+}
+
+message EligibilityResponse {
+  bool eligible = 1;
+  string reason = 2;
+  string workspace_id = 3;
+  string employee_id = 4;
+}
+
+message UserLookupRequest {
+  string user_id = 1;
+}
+
+message EmployeeLookupResponse {
+  bool found = 1;
+  string employee_json = 2;
+}

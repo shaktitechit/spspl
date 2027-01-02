@@ -201,10 +201,24 @@ async function filterAllowedCcEmails(ccEmails = [], emailTypeKey) {
   return allowedList;
 }
 
+const { getExpCache, withInvalidation } = require('../utils/expCache');
+
 module.exports = {
-  getUserEmailPreferences,
-  updateUserEmailPreferences,
-  resetUserEmailPreferences,
+  getUserEmailPreferences: (...args) => {
+    const uid = String(args[0] || '');
+    if (!uid) return getUserEmailPreferences(...args);
+    return getExpCache().getOrSet(
+      `emailpref:${uid}`,
+      () => getUserEmailPreferences(...args),
+      300
+    );
+  },
+  updateUserEmailPreferences: withInvalidation(updateUserEmailPreferences, ([userId]) => ({
+    keys: userId ? [`emailpref:${String(userId)}`] : [],
+  })),
+  resetUserEmailPreferences: withInvalidation(resetUserEmailPreferences, ([userId]) => ({
+    keys: userId ? [`emailpref:${String(userId)}`] : [],
+  })),
   isEmailAllowedForUser,
   filterAllowedCcEmails,
   DEFAULT_PREFERENCES,

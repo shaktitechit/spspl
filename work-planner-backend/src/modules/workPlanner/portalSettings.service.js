@@ -258,12 +258,26 @@ async function getEffectiveSettingsForUser(targetUserId) {
   }
 }
 
+const { getWpCache, withInvalidation } = require('../../utils/wpCache');
+
 module.exports = {
   POLICY_OVERRIDE_KEYS,
-  getSettings,
-  getEffectiveSettings,
-  getEffectiveSettingsForUser,
-  updateSettings,
-  resetSettings,
+  getSettings: (...args) => {
+    const cid = args[0] ? String(args[0]) : 'default';
+    return getWpCache().getOrSet(`settings:raw:${cid}`, () => getSettings(...args), 300);
+  },
+  getEffectiveSettings: (...args) =>
+    getWpCache().getOrSet('settings:effective', () => getEffectiveSettings(...args), 300),
+  getEffectiveSettingsForUser: (...args) => {
+    const uid = String(args[0] || '');
+    if (!uid) return getEffectiveSettingsForUser(...args);
+    return getWpCache().getOrSet(
+      `settings:user:${uid}`,
+      () => getEffectiveSettingsForUser(...args),
+      180
+    );
+  },
+  updateSettings: withInvalidation(updateSettings, { prefixes: ['settings:'] }),
+  resetSettings: withInvalidation(resetSettings, { prefixes: ['settings:'] }),
 };
 

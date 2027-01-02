@@ -2,6 +2,7 @@ require('dotenv').config();
 
 module.exports = {
   PORT: process.env.PORT || 7003,
+  GRPC_PORT: Number(process.env.GRPC_PORT) || 50051,
   NODE_ENV: process.env.NODE_ENV || '',
   COMPOSE_PROJECT_NAME: process.env.COMPOSE_PROJECT_NAME || 'opms',
   REDIS_URL: process.env.REDIS_URL || '',

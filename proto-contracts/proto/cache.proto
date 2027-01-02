@@ -1,0 +1,83 @@
+syntax = "proto3";
+
+package opms.cache.v1;
+
+service CacheService {
+  rpc Get (CacheGetRequest) returns (CacheGetResponse);
+  rpc Set (CacheSetRequest) returns (CacheAck);
+  rpc MGet (CacheMGetRequest) returns (CacheMGetResponse);
+  rpc MSet (CacheMSetRequest) returns (CacheAck);
+  rpc Delete (CacheDeleteRequest) returns (CacheAck);
+  rpc DeleteMany (CacheDeleteManyRequest) returns (CacheInvalidateResponse);
+  rpc InvalidatePrefix (CacheInvalidatePrefixRequest) returns (CacheInvalidateResponse);
+  rpc GetStats (CacheStatsRequest) returns (CacheStatsResponse);
+}
+
+message CacheGetRequest {
+  string namespace = 1;
+  string key = 2;
+}
+
+message CacheGetResponse {
+  bool hit = 1;
+  string value_json = 2;
+}
+
+message CacheSetRequest {
+  string namespace = 1;
+  string key = 2;
+  string value_json = 3;
+  int32 ttl_sec = 4;
+}
+
+message CacheMGetRequest {
+  string namespace = 1;
+  repeated string keys = 2;
+}
+
+message CacheMGetResponse {
+  map<string, string> entries = 1;
+}
+
+message CacheEntry {
+  string key = 1;
+  string value_json = 2;
+}
+
+message CacheMSetRequest {
+  string namespace = 1;
+  repeated CacheEntry entries = 2;
+  int32 ttl_sec = 3;
+}
+
+message CacheDeleteManyRequest {
+  string namespace = 1;
+  repeated string keys = 2;
+}
+
+message CacheDeleteRequest {
+  string namespace = 1;
+  string key = 2;
+}
+
+message CacheInvalidatePrefixRequest {
+  string namespace = 1;
+  string prefix = 2;
+}
+
+message CacheAck {
+  bool ok = 1;
+}
+
+message CacheInvalidateResponse {
+  int32 deleted_count = 1;
+}
+
+message CacheStatsRequest {}
+
+message CacheStatsResponse {
+  int64 hits = 1;
+  int64 misses = 2;
+  double hit_rate = 3;
+  bool redis_ready = 4;
+}

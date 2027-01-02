@@ -34,12 +34,12 @@ async function login(req, res, next) {
 }
 
 async function refresh(req, res, next) {
+  const rawToken = readRefreshTokenFromRequest(req);
   try {
-    const rawToken = readRefreshTokenFromRequest(req);
     const result = await authService.refresh(rawToken);
     sendAuthPayload(res, result);
   } catch (err) {
-    if (err?.statusCode === 401 || err?.statusCode === 403) {
+    if (rawToken && (err?.statusCode === 401 || err?.statusCode === 403)) {
       clearAuthCookies(res);
     }
     next(err);

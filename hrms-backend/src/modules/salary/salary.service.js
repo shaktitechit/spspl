@@ -151,20 +151,44 @@ async function updatePayslipConfig(workspaceId, payload) {
   );
 }
 
+const { getHrmsCache, withInvalidation } = require('../../utils/hrmsCache');
+
+const invSalary = (fn) => withInvalidation(fn, { prefixes: ['salary:', 'payroll:', 'emp:'] });
+
 module.exports = {
-  listComponents,
-  createComponent,
-  updateComponent,
-  deleteComponent,
-  getRevisionPolicy,
-  updateRevisionPolicy,
-  listRevisions,
-  createRevision,
-  decideRevision,
-  listTemplates,
-  createTemplate,
-  updateTemplate,
-  deleteTemplate,
-  getPayslipConfig,
-  updatePayslipConfig,
+  listComponents: (...args) => {
+    const wsId = String(args[0] || 'default');
+    return getHrmsCache().getOrSet(`salary:comp:${wsId}`, () => listComponents(...args), 180);
+  },
+  createComponent: invSalary(createComponent),
+  updateComponent: invSalary(updateComponent),
+  deleteComponent: invSalary(deleteComponent),
+  getRevisionPolicy: (...args) => {
+    const wsId = String(args[0] || 'default');
+    return getHrmsCache().getOrSet(`salary:policy:${wsId}`, () => getRevisionPolicy(...args), 180);
+  },
+  updateRevisionPolicy: invSalary(updateRevisionPolicy),
+  listRevisions: (...args) => {
+    const cache = getHrmsCache();
+    const wsId = String(args[0] || 'default');
+    return cache.getOrSet(
+      `salary:rev:${wsId}:${cache.hashQuery(args[1])}`,
+      () => listRevisions(...args),
+      60
+    );
+  },
+  createRevision: invSalary(createRevision),
+  decideRevision: invSalary(decideRevision),
+  listTemplates: (...args) => {
+    const wsId = String(args[0] || 'default');
+    return getHrmsCache().getOrSet(`salary:tpl:${wsId}`, () => listTemplates(...args), 180);
+  },
+  createTemplate: invSalary(createTemplate),
+  updateTemplate: invSalary(updateTemplate),
+  deleteTemplate: invSalary(deleteTemplate),
+  getPayslipConfig: (...args) => {
+    const wsId = String(args[0] || 'default');
+    return getHrmsCache().getOrSet(`salary:payslipcfg:${wsId}`, () => getPayslipConfig(...args), 180);
+  },
+  updatePayslipConfig: invSalary(updatePayslipConfig),
 };

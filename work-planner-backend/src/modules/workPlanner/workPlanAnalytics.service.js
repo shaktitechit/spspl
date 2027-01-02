@@ -458,6 +458,17 @@ async function harvestIndividualPlanData(targetUserId, fromDate, toDate, planId 
   };
 }
 
+const { getWpCache } = require('../../utils/wpCache');
+
 module.exports = {
-  harvestIndividualPlanData,
+  harvestIndividualPlanData: (...args) => {
+    const [targetUserId, fromDate, toDate, planId] = args;
+    const cache = getWpCache();
+    const uid = String(targetUserId || 'anon');
+    return cache.getOrSet(
+      `analytics:harvest:${uid}:${cache.hashQuery({ fromDate, toDate, planId })}`,
+      () => harvestIndividualPlanData(...args),
+      120
+    );
+  },
 };

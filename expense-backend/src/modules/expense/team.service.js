@@ -484,12 +484,33 @@ async function getMembers(actor) {
   };
 }
 
+const { getExpCache, withInvalidation } = require('../../utils/expCache');
+
+const invTeamCross = (fn) =>
+  withInvalidation(
+    fn,
+    {
+      prefixes: ['team:', 'passbook:', 'claim:', 'adv:', 'settle:'],
+      cross: [{ namespace: 'wp', prefixes: ['team:', 'analytics:', 'reporting:'] }],
+    },
+    { event: 'team:sync' }
+  );
+
 module.exports = {
-  upsertEdge,
-  removeEdge,
+  upsertEdge: invTeamCross(upsertEdge),
+  removeEdge: invTeamCross(removeEdge),
   listEdges,
-  getTree,
-  getMyTeam,
+  getTree: (...args) => {
+    const actor = args[0];
+    const uid = String(actor?._id || actor?.id || actor || 'anon');
+    return getExpCache().getOrSet(`team:tree:${uid}`, () => getTree(...args), 180);
+  },
+  getMyTeam: (...args) => {
+    const actor = args[0];
+    const uid = String(actor?._id || actor?.id || actor || '');
+    if (!uid) return getMyTeam(...args);
+    return getExpCache().getOrSet(`team:my:${uid}`, () => getMyTeam(...args), 180);
+  },
   getMembers,
   primaryRole,
 };
